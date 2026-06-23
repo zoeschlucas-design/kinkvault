@@ -195,6 +195,7 @@ function Filter({ active, onClick, children, testid }) {
     <button
       data-testid={testid}
       onClick={onClick}
+      aria-pressed={active}
       className={`flex items-center gap-1.5 px-3 py-2 font-heading uppercase tracking-widest text-xs transition-colors border ${
         active ? "bg-white text-black border-white" : "bg-transparent text-[#a0a0a0] border-[#222] hover:text-white hover:border-[#444]"
       }`}

@@ -35,6 +35,15 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
+_sync_client = None
+def sync_db():
+    """Shared synchronous Mongo handle for blocking background tasks."""
+    global _sync_client
+    if _sync_client is None:
+        from pymongo import MongoClient
+        _sync_client = MongoClient(os.environ['MONGO_URL'])
+    return _sync_client[os.environ['DB_NAME']]
+
 JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALGORITHM = "HS256"
 APP_NAME = os.environ.get('APP_NAME', 'kinkvault')
@@ -250,8 +259,7 @@ def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, stora
             return None
         tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.jpg"
         result = put_object(tpath, thumb, "image/jpeg")
-        from pymongo import MongoClient
-        sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        sync = sync_db()
         sync.thumbs.insert_one({"storage_path": result["path"], "content_type": "image/jpeg",
                                 "is_deleted": False})
         sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"thumb_path": result["path"]}})
@@ -278,8 +286,7 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
         if pil is None:
             return
         result = clip_engine.analyze_image(pil)
-        from pymongo import MongoClient
-        sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        sync = sync_db()
         doc = sync.media.find_one({"_id": ObjectId(media_id)})
         if not doc:
             return

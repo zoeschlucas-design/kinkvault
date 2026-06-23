@@ -117,7 +117,15 @@ function Content() {
     try {
       const { data } = await api.post("/admin/backfill-ai");
       toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
-      setTimeout(loadMissing, 10000);
+      let polls = 0;
+      const iv = setInterval(async () => {
+        polls += 1;
+        try {
+          const { data: r } = await api.get("/admin/ai-missing");
+          setAiMissing(r.missing);
+          if (r.missing === 0 || polls > 30) { clearInterval(iv); load(); }
+        } catch { clearInterval(iv); }
+      }, 4000);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     } finally { setAiBackfilling(false); }
