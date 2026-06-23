@@ -93,7 +93,7 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
     resp = requests.put(
         f"{STORAGE_URL}/objects/{path}",
         headers={"X-Storage-Key": key, "Content-Type": content_type},
-        data=data, timeout=120,
+        data=data, timeout=3600,
     )
     resp.raise_for_status()
     return resp.json()
@@ -137,6 +137,7 @@ def public_user(u: dict) -> dict:
         "bio": u.get("bio", ""),
         "avatar_url": u.get("avatar_url"),
         "role": u.get("role", "user"),
+        "banned": u.get("banned", False),
         "created_at": u.get("created_at"),
     }
 
@@ -167,6 +168,12 @@ async def require_admin(request: Request) -> dict:
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
 
+async def require_staff(request: Request) -> dict:
+    user = await get_current_user(request)
+    if user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Moderator access required")
+    return user
+
 async def optional_user(request: Request) -> Optional[dict]:
     try:
         return await get_current_user(request)
@@ -192,6 +199,17 @@ class ProfileUpdateReq(BaseModel):
     display_name: Optional[str] = None
     bio: Optional[str] = None
 
+class MediaEditReq(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[str] = None
+
+class RoleReq(BaseModel):
+    role: str
+
+class BoolReq(BaseModel):
+    value: bool
+
 # ---------------------------------------------------------------------------
 # Media serialization
 # ---------------------------------------------------------------------------
@@ -210,6 +228,9 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False)
         "comments_count": m.get("comments_count", 0),
         "views": m.get("views", 0),
         "liked": liked,
+        "featured": m.get("featured", False),
+        "hidden": m.get("hidden", False),
+        "comments_locked": m.get("comments_locked", False),
         "created_at": m.get("created_at"),
     }
 
@@ -249,6 +270,8 @@ async def login(req: LoginReq, response: Response):
     user = await db.users.find_one({"email": email})
     if not user or not verify_password(req.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if user.get("banned"):
+        raise HTTPException(status_code=403, detail="This account has been banned")
     token = create_access_token(str(user["_id"]), email)
     set_auth_cookie(response, token)
     return {"user": public_user(user), "token": token}
@@ -424,10 +447,20 @@ async def list_media(
     media_type: Optional[str] = None,
     sort: str = "recent",
     author: Optional[str] = None,
+    following: bool = False,
     limit: int = 60,
     skip: int = 0,
 ):
-    query = {"is_deleted": {"$ne": True}}
+    query = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}}
+    cu = await optional_user(request)
+    if following:
+        if not cu:
+            return []
+        follows = await db.follows.find({"follower_id": str(cu["_id"])}).to_list(5000)
+        followed_ids = [f["following_id"] for f in follows]
+        if not followed_ids:
+            return []
+        query["author_id"] = {"$in": followed_ids}
     if tag:
         query["tags"] = tag.lower()
     if media_type in ("image", "video"):
@@ -437,10 +470,12 @@ async def list_media(
     if q:
         rx = {"$regex": q, "$options": "i"}
         query["$or"] = [{"title": rx}, {"description": rx}, {"tags": q.lower()}]
-    sort_field = [("likes_count", -1)] if sort == "popular" else [("created_at", -1)]
+    if sort == "popular":
+        sort_field = [("featured", -1), ("likes_count", -1)]
+    else:
+        sort_field = [("featured", -1), ("created_at", -1)]
     cur = db.media.find(query).sort(sort_field).skip(skip).limit(min(limit, 100))
     items = await cur.to_list(length=min(limit, 100))
-    cu = await optional_user(request)
     liked_ids = set()
     if cu and items:
         ids = [str(i["_id"]) for i in items]
@@ -452,6 +487,28 @@ async def list_media(
         s["url"] = media_url(m["storage_path"])
         out.append(s)
     return out
+
+@api_router.get("/search/suggest")
+async def search_suggest(q: str = "", limit: int = 8):
+    q = q.strip().lower()
+    if len(q) < 1:
+        return {"tags": [], "titles": []}
+    tag_rows = await db.media.aggregate([
+        {"$match": {"is_deleted": {"$ne": True}, "tags": {"$regex": f"^{q}", "$options": "i"}}},
+        {"$unwind": "$tags"},
+        {"$match": {"tags": {"$regex": f"^{q}", "$options": "i"}}},
+        {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": limit},
+    ]).to_list(limit)
+    title_rows = await db.media.find(
+        {"is_deleted": {"$ne": True}, "title": {"$regex": q, "$options": "i"}},
+        {"title": 1},
+    ).limit(limit).to_list(limit)
+    return {
+        "tags": [{"tag": r["_id"], "count": r["count"]} for r in tag_rows],
+        "titles": list(dict.fromkeys([r["title"] for r in title_rows]))[:limit],
+    }
 
 @api_router.get("/tags/popular")
 async def popular_tags(limit: int = 30):
@@ -486,12 +543,36 @@ async def get_media(media_id: str, request: Request):
         s["author_display_name"] = author.get("display_name")
     return s
 
+@api_router.put("/media/{media_id}")
+async def edit_media(media_id: str, req: MediaEditReq, user: dict = Depends(get_current_user)):
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    updates = {}
+    if req.title is not None and req.title.strip():
+        updates["title"] = req.title.strip()
+    if req.description is not None:
+        updates["description"] = req.description.strip()
+    if req.tags is not None:
+        updates["tags"] = [t.strip().lower() for t in req.tags.split(",") if t.strip()]
+    if updates:
+        await db.media.update_one({"_id": m["_id"]}, {"$set": updates})
+    fresh = await db.media.find_one({"_id": m["_id"]})
+    s = serialize_media(fresh)
+    s["url"] = media_url(fresh["storage_path"])
+    return s
+
 @api_router.delete("/media/{media_id}")
 async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
     m = await db.media.find_one({"_id": ObjectId(media_id)})
     if not m:
         raise HTTPException(status_code=404, detail="Not found")
-    if m["author_id"] != str(user["_id"]) and user.get("role") != "admin":
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
     return {"ok": True}
@@ -525,6 +606,11 @@ async def get_comments(media_id: str):
 
 @api_router.post("/media/{media_id}/comments")
 async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_current_user)):
+    media = await db.media.find_one({"_id": ObjectId(media_id)})
+    if not media:
+        raise HTTPException(status_code=404, detail="Not found")
+    if media.get("comments_locked") and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Comments are locked on this post")
     doc = {
         "media_id": media_id,
         "user_id": str(user["_id"]),
@@ -537,6 +623,17 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
     await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"comments_count": 1}})
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
             "username": doc["username"], "avatar_url": doc["avatar_url"], "created_at": doc["created_at"]}
+
+@api_router.delete("/comments/{comment_id}")
+async def delete_comment(comment_id: str, user: dict = Depends(get_current_user)):
+    c = await db.comments.find_one({"_id": ObjectId(comment_id)})
+    if not c:
+        raise HTTPException(status_code=404, detail="Not found")
+    if c["user_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.comments.delete_one({"_id": c["_id"]})
+    await db.media.update_one({"_id": ObjectId(c["media_id"])}, {"$inc": {"comments_count": -1}})
+    return {"ok": True}
 
 # ---------------------------------------------------------------------------
 # Profiles & follow
@@ -574,27 +671,112 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
     return {"following": following, "followers": followers}
 
 # ---------------------------------------------------------------------------
-# Admin
+# Admin & Moderation suite
 # ---------------------------------------------------------------------------
 @api_router.get("/admin/stats")
-async def admin_stats(admin: dict = Depends(require_admin)):
+async def admin_stats(staff: dict = Depends(require_staff)):
     return {
         "users": await db.users.count_documents({}),
+        "admins": await db.users.count_documents({"role": "admin"}),
+        "moderators": await db.users.count_documents({"role": "moderator"}),
+        "banned": await db.users.count_documents({"banned": True}),
         "media": await db.media.count_documents({"is_deleted": {"$ne": True}}),
         "videos": await db.media.count_documents({"media_type": "video", "is_deleted": {"$ne": True}}),
         "images": await db.media.count_documents({"media_type": "image", "is_deleted": {"$ne": True}}),
+        "featured": await db.media.count_documents({"featured": True, "is_deleted": {"$ne": True}}),
+        "hidden": await db.media.count_documents({"hidden": True, "is_deleted": {"$ne": True}}),
         "comments": await db.comments.count_documents({}),
     }
 
 @api_router.get("/admin/media")
-async def admin_list_media(admin: dict = Depends(require_admin), limit: int = 100):
-    items = await db.media.find({"is_deleted": {"$ne": True}}).sort([("created_at", -1)]).limit(limit).to_list(limit)
+async def admin_list_media(staff: dict = Depends(require_staff), q: Optional[str] = None,
+                           filter: str = "all", limit: int = 200):
+    query = {"is_deleted": {"$ne": True}}
+    if filter == "featured":
+        query["featured"] = True
+    elif filter == "hidden":
+        query["hidden"] = True
+    elif filter in ("image", "video"):
+        query["media_type"] = filter
+    if q:
+        rx = {"$regex": q, "$options": "i"}
+        query["$or"] = [{"title": rx}, {"author_username": rx}, {"tags": q.lower()}]
+    items = await db.media.find(query).sort([("created_at", -1)]).limit(limit).to_list(limit)
     out = []
     for m in items:
         s = serialize_media(m)
         s["url"] = media_url(m["storage_path"])
         out.append(s)
     return out
+
+@api_router.post("/admin/media/{media_id}/feature")
+async def admin_feature(media_id: str, req: BoolReq, staff: dict = Depends(require_staff)):
+    await db.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"featured": req.value}})
+    return {"ok": True, "featured": req.value}
+
+@api_router.post("/admin/media/{media_id}/hide")
+async def admin_hide(media_id: str, req: BoolReq, staff: dict = Depends(require_staff)):
+    await db.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"hidden": req.value}})
+    return {"ok": True, "hidden": req.value}
+
+@api_router.post("/admin/media/{media_id}/lock-comments")
+async def admin_lock_comments(media_id: str, req: BoolReq, staff: dict = Depends(require_staff)):
+    await db.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"comments_locked": req.value}})
+    return {"ok": True, "comments_locked": req.value}
+
+@api_router.get("/admin/users")
+async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = None,
+                      role: Optional[str] = None, limit: int = 500):
+    query = {}
+    if role in ("user", "moderator", "admin"):
+        query["role"] = role
+    if q:
+        rx = {"$regex": q, "$options": "i"}
+        query["$or"] = [{"username": rx}, {"email": rx}, {"display_name": rx}]
+    users = await db.users.find(query).sort([("created_at", -1)]).limit(limit).to_list(limit)
+    out = []
+    for u in users:
+        p = public_user(u)
+        p["media_count"] = await db.media.count_documents({"author_id": str(u["_id"]), "is_deleted": {"$ne": True}})
+        p["followers"] = await db.follows.count_documents({"following_id": str(u["_id"])})
+        out.append(p)
+    return out
+
+@api_router.put("/admin/users/{user_id}/role")
+async def admin_set_role(user_id: str, req: RoleReq, admin: dict = Depends(require_admin)):
+    if req.role not in ("user", "moderator", "admin"):
+        raise HTTPException(status_code=400, detail="Invalid role")
+    if user_id == str(admin["_id"]) and req.role != "admin":
+        raise HTTPException(status_code=400, detail="You cannot demote yourself")
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="User not found")
+    target = await db.users.find_one({"_id": oid})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    await db.users.update_one({"_id": oid}, {"$set": {"role": req.role}})
+    fresh = await db.users.find_one({"_id": oid})
+    return public_user(fresh)
+
+@api_router.post("/admin/users/{user_id}/ban")
+async def admin_ban(user_id: str, req: BoolReq, admin: dict = Depends(require_admin)):
+    if user_id == str(admin["_id"]):
+        raise HTTPException(status_code=400, detail="You cannot ban yourself")
+    try:
+        oid = ObjectId(user_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="User not found")
+    target = await db.users.find_one({"_id": oid})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    await db.users.update_one({"_id": oid}, {"$set": {"banned": req.value}})
+    return {"ok": True, "banned": req.value}
+
+@api_router.delete("/admin/users/{user_id}/media")
+async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_admin)):
+    res = await db.media.update_many({"author_id": user_id}, {"$set": {"is_deleted": True}})
+    return {"ok": True, "removed": res.modified_count}
 
 # ---------------------------------------------------------------------------
 # File serving (public)

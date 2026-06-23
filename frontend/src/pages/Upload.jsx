@@ -13,6 +13,7 @@ export default function Upload() {
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
 
   const pick = (f) => {
     if (!f) return;
@@ -29,17 +30,25 @@ export default function Upload() {
     if (!file) return toast.error("Choose a file");
     if (!title.trim()) return toast.error("Add a title");
     setLoading(true);
+    setProgress(0);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("title", title);
     fd.append("description", description);
     fd.append("tags", tags);
     try {
-      const { data } = await api.post("/media", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      const { data } = await api.post("/media", fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 0,
+        onUploadProgress: (evt) => {
+          if (evt.total) setProgress(Math.round((evt.loaded / evt.total) * 100));
+        },
+      });
+      setProgress(100);
       toast.success("Uploaded!");
       nav(`/media/${data.id}`);
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
+      toast.error(formatApiError(err.response?.data?.detail) || "Upload failed");
     } finally {
       setLoading(false);
     }
@@ -78,11 +87,23 @@ export default function Upload() {
         <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" rows={3} className="w-full bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none resize-none" />
         <div>
           <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags, comma separated (e.g. leather, bdsm, bondage)" className="w-full bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-sm" />
-          <p className="text-[#555] font-mono text-[10px] mt-2">Tags make your content searchable &amp; indexed.</p>
+          <p className="text-[#555] font-mono text-[10px] mt-2">Tags make your content searchable &amp; indexed. Videos up to 2.5 hours supported.</p>
         </div>
 
+        {loading && (
+          <div data-testid="upload-progress" className="border border-[#222] bg-[#0a0a0a] p-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-[#a0a0a0]">{progress < 100 ? "Uploading…" : "Processing…"}</span>
+              <span className="font-heading text-lg text-[#e50000]" data-testid="upload-progress-pct">{progress}%</span>
+            </div>
+            <div className="h-1.5 bg-[#1a1a1a] overflow-hidden">
+              <div className="h-full bg-[#e50000] transition-all duration-200" style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+        )}
+
         <button data-testid="upload-submit" disabled={loading} className="w-full bg-[#e50000] text-white font-heading uppercase tracking-[0.2em] text-sm py-4 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
-          {loading ? <><Loader2 className="animate-spin" size={18} /> Uploading…</> : "Publish"}
+          {loading ? <><Loader2 className="animate-spin" size={18} /> {progress < 100 ? `Uploading ${progress}%` : "Finishing…"}</> : "Publish"}
         </button>
       </form>
     </div>

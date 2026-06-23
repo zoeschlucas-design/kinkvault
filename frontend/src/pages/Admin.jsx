@@ -1,88 +1,231 @@
-import { useEffect, useState } from "react";
-import api, { mediaSrc, formatApiError } from "../lib/api";
+import { useEffect, useState, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2 } from "lucide-react";
+import api, { mediaSrc, formatApiError } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import {
+  Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
+  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer,
+} from "lucide-react";
 import { toast } from "sonner";
 
+const TABS = [
+  { id: "overview", label: "Overview", icon: Layers },
+  { id: "content", label: "Content", icon: Film },
+  { id: "members", label: "Members", icon: Users },
+];
+
 export default function Admin() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [tab, setTab] = useState("overview");
   const [stats, setStats] = useState(null);
-  const [media, setMedia] = useState([]);
-  const [loading, setLoading] = useState(true);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const [{ data: s }, { data: m }] = await Promise.all([
-        api.get("/admin/stats"),
-        api.get("/admin/media", { params: { limit: 100 } }),
-      ]);
-      setStats(s);
-      setMedia(m);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => { load(); }, []);
-
-  const remove = async (id) => {
-    if (!window.confirm("Remove this content?")) return;
-    try {
-      await api.delete(`/media/${id}`);
-      setMedia((m) => m.filter((x) => x.id !== id));
-      toast.success("Removed");
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-    }
-  };
-
-  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
-
-  const cards = [
-    { label: "Users", value: stats?.users, icon: Users },
-    { label: "Media", value: stats?.media, icon: Layers },
-    { label: "Videos", value: stats?.videos, icon: Film },
-    { label: "Photos", value: stats?.images, icon: ImageIcon },
-    { label: "Comments", value: stats?.comments, icon: MessageCircle },
-  ];
+  useEffect(() => { api.get("/admin/stats").then(({ data }) => setStats(data)).catch(() => {}); }, []);
 
   return (
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      <h1 className="font-heading text-4xl uppercase tracking-tighter text-white mb-1">Admin <span className="text-[#e50000]">Control</span></h1>
-      <p className="text-[#a0a0a0] text-sm mb-8">Moderate content &amp; monitor the platform.</p>
+      <div className="flex items-center gap-3 mb-1">
+        <Shield className="text-[#e50000]" size={28} />
+        <h1 className="font-heading text-4xl uppercase tracking-tighter text-white">{isAdmin ? "Admin" : "Mod"} <span className="text-[#e50000]">Control</span></h1>
+      </div>
+      <p className="text-[#a0a0a0] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-10">
-        {cards.map((c) => (
-          <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-[#222] bg-[#0a0a0a] p-5">
-            <c.icon className="text-[#e50000] mb-3" size={20} />
-            <p className="font-heading text-4xl text-white leading-none">{c.value ?? 0}</p>
-            <p className="font-mono text-[10px] text-[#555] uppercase tracking-wider mt-1">{c.label}</p>
-          </div>
+      <div className="flex items-center gap-2 mb-8 border-b border-[#222]">
+        {TABS.map((t) => (
+          <button key={t.id} data-testid={`admin-tab-${t.id}`} onClick={() => setTab(t.id)}
+            className={`flex items-center gap-2 px-5 py-3 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 -mb-px ${
+              tab === t.id ? "text-white border-[#e50000]" : "text-[#555] border-transparent hover:text-[#a0a0a0]"
+            }`}>
+            <t.icon size={15} /> {t.label}
+          </button>
         ))}
       </div>
 
-      <h2 className="font-heading text-2xl uppercase tracking-tight text-white mb-4">All Media</h2>
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3" data-testid="admin-media-grid">
-        {media.map((m) => (
-          <div key={m.id} className="border border-[#222] bg-[#0a0a0a] group relative">
-            <Link to={`/media/${m.id}`}>
-              {m.media_type === "video" ? (
-                <video src={mediaSrc(m.url)} className="w-full h-32 object-cover" muted />
-              ) : (
-                <img src={mediaSrc(m.url)} alt={m.title} className="w-full h-32 object-cover" />
-              )}
-            </Link>
-            <div className="p-2">
-              <p className="text-white text-xs font-semibold line-clamp-1">{m.title}</p>
-              <p className="font-mono text-[9px] text-[#555]">@{m.author_username}</p>
+      {tab === "overview" && <Overview stats={stats} />}
+      {tab === "content" && <Content />}
+      {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
+    </div>
+  );
+}
+
+function Overview({ stats }) {
+  if (!stats) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#e50000]" size={28} /></div>;
+  const cards = [
+    { label: "Users", value: stats.users, icon: Users },
+    { label: "Admins", value: stats.admins, icon: Crown },
+    { label: "Moderators", value: stats.moderators, icon: ShieldCheck },
+    { label: "Banned", value: stats.banned, icon: Ban },
+    { label: "Media", value: stats.media, icon: Layers },
+    { label: "Videos", value: stats.videos, icon: Film },
+    { label: "Photos", value: stats.images, icon: ImageIcon },
+    { label: "Featured", value: stats.featured, icon: Star },
+    { label: "Hidden", value: stats.hidden, icon: EyeOff },
+    { label: "Comments", value: stats.comments, icon: MessageCircle },
+  ];
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      {cards.map((c) => (
+        <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-[#222] bg-[#0a0a0a] p-5">
+          <c.icon className="text-[#e50000] mb-3" size={20} />
+          <p className="font-heading text-4xl text-white leading-none">{c.value ?? 0}</p>
+          <p className="font-mono text-[10px] text-[#555] uppercase tracking-wider mt-1">{c.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Content() {
+  const [media, setMedia] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("all");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get("/admin/media", { params: { q, filter, limit: 200 } });
+      setMedia(data);
+    } finally { setLoading(false); }
+  }, [q, filter]);
+
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  const act = async (id, fn) => {
+    try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
+  };
+  const patch = (id, changes) => setMedia((m) => m.map((x) => (x.id === id ? { ...x, ...changes } : x)));
+
+  const feature = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/feature`, { value: !m.featured }); patch(m.id, { featured: !m.featured }); toast.success(!m.featured ? "Featured" : "Unfeatured"); });
+  const hide = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/hide`, { value: !m.hidden }); patch(m.id, { hidden: !m.hidden }); toast.success(!m.hidden ? "Hidden" : "Unhidden"); });
+  const lock = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/lock-comments`, { value: !m.comments_locked }); patch(m.id, { comments_locked: !m.comments_locked }); toast.success(!m.comments_locked ? "Comments locked" : "Comments unlocked"); });
+  const remove = (m) => { if (!window.confirm("Remove this content?")) return; act(m.id, async () => { await api.delete(`/media/${m.id}`); setMedia((x) => x.filter((i) => i.id !== m.id)); toast.success("Removed"); }); };
+
+  const FILTERS = [["all", "All"], ["image", "Photos"], ["video", "Videos"], ["featured", "Featured"], ["hidden", "Hidden"]];
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={15} />
+          <input data-testid="admin-content-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, author, tag…" className="w-full bg-[#111] border border-[#222] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none font-mono" />
+        </div>
+        <div className="flex gap-1 flex-wrap">
+          {FILTERS.map(([f, l]) => (
+            <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>{l}</button>
+          ))}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#e50000]" size={28} /></div>
+      ) : media.length === 0 ? (
+        <p className="text-[#555] font-mono text-sm py-10 text-center">No media found.</p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" data-testid="admin-media-grid">
+          {media.map((m) => (
+            <div key={m.id} className={`border bg-[#0a0a0a] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#e50000]" : "border-[#222]"}`}>
+              <Link to={`/media/${m.id}`} className="block relative">
+                {m.media_type === "video" ? <video src={mediaSrc(m.url)} className="w-full h-36 object-cover" muted /> : <img src={mediaSrc(m.url)} alt={m.title} className="w-full h-36 object-cover" />}
+                <div className="absolute top-1 left-1 flex gap-1">
+                  {m.featured && <span className="bg-[#e50000] text-white p-1"><Star size={11} fill="white" /></span>}
+                  {m.hidden && <span className="bg-[#553300] text-white p-1"><EyeOff size={11} /></span>}
+                  {m.comments_locked && <span className="bg-black/70 text-white p-1"><Lock size={11} /></span>}
+                </div>
+              </Link>
+              <div className="p-2">
+                <p className="text-white text-xs font-semibold line-clamp-1">{m.title}</p>
+                <Link to={`/u/${m.author_username}`} className="font-mono text-[9px] text-[#555] hover:text-[#e50000]">@{m.author_username}</Link>
+              </div>
+              <div className="grid grid-cols-4 border-t border-[#222]">
+                <button data-testid={`admin-feature-${m.id}`} onClick={() => feature(m)} title="Feature" className={`flex items-center justify-center py-2 hover:bg-[#1a1a1a] transition-colors ${m.featured ? "text-[#e50000]" : "text-[#555]"}`}><Star size={14} /></button>
+                <button data-testid={`admin-hide-${m.id}`} onClick={() => hide(m)} title="Hide/Show" className={`flex items-center justify-center py-2 hover:bg-[#1a1a1a] transition-colors ${m.hidden ? "text-[#FFB300]" : "text-[#555]"}`}>{m.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                <button data-testid={`admin-lock-${m.id}`} onClick={() => lock(m)} title="Lock comments" className={`flex items-center justify-center py-2 hover:bg-[#1a1a1a] transition-colors ${m.comments_locked ? "text-[#FFB300]" : "text-[#555]"}`}>{m.comments_locked ? <Lock size={14} /> : <LockOpen size={14} />}</button>
+                <button data-testid={`admin-delete-${m.id}`} onClick={() => remove(m)} title="Delete" className="flex items-center justify-center py-2 text-[#555] hover:text-[#e50000] hover:bg-[#1a1a1a] transition-colors"><Trash2 size={14} /></button>
+              </div>
             </div>
-            <button data-testid={`admin-delete-${m.id}`} onClick={() => remove(m.id)} className="absolute top-1 right-1 bg-black/70 text-white p-1.5 opacity-0 group-hover:opacity-100 hover:bg-[#e50000] transition-all">
-              <Trash2 size={14} />
-            </button>
-          </div>
-        ))}
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Members({ isAdmin, currentUserId }) {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get("/admin/users", { params: { q, role: roleFilter || undefined, limit: 500 } });
+      setUsers(data);
+    } finally { setLoading(false); }
+  }, [q, roleFilter]);
+
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+
+  const patch = (id, changes) => setUsers((u) => u.map((x) => (x.id === id ? { ...x, ...changes } : x)));
+  const act = async (fn) => { try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); } };
+
+  const setRole = (u, role) => act(async () => { const { data } = await api.put(`/admin/users/${u.id}/role`, { role }); patch(u.id, { role: data.role }); toast.success(`@${u.username} is now ${role}`); });
+  const ban = (u) => act(async () => { await api.post(`/admin/users/${u.id}/ban`, { value: !u.banned }); patch(u.id, { banned: !u.banned }); toast.success(!u.banned ? "Banned" : "Unbanned"); });
+  const purge = (u) => { if (!window.confirm(`Remove ALL media uploaded by @${u.username}?`)) return; act(async () => { const { data } = await api.delete(`/admin/users/${u.id}/media`); patch(u.id, { media_count: 0 }); toast.success(`Removed ${data.removed} items`); }); };
+
+  const ROLE_BADGE = { admin: "text-[#e50000] border-[#e50000]", moderator: "text-[#FFB300] border-[#FFB300]", user: "text-[#a0a0a0] border-[#333]" };
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <div className="relative flex-1 min-w-[200px] max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={15} />
+          <input data-testid="admin-members-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username or email…" className="w-full bg-[#111] border border-[#222] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none font-mono" />
+        </div>
+        <div className="flex gap-1">
+          {[["", "All"], ["user", "Users"], ["moderator", "Mods"], ["admin", "Admins"]].map(([r, l]) => (
+            <button key={r} data-testid={`members-filter-${r || "all"}`} onClick={() => setRoleFilter(r)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${roleFilter === r ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>{l}</button>
+          ))}
+        </div>
       </div>
-      {media.length === 0 && <p className="text-[#555] font-mono text-sm py-10 text-center">No media yet.</p>}
+
+      {loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#e50000]" size={28} /></div>
+      ) : (
+        <div className="border border-[#222]" data-testid="members-list">
+          <div className="hidden sm:grid grid-cols-[2fr_1fr_auto_auto] gap-4 px-4 py-3 bg-[#0a0a0a] border-b border-[#222] font-mono text-[9px] uppercase tracking-widest text-[#555]">
+            <span>Member</span><span>Stats</span><span>Role</span><span>Actions</span>
+          </div>
+          {users.map((u) => (
+            <div key={u.id} data-testid={`member-row-${u.username}`} className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_auto_auto] gap-3 sm:gap-4 px-4 py-3 border-b border-[#1a1a1a] items-center hover:bg-[#0a0a0a] transition-colors">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className={`w-9 h-9 flex items-center justify-center font-heading text-white text-sm shrink-0 ${u.banned ? "bg-[#553300]" : "bg-[#e50000]"}`}>{u.username?.[0]?.toUpperCase()}</div>
+                <div className="min-w-0">
+                  <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#e50000] truncate block">{u.display_name}</Link>
+                  <p className="font-mono text-[10px] text-[#555] truncate">{u.email}</p>
+                </div>
+              </div>
+              <div className="font-mono text-[10px] text-[#a0a0a0]">{u.media_count} posts · {u.followers} followers {u.banned && <span className="text-[#e50000]">· BANNED</span>}</div>
+              <div><span className={`inline-block border px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${ROLE_BADGE[u.role]}`}>{u.role}</span></div>
+              <div className="flex items-center gap-1 flex-wrap">
+                {isAdmin ? (
+                  <>
+                    {u.role !== "admin" && <button data-testid={`promote-admin-${u.username}`} onClick={() => setRole(u, "admin")} title="Make admin" className="p-1.5 text-[#555] hover:text-[#e50000] border border-[#222] hover:border-[#e50000] transition-colors"><Crown size={13} /></button>}
+                    {u.role !== "moderator" && <button data-testid={`promote-mod-${u.username}`} onClick={() => setRole(u, "moderator")} title="Make moderator" className="p-1.5 text-[#555] hover:text-[#FFB300] border border-[#222] hover:border-[#FFB300] transition-colors"><ShieldCheck size={13} /></button>}
+                    {u.role !== "user" && u.id !== currentUserId && <button data-testid={`demote-${u.username}`} onClick={() => setRole(u, "user")} title="Demote to user" className="p-1.5 text-[#555] hover:text-white border border-[#222] transition-colors"><UserCheck size={13} /></button>}
+                    <button data-testid={`purge-${u.username}`} onClick={() => purge(u)} title="Remove all their media" className="p-1.5 text-[#555] hover:text-[#FFB300] border border-[#222] transition-colors"><Hammer size={13} /></button>
+                    {u.id !== currentUserId && <button data-testid={`ban-${u.username}`} onClick={() => ban(u)} title={u.banned ? "Unban" : "Ban"} className={`p-1.5 border border-[#222] transition-colors ${u.banned ? "text-[#00FF66] hover:text-[#00FF66]" : "text-[#555] hover:text-[#e50000]"}`}>{u.banned ? <UserCheck size={13} /> : <UserX size={13} />}</button>}
+                  </>
+                ) : (
+                  <span className="font-mono text-[9px] text-[#444] uppercase">View only</span>
+                )}
+              </div>
+            </div>
+          ))}
+          {users.length === 0 && <p className="text-[#555] font-mono text-sm py-10 text-center">No members found.</p>}
+        </div>
+      )}
     </div>
   );
 }

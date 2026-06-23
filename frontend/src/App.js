@@ -28,7 +28,7 @@ function App() {
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/auth/callback" element={<OAuthCallback />} />
           <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
-          <Route path="/admin" element={<ProtectedRoute adminOnly><Admin /></ProtectedRoute>} />
+          <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

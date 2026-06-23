@@ -1,40 +1,82 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import api from "../lib/api";
+import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Search } from "lucide-react";
+import SearchBox from "../components/SearchBox";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash } from "lucide-react";
+
+const PAGE = 24;
 
 export default function Explore() {
   const [params, setParams] = useSearchParams();
+  const { user } = useAuth();
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
-  const [searchInput, setSearchInput] = useState("");
+  const [feed, setFeed] = useState("all"); // all | following
   const [mediaType, setMediaType] = useState("");
   const [sort, setSort] = useState("recent");
   const [items, setItems] = useState([]);
   const [tags, setTags] = useState([]);
+  const [showTags, setShowTags] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const sentinel = useRef(null);
+
+  const buildParams = useCallback((skip) => ({
+    q, tag, media_type: mediaType, sort, skip, limit: PAGE,
+    following: feed === "following",
+  }), [q, tag, mediaType, sort, feed]);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setHasMore(true);
     try {
-      const { data } = await api.get("/media", { params: { q, tag, media_type: mediaType, sort, limit: 80 } });
+      const { data } = await api.get("/media", { params: buildParams(0) });
       setItems(data);
+      setHasMore(data.length === PAGE);
     } finally {
       setLoading(false);
     }
-  }, [q, tag, mediaType, sort]);
+  }, [buildParams]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     api.get("/tags/popular", { params: { limit: 24 } }).then(({ data }) => setTags(data)).catch(() => {});
-  }, [items.length]);
+  }, []);
 
-  const heading = q ? `Search · ${q}` : tag ? `#${tag}` : "Explore";
+  const loadMore = useCallback(async () => {
+    if (loadingMore || loading || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const { data } = await api.get("/media", { params: buildParams(items.length) });
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...data.filter((d) => !seen.has(d.id))];
+      });
+      setHasMore(data.length === PAGE);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, loading, hasMore, buildParams, items.length]);
+
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const obs = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) loadMore();
+    }, { rootMargin: "600px" });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [loadMore]);
+
+  const heading = q ? `Search · ${q}` : tag ? `#${tag}` : feed === "following" ? "Following" : "Explore";
+  const showHero = !q && !tag && feed === "all";
 
   return (
     <div className="min-h-screen">
-      {!q && !tag && (
+      {showHero && (
         <div className="border-b border-[#222] bg-[#0a0a0a] relative overflow-hidden">
           <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #e50000, transparent 50%)" }} />
           <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 relative">
@@ -47,33 +89,21 @@ export default function Explore() {
             <p className="text-[#a0a0a0] mt-5 max-w-lg text-sm sm:text-base">
               Upload, tag and discover gay fetish photos &amp; videos shared by the community. Search any kink — it's all indexed.
             </p>
-            <form
-              onSubmit={(e) => { e.preventDefault(); if (searchInput.trim()) setParams({ q: searchInput.trim() }); }}
-              className="mt-8 max-w-2xl"
-            >
-              <div className="relative">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#555]" size={20} />
-                <input
-                  data-testid="hero-search-input"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search files by title, tag or kink…"
-                  className="w-full bg-[#111] border border-[#222] text-white text-base pl-12 pr-32 py-4 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono"
-                />
-                <button
-                  data-testid="hero-search-btn"
-                  type="submit"
-                  className="absolute right-0 top-0 h-full bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-6 hover:bg-[#ff1a1a] transition-colors"
-                >
-                  Search
-                </button>
-              </div>
-            </form>
+            <div className="mt-8">
+              <SearchBox variant="hero" />
+            </div>
           </div>
         </div>
       )}
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {user && !q && !tag && (
+          <div className="flex items-center gap-2 mb-6">
+            <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
+            <Tab active={feed === "following"} onClick={() => setFeed("following")} testid="feed-tab-following"><Users size={14} /> Following</Tab>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
@@ -93,20 +123,31 @@ export default function Explore() {
           </div>
         </div>
 
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-8">
-            {tags.map((t) => (
-              <button
-                key={t.tag}
-                data-testid={`tag-pill-${t.tag}`}
-                onClick={() => setParams({ tag: t.tag })}
-                className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
-                  tag === t.tag ? "border-[#e50000] text-[#e50000] bg-[#1a0000]" : "border-[#222] bg-[#111] text-[#a0a0a0] hover:text-white hover:border-[#444]"
-                }`}
-              >
-                #{t.tag} <span className="text-[#555]">{t.count}</span>
-              </button>
-            ))}
+        {tags.length > 0 && feed === "all" && (
+          <div className="mb-8">
+            <button
+              data-testid="toggle-tags-btn"
+              onClick={() => setShowTags((s) => !s)}
+              className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-[#a0a0a0] hover:text-[#e50000] transition-colors mb-3"
+            >
+              <Hash size={12} /> {showTags ? "Hide tags" : "Browse tags"}
+            </button>
+            {showTags && (
+              <div className="flex flex-wrap gap-2 fade-up">
+                {tags.map((t) => (
+                  <button
+                    key={t.tag}
+                    data-testid={`tag-pill-${t.tag}`}
+                    onClick={() => setParams({ tag: t.tag })}
+                    className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                      tag === t.tag ? "border-[#e50000] text-[#e50000] bg-[#1a0000]" : "border-[#222] bg-[#111] text-[#a0a0a0] hover:text-white hover:border-[#444]"
+                    }`}
+                  >
+                    #{t.tag} <span className="text-[#555]">{t.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -114,14 +155,30 @@ export default function Explore() {
           <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>
         ) : items.length === 0 ? (
           <div className="text-center py-32">
-            <p className="font-heading text-3xl uppercase text-[#333] mb-3">Nothing here yet</p>
-            <p className="text-[#555] text-sm mb-6">Be the first to drop something.</p>
-            <Link to="/upload" className="inline-block bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Upload Media</Link>
+            {feed === "following" ? (
+              <>
+                <p className="font-heading text-3xl uppercase text-[#333] mb-3">Your feed is empty</p>
+                <p className="text-[#555] text-sm mb-6">Follow some creators to see their drops here.</p>
+                <button onClick={() => setFeed("all")} className="inline-block bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Explore creators</button>
+              </>
+            ) : (
+              <>
+                <p className="font-heading text-3xl uppercase text-[#333] mb-3">Nothing here yet</p>
+                <p className="text-[#555] text-sm mb-6">Be the first to drop something.</p>
+                <Link to="/upload" className="inline-block bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Upload Media</Link>
+              </>
+            )}
           </div>
         ) : (
-          <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="media-grid">
-            {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
-          </div>
+          <>
+            <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="media-grid">
+              {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
+            </div>
+            <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
+              {loadingMore && <Loader2 className="animate-spin text-[#e50000]" size={24} />}
+              {!hasMore && <span className="font-mono text-[10px] uppercase tracking-widest text-[#333]">— end of the wall —</span>}
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -135,6 +192,20 @@ function Filter({ active, onClick, children, testid }) {
       onClick={onClick}
       className={`flex items-center gap-1.5 px-3 py-2 font-heading uppercase tracking-widest text-xs transition-colors border ${
         active ? "bg-white text-black border-white" : "bg-transparent text-[#a0a0a0] border-[#222] hover:text-white hover:border-[#444]"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Tab({ active, onClick, children, testid }) {
+  return (
+    <button
+      data-testid={testid}
+      onClick={onClick}
+      className={`flex items-center gap-2 px-5 py-2.5 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 ${
+        active ? "text-white border-[#e50000]" : "text-[#555] border-transparent hover:text-[#a0a0a0]"
       }`}
     >
       {children}

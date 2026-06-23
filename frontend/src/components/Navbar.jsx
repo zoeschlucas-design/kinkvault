@@ -1,18 +1,11 @@
-import { Link, useNavigate, useLocation } from "react-router-dom";
-import { useState } from "react";
-import { Search, Upload, Shield, LogOut, User as UserIcon, Flame } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Upload, Shield, LogOut, User as UserIcon, Flame } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import SearchBox from "./SearchBox";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
-  const loc = useLocation();
-  const [q, setQ] = useState("");
-
-  const submit = (e) => {
-    e.preventDefault();
-    if (q.trim()) nav(`/?q=${encodeURIComponent(q.trim())}`);
-  };
 
   return (
     <nav
@@ -22,23 +15,12 @@ export default function Navbar() {
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-4">
         <Link to="/" data-testid="nav-logo" className="flex items-center gap-2 shrink-0">
           <Flame className="text-[#e50000]" size={26} strokeWidth={2.5} />
-          <span className="font-heading text-2xl uppercase tracking-tighter text-white leading-none">
+          <span className="font-heading text-2xl uppercase tracking-tighter text-white leading-none hidden xs:inline sm:inline">
             Kink<span className="text-[#e50000]">Vault</span>
           </span>
         </Link>
 
-        <form onSubmit={submit} className="flex-1 max-w-xl block">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={16} />
-            <input
-              data-testid="nav-search-input"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search files…"
-              className="w-full bg-[#111] border border-[#222] text-white text-sm pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono"
-            />
-          </div>
-        </form>
+        <SearchBox variant="nav" />
 
         <div className="flex items-center gap-2 ml-auto">
           {user ? (
@@ -50,7 +32,7 @@ export default function Navbar() {
               >
                 <Upload size={15} /> <span className="hidden md:inline">Upload</span>
               </Link>
-              {user.role === "admin" && (
+              {(user.role === "admin" || user.role === "moderator") && (
                 <Link to="/admin" data-testid="nav-admin-btn" className="p-2.5 text-[#a0a0a0] hover:text-[#e50000] transition-colors" title="Admin">
                   <Shield size={18} />
                 </Link>
