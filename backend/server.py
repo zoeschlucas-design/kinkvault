@@ -8,6 +8,7 @@ load_dotenv(ROOT_DIR / '.env')
 import logging
 import uuid
 import secrets
+import re
 import bcrypt
 import jwt
 import requests
@@ -18,7 +19,8 @@ from fastapi import (
     FastAPI, APIRouter, HTTPException, Request, Response, Depends,
     UploadFile, File, Form, Query, Header,
 )
-from starlette.responses import Response as StarletteResponse, RedirectResponse
+from starlette.responses import Response as StarletteResponse, RedirectResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
@@ -106,6 +108,58 @@ def get_object(path: str):
     )
     resp.raise_for_status()
     return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+# ---------------------------------------------------------------------------
+# Local media cache (enables HTTP Range / video seeking; storage has no range)
+# ---------------------------------------------------------------------------
+CACHE_DIR = Path("/tmp/kv_media_cache")
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB rolling cache
+
+def _cache_name(storage_path: str) -> str:
+    return storage_path.replace("/", "__")
+
+def _evict_cache():
+    files = [f for f in CACHE_DIR.glob("*") if f.is_file() and not f.name.endswith(".part")]
+    total = sum(f.stat().st_size for f in files)
+    if total <= CACHE_MAX_BYTES:
+        return
+    files.sort(key=lambda f: f.stat().st_atime)  # oldest accessed first
+    for f in files:
+        if total <= CACHE_MAX_BYTES:
+            break
+        try:
+            sz = f.stat().st_size
+            f.unlink()
+            total -= sz
+        except OSError:
+            pass
+
+def stream_object_to_file(storage_path: str, dest: Path):
+    key = init_storage()
+    with requests.get(
+        f"{STORAGE_URL}/objects/{storage_path}",
+        headers={"X-Storage-Key": key}, stream=True, timeout=3600,
+    ) as r:
+        r.raise_for_status()
+        with open(dest, "wb") as f:
+            for chunk in r.iter_content(chunk_size=262144):
+                if chunk:
+                    f.write(chunk)
+
+def ensure_cached(storage_path: str) -> Path:
+    local = CACHE_DIR / _cache_name(storage_path)
+    if local.exists() and local.stat().st_size > 0:
+        try:
+            os.utime(local, None)  # bump access time for LRU
+        except OSError:
+            pass
+        return local
+    tmp = local.with_name(local.name + f".{uuid.uuid4().hex}.part")
+    stream_object_to_file(storage_path, tmp)
+    os.replace(tmp, local)
+    _evict_cache()
+    return local
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -819,15 +873,61 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
 # File serving (public)
 # ---------------------------------------------------------------------------
 @api_router.get("/files/{path:path}")
-async def download_file(path: str):
+async def download_file(path: str, request: Request):
     record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
         record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
-    data, content_type = get_object(path)
-    return StarletteResponse(content=data, media_type=record.get("content_type", content_type),
-                             headers={"Cache-Control": "public, max-age=86400"})
+    content_type = record.get("content_type") or "application/octet-stream"
+
+    try:
+        local = await run_in_threadpool(ensure_cached, path)
+    except Exception as e:
+        logger.error(f"Cache/serve failed for {path}: {e}")
+        raise HTTPException(status_code=502, detail="Could not load file")
+
+    file_size = local.stat().st_size
+    range_header = request.headers.get("range")
+    base_headers = {"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400"}
+    CHUNK = 262144
+
+    if range_header:
+        m = re.match(r"bytes=(\d+)-(\d*)", range_header.strip())
+        if not m:
+            raise HTTPException(status_code=416, detail="Invalid Range")
+        start = int(m.group(1))
+        end = int(m.group(2)) if m.group(2) else file_size - 1
+        end = min(end, file_size - 1)
+        if start > end or start >= file_size:
+            return StarletteResponse(status_code=416, headers={"Content-Range": f"bytes */{file_size}"})
+        length = end - start + 1
+
+        def iter_range():
+            with open(local, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(CHUNK, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+
+        headers = {**base_headers, "Content-Range": f"bytes {start}-{end}/{file_size}",
+                   "Content-Length": str(length)}
+        return StreamingResponse(iter_range(), status_code=206, media_type=content_type, headers=headers)
+
+    def iter_full():
+        with open(local, "rb") as f:
+            while True:
+                chunk = f.read(CHUNK)
+                if not chunk:
+                    break
+                yield chunk
+
+    headers = {**base_headers, "Content-Length": str(file_size)}
+    return StreamingResponse(iter_full(), media_type=content_type, headers=headers)
 
 @api_router.get("/")
 async def root():
