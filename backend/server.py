@@ -17,7 +17,7 @@ from typing import List, Optional, Annotated
 
 from fastapi import (
     FastAPI, APIRouter, HTTPException, Request, Response, Depends,
-    UploadFile, File, Form, Query, Header,
+    UploadFile, File, Form, Query, Header, BackgroundTasks,
 )
 from starlette.responses import Response as StarletteResponse, RedirectResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -162,6 +162,77 @@ def ensure_cached(storage_path: str) -> Path:
     return local
 
 # ---------------------------------------------------------------------------
+# Thumbnail / poster generation (Pillow for images, ffmpeg for video posters)
+# ---------------------------------------------------------------------------
+import subprocess
+import tempfile
+from PIL import Image, ImageOps
+import io
+
+THUMB_MAX = 640
+
+def make_image_thumb(data: bytes) -> bytes:
+    img = Image.open(io.BytesIO(data))
+    img = ImageOps.exif_transpose(img)
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+    img.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=82, optimize=True)
+    return out.getvalue()
+
+def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
+    with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as src:
+        src.write(data)
+        src_path = src.name
+    out_path = src_path + ".jpg"
+    try:
+        subprocess.run(
+            ["ffmpeg", "-y", "-ss", "00:00:01", "-i", src_path,
+             "-frames:v", "1", "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+        )
+        if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+            with open(out_path, "rb") as f:
+                return f.read()
+        # retry at t=0 for very short clips
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", src_path, "-frames:v", "1",
+             "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+        )
+        if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+            with open(out_path, "rb") as f:
+                return f.read()
+    except Exception as e:
+        logger.error(f"ffmpeg poster failed: {e}")
+    finally:
+        for p in (src_path, out_path):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    return None
+
+def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, data: bytes, ext: str):
+    """Blocking: build thumbnail bytes, upload to storage, persist thumb_path. Run in threadpool."""
+    try:
+        thumb = make_image_thumb(data) if media_type == "image" else make_video_poster(data, ext)
+        if not thumb:
+            return None
+        tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.jpg"
+        result = put_object(tpath, thumb, "image/jpeg")
+        from pymongo import MongoClient
+        sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        sync.thumbs.insert_one({"storage_path": result["path"], "content_type": "image/jpeg",
+                                "is_deleted": False})
+        sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"thumb_path": result["path"]}})
+        return result["path"]
+    except Exception as e:
+        logger.error(f"Thumbnail generation failed for {media_id}: {e}")
+        return None
+
+# ---------------------------------------------------------------------------
 # Auth helpers
 # ---------------------------------------------------------------------------
 def hash_password(password: str) -> str:
@@ -277,6 +348,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False)
         "description": m.get("description", ""),
         "media_type": m.get("media_type"),
         "storage_path": m.get("storage_path"),
+        "thumb_url": (media_url(m["thumb_path"]) if m.get("thumb_path") else None),
         "tags": m.get("tags", []),
         "author_id": m.get("author_id"),
         "author_username": (author or {}).get("username") if author else m.get("author_username"),
@@ -492,10 +564,13 @@ async def token_from_cookie(request: Request):
 MIME = {
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
     "webp": "image/webp", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime",
+    "mkv": "video/x-matroska", "avi": "video/x-msvideo", "m4v": "video/x-m4v",
+    "mpeg": "video/mpeg", "mpg": "video/mpeg",
 }
 
 @api_router.post("/media")
 async def upload_media(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     title: str = Form(...),
     description: str = Form(""),
@@ -504,7 +579,13 @@ async def upload_media(
 ):
     ext = (file.filename.split(".")[-1] if "." in file.filename else "bin").lower()
     content_type = file.content_type or MIME.get(ext, "application/octet-stream")
-    media_type = "video" if content_type.startswith("video") else "image"
+    VIDEO_EXTS = {"mp4", "webm", "mov", "mkv", "avi", "m4v", "mpeg", "mpg"}
+    if content_type.startswith("video") or ext in VIDEO_EXTS:
+        media_type = "video"
+        if not content_type.startswith("video"):
+            content_type = MIME.get(ext, "video/mp4")
+    else:
+        media_type = "image"
     path = f"{APP_NAME}/uploads/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
     data = await file.read()
     result = put_object(path, data, content_type)
@@ -526,6 +607,8 @@ async def upload_media(
     }
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
+    background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
+                             str(user["_id"]), media_type, data, ext)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out
@@ -869,6 +952,23 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
     res = await db.media.update_many({"author_id": user_id}, {"$set": {"is_deleted": True}})
     return {"ok": True, "removed": res.modified_count}
 
+@api_router.post("/admin/backfill-thumbnails")
+async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 200):
+    items = await db.media.find(
+        {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}
+    ).limit(limit).to_list(limit)
+    background_tasks.add_task(_backfill_thumbs_job, [serialize_media(m) | {"storage_path": m["storage_path"]} for m in items], items)
+    return {"ok": True, "queued": len(items)}
+
+def _backfill_thumbs_job(_serialized, items):
+    for m in items:
+        try:
+            data, ct = get_object(m["storage_path"])
+            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+            generate_and_store_thumb(str(m["_id"]), m["author_id"], m.get("media_type", "image"), data, ext)
+        except Exception as e:
+            logger.error(f"Backfill thumb failed for {m.get('_id')}: {e}")
+
 # ---------------------------------------------------------------------------
 # File serving (public)
 # ---------------------------------------------------------------------------
@@ -877,6 +977,8 @@ async def download_file(path: str, request: Request):
     record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
         record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        record = await db.thumbs.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
     content_type = record.get("content_type") or "application/octet-stream"

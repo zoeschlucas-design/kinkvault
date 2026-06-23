@@ -126,7 +126,7 @@ function Content() {
           {media.map((m) => (
             <div key={m.id} className={`border bg-[#0a0a0a] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#e50000]" : "border-[#222]"}`}>
               <Link to={`/media/${m.id}`} className="block relative">
-                {m.media_type === "video" ? <video src={mediaSrc(m.url)} className="w-full h-36 object-cover" muted /> : <img src={mediaSrc(m.url)} alt={m.title} className="w-full h-36 object-cover" />}
+                {m.media_type === "video" ? <video src={mediaSrc(m.url)} poster={m.thumb_url ? mediaSrc(m.thumb_url) : undefined} preload="none" className="w-full h-36 object-cover bg-[#0a0a0a]" muted /> : <img src={mediaSrc(m.thumb_url || m.url)} alt={m.title} className="w-full h-36 object-cover bg-[#0a0a0a]" />}
                 <div className="absolute top-1 left-1 flex gap-1">
                   {m.featured && <span className="bg-[#e50000] text-white p-1"><Star size={11} fill="white" /></span>}
                   {m.hidden && <span className="bg-[#553300] text-white p-1"><EyeOff size={11} /></span>}
