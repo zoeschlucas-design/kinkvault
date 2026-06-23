@@ -987,21 +987,28 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
     return {"ok": True, "removed": res.modified_count}
 
 @api_router.post("/admin/backfill-thumbnails")
-async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 200):
+async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500):
     items = await db.media.find(
         {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}
     ).limit(limit).to_list(limit)
-    background_tasks.add_task(_backfill_thumbs_job, [serialize_media(m) | {"storage_path": m["storage_path"]} for m in items], items)
-    return {"ok": True, "queued": len(items)}
+    payload = [{"id": str(m["_id"]), "author_id": m["author_id"],
+                "storage_path": m["storage_path"], "media_type": m.get("media_type", "image")} for m in items]
+    background_tasks.add_task(_backfill_thumbs_job, payload)
+    return {"ok": True, "queued": len(payload)}
 
-def _backfill_thumbs_job(_serialized, items):
-    for m in items:
+@api_router.get("/admin/thumbnails-missing")
+async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
+    count = await db.media.count_documents({"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}})
+    return {"missing": count}
+
+def _backfill_thumbs_job(payload):
+    for m in payload:
         try:
-            data, ct = get_object(m["storage_path"])
             ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-            generate_and_store_thumb(str(m["_id"]), m["author_id"], m.get("media_type", "image"), data, ext)
+            generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
+                                     m["storage_path"], ext)
         except Exception as e:
-            logger.error(f"Backfill thumb failed for {m.get('_id')}: {e}")
+            logger.error(f"Backfill thumb failed for {m.get('id')}: {e}")
 
 # ---------------------------------------------------------------------------
 # Chat / Messaging (DMs + groups)

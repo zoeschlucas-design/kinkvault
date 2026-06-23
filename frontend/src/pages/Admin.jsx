@@ -80,6 +80,8 @@ function Content() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
+  const [missing, setMissing] = useState(0);
+  const [backfilling, setBackfilling] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,7 +91,23 @@ function Content() {
     } finally { setLoading(false); }
   }, [q, filter]);
 
+  const loadMissing = useCallback(() => {
+    api.get("/admin/thumbnails-missing").then(({ data }) => setMissing(data.missing)).catch(() => {});
+  }, []);
+
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
+  useEffect(() => { loadMissing(); }, [loadMissing]);
+
+  const backfill = async () => {
+    setBackfilling(true);
+    try {
+      const { data } = await api.post("/admin/backfill-thumbnails");
+      toast.success(`Generating thumbnails for ${data.queued} item(s)…`);
+      setTimeout(() => { loadMissing(); load(); }, 6000);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    } finally { setBackfilling(false); }
+  };
 
   const act = async (id, fn) => {
     try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
@@ -115,6 +133,16 @@ function Content() {
             <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>{l}</button>
           ))}
         </div>
+        <button
+          data-testid="generate-thumbnails-btn"
+          onClick={backfill}
+          disabled={backfilling}
+          title="Generate thumbnails for media missing one (e.g. older videos)"
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#e50000] text-[#e50000] hover:bg-[#e50000] hover:text-white transition-colors disabled:opacity-50"
+        >
+          {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
+          Generate Thumbnails{missing > 0 ? ` (${missing})` : ""}
+        </button>
       </div>
 
       {loading ? (
