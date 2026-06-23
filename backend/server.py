@@ -320,6 +320,8 @@ async def upload_avatar(file: UploadFile = File(...), user: dict = Depends(get_c
     ext = (file.filename.split(".")[-1] if "." in file.filename else "jpg").lower()
     path = f"{APP_NAME}/avatars/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
     data = await file.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Avatar must be under 5 MB")
     result = put_object(path, data, ct)
     await db.avatars.insert_one({
         "storage_path": result["path"], "user_id": str(user["_id"]),
