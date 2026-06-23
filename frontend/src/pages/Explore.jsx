@@ -2,12 +2,13 @@ import { useEffect, useState, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import api from "../lib/api";
 import MediaCard from "../components/MediaCard";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Search } from "lucide-react";
 
 export default function Explore() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
+  const [searchInput, setSearchInput] = useState("");
   const [mediaType, setMediaType] = useState("");
   const [sort, setSort] = useState("recent");
   const [items, setItems] = useState([]);
@@ -46,13 +47,42 @@ export default function Explore() {
             <p className="text-[#a0a0a0] mt-5 max-w-lg text-sm sm:text-base">
               Upload, tag and discover gay fetish photos &amp; videos shared by the community. Search any kink — it's all indexed.
             </p>
+            <form
+              onSubmit={(e) => { e.preventDefault(); if (searchInput.trim()) setParams({ q: searchInput.trim() }); }}
+              className="mt-8 max-w-2xl"
+            >
+              <div className="relative">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-[#555]" size={20} />
+                <input
+                  data-testid="hero-search-input"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Search files by title, tag or kink…"
+                  className="w-full bg-[#111] border border-[#222] text-white text-base pl-12 pr-32 py-4 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono"
+                />
+                <button
+                  data-testid="hero-search-btn"
+                  type="submit"
+                  className="absolute right-0 top-0 h-full bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-6 hover:bg-[#ff1a1a] transition-colors"
+                >
+                  Search
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-          <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
+          <div className="flex items-center gap-3">
+            <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
+            {(q || tag) && (
+              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#a0a0a0] hover:text-[#e50000] border border-[#222] hover:border-[#e50000] px-3 py-1.5 transition-colors">
+                Clear ✕
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2 flex-wrap">
             <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="filter-all">All</Filter>
             <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="filter-images"><ImageIcon size={13} /> Photos</Filter>

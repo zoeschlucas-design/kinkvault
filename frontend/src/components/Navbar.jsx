@@ -27,14 +27,14 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <form onSubmit={submit} className="flex-1 max-w-xl hidden sm:block">
+        <form onSubmit={submit} className="flex-1 max-w-xl block">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={16} />
             <input
               data-testid="nav-search-input"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search tags, titles, kinks…"
+              placeholder="Search files…"
               className="w-full bg-[#111] border border-[#222] text-white text-sm pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono"
             />
           </div>
