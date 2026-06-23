@@ -4,7 +4,7 @@ import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
-  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer,
+  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -82,6 +82,8 @@ function Content() {
   const [filter, setFilter] = useState("all");
   const [missing, setMissing] = useState(0);
   const [backfilling, setBackfilling] = useState(false);
+  const [aiMissing, setAiMissing] = useState(0);
+  const [aiBackfilling, setAiBackfilling] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,6 +95,7 @@ function Content() {
 
   const loadMissing = useCallback(() => {
     api.get("/admin/thumbnails-missing").then(({ data }) => setMissing(data.missing)).catch(() => {});
+    api.get("/admin/ai-missing").then(({ data }) => setAiMissing(data.missing)).catch(() => {});
   }, []);
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
@@ -107,6 +110,17 @@ function Content() {
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     } finally { setBackfilling(false); }
+  };
+
+  const backfillAi = async () => {
+    setAiBackfilling(true);
+    try {
+      const { data } = await api.post("/admin/backfill-ai");
+      toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
+      setTimeout(loadMissing, 10000);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    } finally { setAiBackfilling(false); }
   };
 
   const act = async (id, fn) => {
@@ -142,6 +156,16 @@ function Content() {
         >
           {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
           Generate Thumbnails{missing > 0 ? ` (${missing})` : ""}
+        </button>
+        <button
+          data-testid="generate-ai-btn"
+          onClick={backfillAi}
+          disabled={aiBackfilling}
+          title="Run AI auto-tagging + categorization + search embeddings on media that hasn't been analyzed"
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50"
+        >
+          {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+          Generate AI Tags{aiMissing > 0 ? ` (${aiMissing})` : ""}
         </button>
       </div>
 

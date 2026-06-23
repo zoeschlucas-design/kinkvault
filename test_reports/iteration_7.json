@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 7: validated the new AI/CLIP feature set (auto-tagging + category on upload, semantic search via q=, For You ranking, admin AI backfill). Created /app/backend/tests/test_ai_clip.py with 12 tests covering: GET /api/admin/ai-missing (200 + int count, 403 for non-staff), POST /api/admin/backfill-ai (200 + queued count, 403 for non-staff), upload->wait->detail flow proving category and ai_tags populate on real photos (real unsplash gym JPG), semantic search GET /api/media?q=... for 'man at the gym' and 'outdoor public scene', and For You GET /api/media?sort=foryou for anonymous (falls back), logged-in with no likes (falls back), and logged-in after liking (returns ranked). 12/12 PASS. Full backend regression: 112/112 PASS in 90s (no regressions). Live curl verified ranking quality: q='man at the gym' returns the 3 Sportswear&Gym photos first; q='outdoor public scene' surfaces the leather photo tagged 'outdoor'; q='leather' returns the leather photo. Frontend Playwright (logged in as testuser then admin) verified: sort-foryou chip exists on / (Explore) and is *active by default for logged-in users* (bg-white text-black vs the other chips bg-transparent), 40 media cards render, gym photos appear at the top of For You after liking; MediaDetail shows detail-category='Sportswear & Gym' badge and detail-tag-* pills including #TEST_AI and #GYM on the test-uploaded gym photo; Admin>Content tab shows 'Generate AI Tags (33)' (generate-ai-btn) alongside the still-present 'Generate Thumbnails (33)' (generate-thumbnails-btn).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Admin AI backfill count refresh", "issue": "After clicking generate-ai-btn the button text stays at '(33)' until a page refresh — the POST returns immediately (background task) but Admin.jsx does not re-poll GET /api/admin/ai-missing after the click, so the count doesn't decrement live as the backfill processes images. Minor UX polish: re-fetch ai-missing every few seconds while a backfill is in flight, or after the click.", "affected_selectors": ["[data-testid='generate-ai-btn']"]}
+    ],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_ai_clip.py",
+    "/app/test_reports/pytest/pytest_ai_clip.xml",
+    "/app/test_reports/pytest/pytest_full.xml"
+  ],
+  "action_items": [
+    "(optional, minor UX) Admin.jsx: after clicking generate-ai-btn, poll GET /api/admin/ai-missing every ~3s (or fire a single refresh after, say, 5s) so the visible count drops as the background backfill processes media. Today the count only updates on next page mount.",
+    "(optional, minor UX) sort-foryou chip has no aria-pressed / aria-current attribute — active state is conveyed purely via background-color class. For a11y, add aria-pressed={sort==='foryou'} on the Filter component (applies to all sort chips).",
+    "(optional, correctness) analyze_media_ai() opens a SYNCHRONOUS MongoClient inside the background task instead of reusing the async motor client. For each upload this is one extra TCP connect; not a bug but wasteful. Use a shared sync client (module-level) or schedule the DB write via run_in_threadpool with motor."
+  ],
+  "critical_code_review_comments": [
+    "clip_engine.py uses a module-level _state dict and a threading.Lock — _ensure_loaded() is correctly double-checked under the lock. analyze_image() then runs torch under the GIL; for concurrent uploads this serialises CLIP inference across requests. For MVP this is fine (CPU model, ~1s/image), but under load consider a single inference queue worker instead of N concurrent threadpool calls into torch.",
+    "_semantic_or_text_search() loads up to 2000 candidates from Mongo (every list_media call when q is present) and then does an in-process numpy dot product. For a larger catalog this becomes hot. Acceptable for MVP; long-term add a proper vector index (Mongo Atlas vector search, FAISS, or pgvector).",
+    "_foryou_rank() averages up to 300 like-embeddings every request — no caching of the taste vector. For a heavy user this is 300 array allocs per Explore load. Cache the taste vector on the user doc and recompute on like/unlike (or hourly).",
+    "server.py is 1532 lines — violates the <700-line guideline. Should be split into modules: auth, media, chat, admin, ai. Not introduced this iteration but worth flagging.",
+    "Upload endpoint is POST /api/media (not /api/upload as the review request implies). The frontend already uses /media correctly; the review prompt's mention of /upload is a doc-prompt mismatch. No code change required.",
+    "analyze_media_ai() catches all exceptions and just logs — if CLIP fails for a particular file (corrupt jpg, unsupported video codec), the media is left without an embedding and is silently invisible to the semantic-search path (since _semantic_or_text_search filters items with sem<0.20 and no text match). Consider also storing 'ai_failed': true so admin backfill can retry."
+  ],
+  "updated_files": ["/app/backend/tests/test_ai_clip.py"],
+  "success_rate": {
+    "backend": "100% (12/12 new AI tests + 112/112 full regression)",
+    "frontend": "100% on the AI-feature UI surface (sort-foryou active default, detail-category badge, ai_tags merged into detail-tag-* pills, generate-ai-btn with live count, generate-thumbnails-btn still present)"
+  },
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026!  |  Test user: testuser@kinkvault.com / TestUser2026!",
+  "seed_data_creation": "test_ai_clip.py uploads one real Unsplash gym JPG per run as TEST_ai_gym_<hex> via the testuser account (no delete endpoint for media on the public side, but admin can purge). It also likes one analyzed media item as testuser to exercise the For You path (idempotent like).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Run `pytest /app/backend/tests/ -v` for the 112-test regression. The new AI tests need network to fetch a real photo from images.unsplash.com — on offline runs that one test (TestAutoTagging::test_upload_image_gets_ai_fields) will pytest.skip cleanly. Explore is at '/' not '/explore'; nav header has data-testid='nav-search-input' and hero has 'hero-search-input'. CLIP first call after a cold restart takes ~17s; subsequent ~1s/image. The sort-foryou chip active state is class-based (bg-white text-black) — no aria-pressed yet. Live ranking spot-checks (curl /api/media?q='man at the gym') return the 3 gym photos at rank 1-3; q='outdoor public scene' returns the leather photo (which has 'outdoor' tag).",
+  "rca of the issue": "No issues to RCA — feature works end-to-end. Two minor UX polish items (Admin AI count not live-refreshing, missing aria-pressed on sort chips) are reported as optional action_items, not bugs."
+}

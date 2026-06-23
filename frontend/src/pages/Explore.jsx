@@ -4,7 +4,7 @@ import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import SearchBox from "../components/SearchBox";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles } from "lucide-react";
 
 const PAGE = 24;
 
@@ -16,6 +16,7 @@ export default function Explore() {
   const [feed, setFeed] = useState("all"); // all | following
   const [mediaType, setMediaType] = useState("");
   const [sort, setSort] = useState("recent");
+  const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
   const [tags, setTags] = useState([]);
   const [showTags, setShowTags] = useState(false);
@@ -42,6 +43,9 @@ export default function Explore() {
   }, [buildParams]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (user && !sortInit) { setSort("foryou"); setSortInit(true); }
+  }, [user, sortInit]);
   useEffect(() => {
     api.get("/tags/popular", { params: { limit: 24 } }).then(({ data }) => setTags(data)).catch(() => {});
   }, []);
@@ -114,6 +118,7 @@ export default function Explore() {
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {user && <Filter active={sort === "foryou"} onClick={() => setSort("foryou")} testid="sort-foryou"><Sparkles size={13} /> For You</Filter>}
             <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="filter-all">All</Filter>
             <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="filter-images"><ImageIcon size={13} /> Photos</Filter>
             <Filter active={mediaType === "video"} onClick={() => setMediaType("video")} testid="filter-videos"><Video size={13} /> Videos</Filter>

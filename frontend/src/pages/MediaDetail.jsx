@@ -146,6 +146,9 @@ export default function MediaDetail() {
 
           {!editing && (
             <div className="flex flex-wrap gap-2 mb-5">
+              {media.category && (
+                <span data-testid="detail-category" className="border border-[#7c3aed] bg-[#1a0a2e] px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
+              )}
               {media.tags.map((t) => (
                 <Link key={t} to={`/?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#222] bg-[#111] px-3 py-1 font-mono text-[10px] text-[#a0a0a0] hover:text-[#e50000] hover:border-[#e50000] transition-colors uppercase tracking-wider">#{t}</Link>
               ))}

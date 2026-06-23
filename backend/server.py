@@ -181,6 +181,8 @@ import tempfile
 from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
+import numpy as np
+import clip_engine
 
 THUMB_MAX = 640
 
@@ -257,6 +259,41 @@ def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, stora
     except Exception as e:
         logger.error(f"Thumbnail generation failed for {media_id}: {e}")
         return None
+
+def _pil_for_media(storage_path: str, media_type: str, ext: str):
+    """Return a PIL image representing the media (poster frame for video)."""
+    local = ensure_cached(storage_path)
+    if media_type == "image":
+        return Image.open(local)
+    with open(local, "rb") as f:
+        poster = make_video_poster(f.read(), ext)
+    if not poster:
+        return None
+    return Image.open(io.BytesIO(poster))
+
+def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
+    """Blocking: CLIP embedding + zero-shot tags + category. Merges AI tags into media.tags."""
+    try:
+        pil = _pil_for_media(storage_path, media_type, ext)
+        if pil is None:
+            return
+        result = clip_engine.analyze_image(pil)
+        from pymongo import MongoClient
+        sync = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+        doc = sync.media.find_one({"_id": ObjectId(media_id)})
+        if not doc:
+            return
+        existing = doc.get("tags", []) or []
+        merged = list(dict.fromkeys([*existing, *result["tags"]]))
+        sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+            "embedding": result["embedding"],
+            "ai_tags": result["tags"],
+            "category": result["category"],
+            "tags": merged,
+        }})
+        logger.info(f"AI analyzed {media_id}: {result['category']} {result['tags']}")
+    except Exception as e:
+        logger.error(f"AI analysis failed for {media_id}: {e}")
 
 # ---------------------------------------------------------------------------
 # Auth helpers
@@ -376,6 +413,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False)
         "storage_path": m.get("storage_path"),
         "thumb_url": (media_url(m["thumb_path"]) if m.get("thumb_path") else None),
         "tags": m.get("tags", []),
+        "category": m.get("category"),
         "author_id": m.get("author_id"),
         "author_username": (author or {}).get("username") if author else m.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else None,
@@ -643,6 +681,8 @@ async def upload_media(
     doc["_id"] = res.inserted_id
     background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
                              str(user["_id"]), media_type, result["path"], ext)
+    background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
+                             result["path"], media_type, ext)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out
@@ -675,19 +715,32 @@ async def list_media(
         query["media_type"] = media_type
     if author:
         query["author_username"] = author.lower()
+
+    # --- Semantic search: rank by CLIP similarity when a text query is present ---
     if q:
-        rx = {"$regex": q, "$options": "i"}
-        query["$or"] = [{"title": rx}, {"description": rx}, {"tags": q.lower()}]
+        ranked = await _semantic_or_text_search(q, query, skip, min(limit, 100))
+        return await _attach_liked(ranked, cu)
+
+    # --- Personalized "For You" ranking ---
+    if sort == "foryou" and cu:
+        ranked = await _foryou_rank(cu, query, skip, min(limit, 100))
+        if ranked is not None:
+            return await _attach_liked(ranked, cu)
+        sort = "recent"  # fallback when user has no taste signal yet
+
     if sort == "popular":
         sort_field = [("featured", -1), ("likes_count", -1)]
     else:
         sort_field = [("featured", -1), ("created_at", -1)]
     cur = db.media.find(query).sort(sort_field).skip(skip).limit(min(limit, 100))
     items = await cur.to_list(length=min(limit, 100))
+    return await _attach_liked(items, cu)
+
+async def _attach_liked(items, cu):
     liked_ids = set()
     if cu and items:
         ids = [str(i["_id"]) for i in items]
-        likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(1000)
+        likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
         liked_ids = {l["media_id"] for l in likes}
     out = []
     for m in items:
@@ -695,6 +748,69 @@ async def list_media(
         s["url"] = media_url(m["storage_path"])
         out.append(s)
     return out
+
+async def _candidate_pool(base_query, cap=2000):
+    cur = db.media.find(base_query).sort([("created_at", -1)]).limit(cap)
+    return await cur.to_list(cap)
+
+async def _semantic_or_text_search(q, base_query, skip, limit):
+    pool = await _candidate_pool(base_query)
+    # text-match score (substring in title/description/tags)
+    ql = q.lower()
+    try:
+        qvec = await run_in_threadpool(clip_engine.embed_text, q)
+        qvec = np.asarray(qvec, dtype=np.float32)
+    except Exception as e:
+        logger.error(f"Semantic embed failed: {e}")
+        qvec = None
+    scored = []
+    for m in pool:
+        text_blob = f"{m.get('title','')} {m.get('description','')} {' '.join(m.get('tags',[]))}".lower()
+        text_score = 1.0 if ql in text_blob else 0.0
+        sem = 0.0
+        emb = m.get("embedding")
+        if qvec is not None and emb:
+            sem = float(np.dot(np.asarray(emb, dtype=np.float32), qvec))
+        # combine: exact text match dominates, semantic refines/expands
+        score = text_score * 1.0 + sem
+        # keep only reasonably relevant when there is no exact text match
+        if text_score == 0.0 and sem < 0.20:
+            continue
+        scored.append((score, m))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    ranked = [m for _, m in scored]
+    return ranked[skip: skip + limit]
+
+async def _foryou_rank(cu, base_query, skip, limit):
+    likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
+    liked_ids = [l["media_id"] for l in likes]
+    if not liked_ids:
+        return None
+    oids = []
+    for i in liked_ids:
+        try:
+            oids.append(ObjectId(i))
+        except Exception:
+            pass
+    liked_media = await db.media.find({"_id": {"$in": oids}, "embedding": {"$exists": True}}).to_list(300)
+    vecs = [np.asarray(m["embedding"], dtype=np.float32) for m in liked_media if m.get("embedding")]
+    if not vecs:
+        return None
+    taste = np.mean(np.stack(vecs), axis=0)
+    n = np.linalg.norm(taste)
+    if n > 0:
+        taste = taste / n
+    pool = await _candidate_pool(base_query)
+    scored = []
+    for m in pool:
+        emb = m.get("embedding")
+        sem = float(np.dot(np.asarray(emb, dtype=np.float32), taste)) if emb else -1.0
+        # small recency tiebreaker via featured flag
+        score = sem + (0.05 if m.get("featured") else 0.0)
+        scored.append((score, m))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    ranked = [m for _, m in scored]
+    return ranked[skip: skip + limit]
 
 @api_router.get("/search/suggest")
 async def search_suggest(q: str = "", limit: int = 8):
@@ -1009,6 +1125,29 @@ def _backfill_thumbs_job(payload):
                                      m["storage_path"], ext)
         except Exception as e:
             logger.error(f"Backfill thumb failed for {m.get('id')}: {e}")
+
+@api_router.post("/admin/backfill-ai")
+async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 300):
+    items = await db.media.find(
+        {"is_deleted": {"$ne": True}, "embedding": {"$exists": False}}
+    ).limit(limit).to_list(limit)
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
+                "media_type": m.get("media_type", "image")} for m in items]
+    background_tasks.add_task(_backfill_ai_job, payload)
+    return {"ok": True, "queued": len(payload)}
+
+@api_router.get("/admin/ai-missing")
+async def admin_ai_missing(staff: dict = Depends(require_staff)):
+    count = await db.media.count_documents({"is_deleted": {"$ne": True}, "embedding": {"$exists": False}})
+    return {"missing": count}
+
+def _backfill_ai_job(payload):
+    for m in payload:
+        try:
+            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+            analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
+        except Exception as e:
+            logger.error(f"Backfill AI failed for {m.get('id')}: {e}")
 
 # ---------------------------------------------------------------------------
 # Chat / Messaging (DMs + groups)
