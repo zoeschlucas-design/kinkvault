@@ -1,74 +1,523 @@
-from fastapi import FastAPI, APIRouter
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 import os
-import logging
+from dotenv import load_dotenv
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+import logging
+import uuid
+import secrets
+import bcrypt
+import jwt
+import requests
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional, Annotated
+
+from fastapi import (
+    FastAPI, APIRouter, HTTPException, Request, Response, Depends,
+    UploadFile, File, Form, Query, Header,
+)
+from starlette.responses import Response as StarletteResponse
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
+from bson import ObjectId
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+JWT_SECRET = os.environ['JWT_SECRET']
+JWT_ALGORITHM = "HS256"
+APP_NAME = os.environ.get('APP_NAME', 'kinkvault')
 
-# Create a router with the /api prefix
+STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
+storage_key = None
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+
+app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
+# ---------------------------------------------------------------------------
+# Storage helpers
+# ---------------------------------------------------------------------------
+def init_storage():
+    global storage_key
+    if storage_key:
+        return storage_key
+    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+    resp.raise_for_status()
+    storage_key = resp.json()["storage_key"]
+    return storage_key
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+def put_object(path: str, data: bytes, content_type: str) -> dict:
+    key = init_storage()
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key, "Content-Type": content_type},
+        data=data, timeout=120,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+def get_object(path: str):
+    key = init_storage()
+    resp = requests.get(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key}, timeout=120,
+    )
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
 
-# Add your routes to the router instead of directly to app
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+def verify_password(plain: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except Exception:
+        return False
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {"sub": user_id, "email": email,
+               "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "access"}
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def set_auth_cookie(response: Response, token: str):
+    response.set_cookie(key="access_token", value=token, httponly=True,
+                        secure=False, samesite="lax", max_age=604800, path="/")
+
+def public_user(u: dict) -> dict:
+    return {
+        "id": str(u["_id"]),
+        "email": u.get("email"),
+        "username": u.get("username"),
+        "display_name": u.get("display_name") or u.get("username"),
+        "bio": u.get("bio", ""),
+        "avatar_url": u.get("avatar_url"),
+        "role": u.get("role", "user"),
+        "created_at": u.get("created_at"),
+    }
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+async def require_admin(request: Request) -> dict:
+    user = await get_current_user(request)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+async def optional_user(request: Request) -> Optional[dict]:
+    try:
+        return await get_current_user(request)
+    except HTTPException:
+        return None
+
+# ---------------------------------------------------------------------------
+# Pydantic models
+# ---------------------------------------------------------------------------
+class RegisterReq(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=6)
+    username: str = Field(min_length=3, max_length=24)
+
+class LoginReq(BaseModel):
+    email: EmailStr
+    password: str
+
+class CommentReq(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+
+class ProfileUpdateReq(BaseModel):
+    display_name: Optional[str] = None
+    bio: Optional[str] = None
+
+# ---------------------------------------------------------------------------
+# Media serialization
+# ---------------------------------------------------------------------------
+def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False) -> dict:
+    return {
+        "id": str(m["_id"]),
+        "title": m.get("title", ""),
+        "description": m.get("description", ""),
+        "media_type": m.get("media_type"),
+        "storage_path": m.get("storage_path"),
+        "tags": m.get("tags", []),
+        "author_id": m.get("author_id"),
+        "author_username": (author or {}).get("username") if author else m.get("author_username"),
+        "author_avatar": (author or {}).get("avatar_url") if author else None,
+        "likes_count": m.get("likes_count", 0),
+        "comments_count": m.get("comments_count", 0),
+        "views": m.get("views", 0),
+        "liked": liked,
+        "created_at": m.get("created_at"),
+    }
+
+def media_url(path: str) -> str:
+    return f"/api/files/{path}"
+
+# ---------------------------------------------------------------------------
+# Auth endpoints
+# ---------------------------------------------------------------------------
+@api_router.post("/auth/register")
+async def register(req: RegisterReq, response: Response):
+    email = req.email.lower()
+    if await db.users.find_one({"email": email}):
+        raise HTTPException(status_code=400, detail="Email already registered")
+    uname = req.username.strip().lower().replace(" ", "_")
+    if await db.users.find_one({"username": uname}):
+        raise HTTPException(status_code=400, detail="Username already taken")
+    doc = {
+        "email": email,
+        "password_hash": hash_password(req.password),
+        "username": uname,
+        "display_name": req.username.strip(),
+        "bio": "",
+        "avatar_url": None,
+        "role": "user",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.users.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    token = create_access_token(str(res.inserted_id), email)
+    set_auth_cookie(response, token)
+    return {"user": public_user(doc), "token": token}
+
+@api_router.post("/auth/login")
+async def login(req: LoginReq, response: Response):
+    email = req.email.lower()
+    user = await db.users.find_one({"email": email})
+    if not user or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    token = create_access_token(str(user["_id"]), email)
+    set_auth_cookie(response, token)
+    return {"user": public_user(user), "token": token}
+
+@api_router.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie("access_token", path="/")
+    return {"ok": True}
+
+@api_router.get("/auth/me")
+async def me(user: dict = Depends(get_current_user)):
+    return {"user": public_user(user)}
+
+@api_router.put("/auth/profile")
+async def update_profile(req: ProfileUpdateReq, user: dict = Depends(get_current_user)):
+    updates = {}
+    if req.display_name is not None:
+        updates["display_name"] = req.display_name.strip()
+    if req.bio is not None:
+        updates["bio"] = req.bio.strip()
+    if updates:
+        await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
+    fresh = await db.users.find_one({"_id": user["_id"]})
+    return {"user": public_user(fresh)}
+
+# ---------------------------------------------------------------------------
+# Media endpoints
+# ---------------------------------------------------------------------------
+MIME = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
+    "webp": "image/webp", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime",
+}
+
+@api_router.post("/media")
+async def upload_media(
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    description: str = Form(""),
+    tags: str = Form(""),
+    user: dict = Depends(get_current_user),
+):
+    ext = (file.filename.split(".")[-1] if "." in file.filename else "bin").lower()
+    content_type = file.content_type or MIME.get(ext, "application/octet-stream")
+    media_type = "video" if content_type.startswith("video") else "image"
+    path = f"{APP_NAME}/uploads/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
+    data = await file.read()
+    result = put_object(path, data, content_type)
+    tag_list = [t.strip().lower() for t in tags.split(",") if t.strip()]
+    doc = {
+        "title": title.strip(),
+        "description": description.strip(),
+        "media_type": media_type,
+        "storage_path": result["path"],
+        "content_type": content_type,
+        "tags": tag_list,
+        "author_id": str(user["_id"]),
+        "author_username": user["username"],
+        "likes_count": 0,
+        "comments_count": 0,
+        "views": 0,
+        "is_deleted": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.media.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    out = serialize_media(doc, author=user)
+    out["url"] = media_url(doc["storage_path"])
+    return out
+
+@api_router.get("/media")
+async def list_media(
+    request: Request,
+    q: Optional[str] = None,
+    tag: Optional[str] = None,
+    media_type: Optional[str] = None,
+    sort: str = "recent",
+    author: Optional[str] = None,
+    limit: int = 60,
+    skip: int = 0,
+):
+    query = {"is_deleted": {"$ne": True}}
+    if tag:
+        query["tags"] = tag.lower()
+    if media_type in ("image", "video"):
+        query["media_type"] = media_type
+    if author:
+        query["author_username"] = author.lower()
+    if q:
+        rx = {"$regex": q, "$options": "i"}
+        query["$or"] = [{"title": rx}, {"description": rx}, {"tags": q.lower()}]
+    sort_field = [("likes_count", -1)] if sort == "popular" else [("created_at", -1)]
+    cur = db.media.find(query).sort(sort_field).skip(skip).limit(min(limit, 100))
+    items = await cur.to_list(length=min(limit, 100))
+    cu = await optional_user(request)
+    liked_ids = set()
+    if cu and items:
+        ids = [str(i["_id"]) for i in items]
+        likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(1000)
+        liked_ids = {l["media_id"] for l in likes}
+    out = []
+    for m in items:
+        s = serialize_media(m, liked=str(m["_id"]) in liked_ids)
+        s["url"] = media_url(m["storage_path"])
+        out.append(s)
+    return out
+
+@api_router.get("/tags/popular")
+async def popular_tags(limit: int = 30):
+    pipeline = [
+        {"$match": {"is_deleted": {"$ne": True}}},
+        {"$unwind": "$tags"},
+        {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
+        {"$sort": {"count": -1}},
+        {"$limit": limit},
+    ]
+    rows = await db.media.aggregate(pipeline).to_list(limit)
+    return [{"tag": r["_id"], "count": r["count"]} for r in rows]
+
+@api_router.get("/media/{media_id}")
+async def get_media(media_id: str, request: Request):
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    await db.media.update_one({"_id": m["_id"]}, {"$inc": {"views": 1}})
+    author = await db.users.find_one({"_id": ObjectId(m["author_id"])})
+    cu = await optional_user(request)
+    liked = False
+    if cu:
+        liked = bool(await db.likes.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
+    s = serialize_media(m, author=author, liked=liked)
+    s["views"] = m.get("views", 0) + 1
+    s["url"] = media_url(m["storage_path"])
+    if author:
+        s["author_display_name"] = author.get("display_name")
+    return s
+
+@api_router.delete("/media/{media_id}")
+async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
+    m = await db.media.find_one({"_id": ObjectId(media_id)})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
+    return {"ok": True}
+
+@api_router.post("/media/{media_id}/like")
+async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):
+    existing = await db.likes.find_one({"user_id": str(user["_id"]), "media_id": media_id})
+    if existing:
+        await db.likes.delete_one({"_id": existing["_id"]})
+        await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"likes_count": -1}})
+        liked = False
+    else:
+        await db.likes.insert_one({"user_id": str(user["_id"]), "media_id": media_id,
+                                   "created_at": datetime.now(timezone.utc).isoformat()})
+        await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"likes_count": 1}})
+        liked = True
+    m = await db.media.find_one({"_id": ObjectId(media_id)})
+    return {"liked": liked, "likes_count": m.get("likes_count", 0)}
+
+@api_router.get("/media/{media_id}/comments")
+async def get_comments(media_id: str):
+    rows = await db.comments.find({"media_id": media_id}).sort([("created_at", -1)]).to_list(500)
+    return [{
+        "id": str(r["_id"]),
+        "text": r["text"],
+        "user_id": r["user_id"],
+        "username": r.get("username"),
+        "avatar_url": r.get("avatar_url"),
+        "created_at": r.get("created_at"),
+    } for r in rows]
+
+@api_router.post("/media/{media_id}/comments")
+async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_current_user)):
+    doc = {
+        "media_id": media_id,
+        "user_id": str(user["_id"]),
+        "username": user["username"],
+        "avatar_url": user.get("avatar_url"),
+        "text": req.text.strip(),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.comments.insert_one(doc)
+    await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"comments_count": 1}})
+    return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
+            "username": doc["username"], "avatar_url": doc["avatar_url"], "created_at": doc["created_at"]}
+
+# ---------------------------------------------------------------------------
+# Profiles & follow
+# ---------------------------------------------------------------------------
+@api_router.get("/users/{username}")
+async def get_profile(username: str, request: Request):
+    u = await db.users.find_one({"username": username.lower()})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    media_count = await db.media.count_documents({"author_id": str(u["_id"]), "is_deleted": {"$ne": True}})
+    followers = await db.follows.count_documents({"following_id": str(u["_id"])})
+    following = await db.follows.count_documents({"follower_id": str(u["_id"])})
+    cu = await optional_user(request)
+    is_following = False
+    if cu:
+        is_following = bool(await db.follows.find_one({"follower_id": str(cu["_id"]), "following_id": str(u["_id"])}))
+    p = public_user(u)
+    p.update({"media_count": media_count, "followers": followers,
+              "following": following, "is_following": is_following})
+    return p
+
+@api_router.post("/users/{user_id}/follow")
+async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
+    if user_id == str(user["_id"]):
+        raise HTTPException(status_code=400, detail="Cannot follow yourself")
+    existing = await db.follows.find_one({"follower_id": str(user["_id"]), "following_id": user_id})
+    if existing:
+        await db.follows.delete_one({"_id": existing["_id"]})
+        following = False
+    else:
+        await db.follows.insert_one({"follower_id": str(user["_id"]), "following_id": user_id,
+                                     "created_at": datetime.now(timezone.utc).isoformat()})
+        following = True
+    followers = await db.follows.count_documents({"following_id": user_id})
+    return {"following": following, "followers": followers}
+
+# ---------------------------------------------------------------------------
+# Admin
+# ---------------------------------------------------------------------------
+@api_router.get("/admin/stats")
+async def admin_stats(admin: dict = Depends(require_admin)):
+    return {
+        "users": await db.users.count_documents({}),
+        "media": await db.media.count_documents({"is_deleted": {"$ne": True}}),
+        "videos": await db.media.count_documents({"media_type": "video", "is_deleted": {"$ne": True}}),
+        "images": await db.media.count_documents({"media_type": "image", "is_deleted": {"$ne": True}}),
+        "comments": await db.comments.count_documents({}),
+    }
+
+@api_router.get("/admin/media")
+async def admin_list_media(admin: dict = Depends(require_admin), limit: int = 100):
+    items = await db.media.find({"is_deleted": {"$ne": True}}).sort([("created_at", -1)]).limit(limit).to_list(limit)
+    out = []
+    for m in items:
+        s = serialize_media(m)
+        s["url"] = media_url(m["storage_path"])
+        out.append(s)
+    return out
+
+# ---------------------------------------------------------------------------
+# File serving (public)
+# ---------------------------------------------------------------------------
+@api_router.get("/files/{path:path}")
+async def download_file(path: str):
+    record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+    data, content_type = get_object(path)
+    return StarletteResponse(content=data, media_type=record.get("content_type", content_type),
+                             headers={"Cache-Control": "public, max-age=86400"})
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "KinkVault API"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
+async def seed_admin():
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@example.com")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "admin123")
+    existing = await db.users.find_one({"email": admin_email})
+    if existing is None:
+        await db.users.insert_one({
+            "email": admin_email, "password_hash": hash_password(admin_password),
+            "username": "admin", "display_name": "Admin", "bio": "Platform administrator",
+            "avatar_url": None, "role": "admin",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        logger.info("Seeded admin user")
+    elif not verify_password(admin_password, existing["password_hash"]):
+        await db.users.update_one({"email": admin_email},
+                                  {"$set": {"password_hash": hash_password(admin_password), "role": "admin"}})
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("email", unique=True)
+    await db.users.create_index("username", unique=True)
+    await db.media.create_index("tags")
+    await db.media.create_index("author_id")
+    await db.likes.create_index([("user_id", 1), ("media_id", 1)], unique=True)
+    await db.follows.create_index([("follower_id", 1), ("following_id", 1)], unique=True)
+    await seed_admin()
+    try:
+        init_storage()
+        logger.info("Storage initialized")
+    except Exception as e:
+        logger.error(f"Storage init failed: {e}")
 
-# Include the router in the main app
 app.include_router(api_router)
-
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -76,13 +525,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
