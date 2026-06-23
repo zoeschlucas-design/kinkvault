@@ -11,6 +11,7 @@ import Upload from "@/pages/Upload";
 import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
+import OAuthCallback from "@/pages/OAuthCallback";
 
 function App() {
   return (
@@ -25,6 +26,7 @@ function App() {
           <Route path="/u/:username" element={<Profile />} />
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
+          <Route path="/auth/callback" element={<OAuthCallback />} />
           <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute adminOnly><Admin /></ProtectedRoute>} />
         </Routes>

@@ -18,8 +18,10 @@ from fastapi import (
     FastAPI, APIRouter, HTTPException, Request, Response, Depends,
     UploadFile, File, Form, Query, Header,
 )
-from starlette.responses import Response as StarletteResponse
+from starlette.responses import Response as StarletteResponse, RedirectResponse
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
+from authlib.integrations.starlette_client import OAuth
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
 from bson import ObjectId
@@ -44,6 +46,35 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
+
+# ---------------------------------------------------------------------------
+# OAuth (Google + Discord)
+# ---------------------------------------------------------------------------
+oauth = OAuth()
+if os.environ.get("GOOGLE_CLIENT_ID"):
+    oauth.register(
+        name="google",
+        client_id=os.environ["GOOGLE_CLIENT_ID"],
+        client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
+        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
+        client_kwargs={"scope": "openid email profile"},
+    )
+if os.environ.get("DISCORD_CLIENT_ID"):
+    oauth.register(
+        name="discord",
+        client_id=os.environ["DISCORD_CLIENT_ID"],
+        client_secret=os.environ["DISCORD_CLIENT_SECRET"],
+        authorize_url="https://discord.com/oauth2/authorize",
+        access_token_url="https://discord.com/api/oauth2/token",
+        api_base_url="https://discord.com/api/",
+        client_kwargs={"scope": "identify email"},
+    )
+
+
+def external_base(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    return f"{proto}://{host}"
 
 # ---------------------------------------------------------------------------
 # Storage helpers
@@ -242,6 +273,104 @@ async def update_profile(req: ProfileUpdateReq, user: dict = Depends(get_current
         await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
     fresh = await db.users.find_one({"_id": user["_id"]})
     return {"user": public_user(fresh)}
+
+# ---------------------------------------------------------------------------
+# OAuth login (Google + Discord)
+# ---------------------------------------------------------------------------
+async def unique_username(base: str) -> str:
+    base = (base or "user").strip().lower().replace(" ", "_")
+    base = "".join(c for c in base if c.isalnum() or c == "_")[:20] or "user"
+    candidate = base
+    i = 0
+    while await db.users.find_one({"username": candidate}):
+        i += 1
+        candidate = f"{base}{i}"
+    return candidate
+
+async def upsert_social_user(email: str, name: str, avatar_url, provider: str, provider_id: str) -> dict:
+    email = email.lower().strip()
+    provider_field = "google_sub" if provider == "google" else "discord_id"
+    user = await db.users.find_one({"$or": [{"email": email}, {provider_field: provider_id}]})
+    now = datetime.now(timezone.utc).isoformat()
+    if user:
+        updates = {provider_field: provider_id}
+        if not user.get("avatar_url") and avatar_url:
+            updates["avatar_url"] = avatar_url
+        await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
+        return await db.users.find_one({"_id": user["_id"]})
+    username = await unique_username(name or email.split("@")[0])
+    doc = {
+        "email": email,
+        "password_hash": None,
+        "username": username,
+        "display_name": name or username,
+        "bio": "",
+        "avatar_url": avatar_url,
+        "role": "user",
+        provider_field: provider_id,
+        "created_at": now,
+    }
+    res = await db.users.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return doc
+
+def oauth_success_redirect(request: Request, user: dict) -> RedirectResponse:
+    token = create_access_token(str(user["_id"]), user["email"])
+    resp = RedirectResponse(f"{external_base(request)}/auth/callback", status_code=302)
+    resp.set_cookie(key="access_token", value=token, httponly=True,
+                    secure=True, samesite="lax", max_age=604800, path="/")
+    return resp
+
+@api_router.get("/auth/{provider}/start")
+async def oauth_start(provider: str, request: Request):
+    if provider not in ("google", "discord") or not hasattr(oauth, provider):
+        raise HTTPException(status_code=404, detail="Provider not configured")
+    client = getattr(oauth, provider)
+    redirect_uri = f"{external_base(request)}/api/auth/{provider}/callback"
+    return await client.authorize_redirect(request, redirect_uri)
+
+@api_router.get("/auth/google/callback")
+async def google_callback(request: Request):
+    try:
+        token = await oauth.google.authorize_access_token(request)
+        profile = token.get("userinfo") or {}
+        if not profile.get("email"):
+            raise ValueError("No email from Google")
+        user = await upsert_social_user(
+            email=profile["email"], name=profile.get("name"),
+            avatar_url=profile.get("picture"), provider="google", provider_id=profile["sub"],
+        )
+        return oauth_success_redirect(request, user)
+    except Exception as e:
+        logger.error(f"Google OAuth failed: {e}")
+        return RedirectResponse(f"{external_base(request)}/login?error=google", status_code=302)
+
+@api_router.get("/auth/discord/callback")
+async def discord_callback(request: Request):
+    try:
+        token = await oauth.discord.authorize_access_token(request)
+        resp = await oauth.discord.get("users/@me", token=token)
+        profile = resp.json()
+        if not profile.get("email"):
+            raise ValueError("No email from Discord")
+        avatar = (f"https://cdn.discordapp.com/avatars/{profile['id']}/{profile['avatar']}.png"
+                  if profile.get("avatar") else None)
+        user = await upsert_social_user(
+            email=profile["email"], name=profile.get("global_name") or profile.get("username"),
+            avatar_url=avatar, provider="discord", provider_id=profile["id"],
+        )
+        return oauth_success_redirect(request, user)
+    except Exception as e:
+        logger.error(f"Discord OAuth failed: {e}")
+        return RedirectResponse(f"{external_base(request)}/login?error=discord", status_code=302)
+
+@api_router.get("/auth/token")
+async def token_from_cookie(request: Request):
+    token = request.cookies.get("access_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {"token": token}
+
 
 # ---------------------------------------------------------------------------
 # Media endpoints
@@ -506,6 +635,8 @@ async def seed_admin():
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.users.create_index("username", unique=True)
+    await db.users.create_index("google_sub", unique=True, sparse=True)
+    await db.users.create_index("discord_id", unique=True, sparse=True)
     await db.media.create_index("tags")
     await db.media.create_index("author_id")
     await db.likes.create_index([("user_id", 1), ("media_id", 1)], unique=True)
@@ -525,6 +656,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"], same_site="lax", https_only=True)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
