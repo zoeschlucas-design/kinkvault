@@ -156,6 +156,8 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        if user.get("banned"):
+            raise HTTPException(status_code=403, detail="This account has been banned")
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -198,6 +200,7 @@ class CommentReq(BaseModel):
 class ProfileUpdateReq(BaseModel):
     display_name: Optional[str] = None
     bio: Optional[str] = None
+    username: Optional[str] = None
 
 class MediaEditReq(BaseModel):
     title: Optional[str] = None
@@ -292,10 +295,42 @@ async def update_profile(req: ProfileUpdateReq, user: dict = Depends(get_current
         updates["display_name"] = req.display_name.strip()
     if req.bio is not None:
         updates["bio"] = req.bio.strip()
+    if req.username is not None:
+        new_uname = "".join(c for c in req.username.strip().lower().replace(" ", "_") if c.isalnum() or c == "_")
+        if len(new_uname) < 3 or len(new_uname) > 24:
+            raise HTTPException(status_code=400, detail="Username must be 3-24 characters (letters, numbers, _)")
+        if new_uname != user.get("username"):
+            existing = await db.users.find_one({"username": new_uname})
+            if existing:
+                raise HTTPException(status_code=400, detail="Username already taken")
+            updates["username"] = new_uname
+            # propagate denormalized username
+            await db.media.update_many({"author_id": str(user["_id"])}, {"$set": {"author_username": new_uname}})
+            await db.comments.update_many({"user_id": str(user["_id"])}, {"$set": {"username": new_uname}})
     if updates:
         await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
     fresh = await db.users.find_one({"_id": user["_id"]})
     return {"user": public_user(fresh)}
+
+@api_router.post("/auth/avatar")
+async def upload_avatar(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    ct = file.content_type or ""
+    if not ct.startswith("image"):
+        raise HTTPException(status_code=400, detail="Avatar must be an image")
+    ext = (file.filename.split(".")[-1] if "." in file.filename else "jpg").lower()
+    path = f"{APP_NAME}/avatars/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
+    data = await file.read()
+    result = put_object(path, data, ct)
+    await db.avatars.insert_one({
+        "storage_path": result["path"], "user_id": str(user["_id"]),
+        "content_type": ct, "is_deleted": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    url = media_url(result["path"])
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"avatar_url": url}})
+    await db.comments.update_many({"user_id": str(user["_id"])}, {"$set": {"avatar_url": url}})
+    fresh = await db.users.find_one({"_id": user["_id"]})
+    return {"user": public_user(fresh), "avatar_url": url}
 
 # ---------------------------------------------------------------------------
 # OAuth login (Google + Discord)
@@ -784,6 +819,8 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
 @api_router.get("/files/{path:path}")
 async def download_file(path: str):
     record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
     data, content_type = get_object(path)

@@ -1,20 +1,25 @@
-import { useEffect, useState, useCallback } from "react";
-import { useParams } from "react-router-dom";
-import api from "../lib/api";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import api, { avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
-import { Loader2, UserPlus, UserCheck, Pencil, Check } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
   const { username } = useParams();
+  const nav = useNavigate();
   const { user, setUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState("");
+  const [uname, setUname] = useState("");
   const [bio, setBio] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarRef = useRef();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -22,6 +27,7 @@ export default function Profile() {
       const { data } = await api.get(`/users/${username}`);
       setProfile(data);
       setDisplayName(data.display_name || "");
+      setUname(data.username || "");
       setBio(data.bio || "");
       const { data: m } = await api.get("/media", { params: { author: username, limit: 60 } });
       setItems(m);
@@ -41,14 +47,39 @@ export default function Profile() {
   };
 
   const saveProfile = async () => {
+    setSaving(true);
     try {
-      const { data } = await api.put("/auth/profile", { display_name: displayName, bio });
+      const { data } = await api.put("/auth/profile", { display_name: displayName, bio, username: uname });
       setUser(data.user);
-      setProfile((p) => ({ ...p, display_name: data.user.display_name, bio: data.user.bio }));
       setEditing(false);
       toast.success("Profile updated");
-    } catch {
-      toast.error("Update failed");
+      if (data.user.username !== username) {
+        nav(`/u/${data.user.username}`, { replace: true });
+      } else {
+        setProfile((p) => ({ ...p, display_name: data.user.display_name, bio: data.user.bio }));
+      }
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Update failed");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const uploadAvatar = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith("image")) return toast.error("Avatar must be an image");
+    setUploadingAvatar(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const { data } = await api.post("/auth/avatar", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      setUser(data.user);
+      setProfile((p) => ({ ...p, avatar_url: data.avatar_url }));
+      toast.success("Avatar updated");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Upload failed");
+    } finally {
+      setUploadingAvatar(false);
     }
   };
 
@@ -62,16 +93,39 @@ export default function Profile() {
       <div className="border-b border-[#222] bg-[#0a0a0a]">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-            <div className="w-24 h-24 bg-[#e50000] flex items-center justify-center font-heading text-white text-4xl shrink-0">{profile.username[0].toUpperCase()}</div>
-            <div className="flex-1">
-              {editing ? (
-                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" className="bg-[#111] border border-[#222] text-white text-2xl font-heading uppercase px-3 py-1 focus:outline-none focus:border-[#e50000] rounded-none mb-2" />
+            <div className="relative shrink-0">
+              {profile.avatar_url ? (
+                <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="w-24 h-24 object-cover bg-[#1a1a1a]" />
               ) : (
-                <h1 data-testid="profile-name" className="font-heading text-4xl uppercase tracking-tight text-white leading-none">{profile.display_name}</h1>
+                <div className="w-24 h-24 bg-[#e50000] flex items-center justify-center font-heading text-white text-4xl">{profile.username[0].toUpperCase()}</div>
               )}
-              <p className="font-mono text-xs text-[#e50000] mt-1">@{profile.username}</p>
+              {isMe && editing && (
+                <>
+                  <button data-testid="avatar-upload-btn" onClick={() => avatarRef.current?.click()} disabled={uploadingAvatar} className="absolute inset-0 bg-black/70 flex items-center justify-center text-white hover:bg-black/85 transition-colors">
+                    {uploadingAvatar ? <Loader2 size={22} className="animate-spin" /> : <Camera size={22} />}
+                  </button>
+                  <input ref={avatarRef} type="file" accept="image/*" className="hidden" data-testid="avatar-file-input" onChange={(e) => uploadAvatar(e.target.files[0])} />
+                </>
+              )}
+            </div>
+
+            <div className="flex-1 w-full">
               {editing ? (
-                <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" className="mt-3 w-full max-w-md bg-[#111] border border-[#222] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none resize-none" />
+                <div className="space-y-2 max-w-md">
+                  <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" placeholder="Display name" className="w-full bg-[#111] border border-[#222] text-white text-2xl font-heading uppercase px-3 py-1 focus:outline-none focus:border-[#e50000] rounded-none" />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#e50000] font-mono text-sm">@</span>
+                    <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" className="w-full bg-[#111] border border-[#222] text-white font-mono text-sm pl-7 pr-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none" />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <h1 data-testid="profile-name" className="font-heading text-4xl uppercase tracking-tight text-white leading-none">{profile.display_name}</h1>
+                  <p className="font-mono text-xs text-[#e50000] mt-1">@{profile.username}</p>
+                </>
+              )}
+              {editing ? (
+                <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" className="mt-2 w-full max-w-md bg-[#111] border border-[#222] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none resize-none" />
               ) : profile.bio ? (
                 <p className="text-[#a0a0a0] text-sm mt-3 max-w-md">{profile.bio}</p>
               ) : null}
@@ -81,10 +135,14 @@ export default function Profile() {
                 <span className="text-white">{profile.following} <span className="text-[#555]">FOLLOWING</span></span>
               </div>
             </div>
-            <div>
+
+            <div className="flex gap-2">
               {isMe ? (
                 editing ? (
-                  <button data-testid="save-profile-btn" onClick={saveProfile} className="flex items-center gap-2 bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:bg-[#ff1a1a] transition-colors"><Check size={15} /> Save</button>
+                  <>
+                    <button data-testid="save-profile-btn" onClick={saveProfile} disabled={saving} className="flex items-center gap-2 bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save</button>
+                    <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white transition-colors"><X size={15} /></button>
+                  </>
                 ) : (
                   <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-[#222] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:border-[#e50000] transition-colors"><Pencil size={14} /> Edit</button>
                 )

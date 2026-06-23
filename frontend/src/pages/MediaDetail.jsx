@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import api, { mediaSrc, formatApiError } from "../lib/api";
+import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock } from "lucide-react";
 import { toast } from "sonner";
@@ -131,7 +131,11 @@ export default function MediaDetail() {
           )}
 
           <Link to={`/u/${media.author_username}`} className="inline-flex items-center gap-2 mb-4 group">
-            <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm">{media.author_username?.[0]?.toUpperCase()}</div>
+            {media.author_avatar ? (
+              <img src={avatarSrc(media.author_avatar)} alt={media.author_username} className="w-9 h-9 object-cover border border-[#333]" />
+            ) : (
+              <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm">{media.author_username?.[0]?.toUpperCase()}</div>
+            )}
             <div>
               <p className="text-white text-sm font-semibold group-hover:text-[#e50000] transition-colors">{media.author_display_name || media.author_username}</p>
               <p className="font-mono text-[10px] text-[#555]">@{media.author_username}</p>
@@ -173,7 +177,11 @@ export default function MediaDetail() {
           <div className="space-y-4" data-testid="comments-list">
             {comments.map((c) => (
               <div key={c.id} className="flex gap-3 group">
-                <div className="w-8 h-8 bg-[#1a1a1a] border border-[#222] flex items-center justify-center font-heading text-[#a0a0a0] text-xs shrink-0">{c.username?.[0]?.toUpperCase()}</div>
+                {c.avatar_url ? (
+                  <img src={avatarSrc(c.avatar_url)} alt={c.username} className="w-8 h-8 object-cover border border-[#222] shrink-0" />
+                ) : (
+                  <div className="w-8 h-8 bg-[#1a1a1a] border border-[#222] flex items-center justify-center font-heading text-[#a0a0a0] text-xs shrink-0">{c.username?.[0]?.toUpperCase()}</div>
+                )}
                 <div className="flex-1">
                   <Link to={`/u/${c.username}`} className="font-mono text-[11px] text-white hover:text-[#e50000] transition-colors">@{c.username}</Link>
                   <p className="text-[#cdcdcd] text-sm">{c.text}</p>

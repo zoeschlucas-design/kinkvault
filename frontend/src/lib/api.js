@@ -13,6 +13,11 @@ api.interceptors.request.use((config) => {
 
 export const mediaSrc = (url) => (url ? `${BACKEND_URL}${url}` : "");
 
+export const avatarSrc = (url) => {
+  if (!url) return "";
+  return url.startsWith("http") ? url : `${BACKEND_URL}${url}`;
+};
+
 export function formatApiError(detail) {
   if (detail == null) return "Something went wrong. Please try again.";
   if (typeof detail === "string") return detail;

@@ -2,6 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Upload, Shield, LogOut, User as UserIcon, Flame } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import SearchBox from "./SearchBox";
+import { avatarSrc } from "../lib/api";
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -37,8 +38,12 @@ export default function Navbar() {
                   <Shield size={18} />
                 </Link>
               )}
-              <Link to={`/u/${user.username}`} data-testid="nav-profile-btn" className="p-2.5 text-[#a0a0a0] hover:text-white transition-colors" title="Profile">
-                <UserIcon size={18} />
+              <Link to={`/u/${user.username}`} data-testid="nav-profile-btn" className="p-1 text-[#a0a0a0] hover:text-white transition-colors" title="Profile">
+                {user.avatar_url ? (
+                  <img src={avatarSrc(user.avatar_url)} alt={user.username} className="w-8 h-8 object-cover border border-[#333]" />
+                ) : (
+                  <span className="block p-1.5"><UserIcon size={18} /></span>
+                )}
               </Link>
               <button data-testid="nav-logout-btn" onClick={() => { logout(); nav("/"); }} className="p-2.5 text-[#a0a0a0] hover:text-[#e50000] transition-colors" title="Logout">
                 <LogOut size={18} />

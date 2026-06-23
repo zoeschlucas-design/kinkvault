@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 4 testing: Username change + Avatar upload (profile + navbar + media-detail/comments). Created /app/backend/tests/test_profile_avatar.py (11 tests). Full backend regression: 69/69 PASS (25 backend_test + 22 admin_mod + 11 new_features + 11 profile_avatar). Frontend Playwright: edit-profile-btn, edit-username, save-profile-btn → URL navigates /u/{newUsername} and @handle reflects new username; cancel-profile-btn discards changes; uniqueness conflict ('admin') triggers 400 + 'taken' toast; avatar-upload-btn + avatar-file-input (hidden, used set_input_files) → POST /api/auth/avatar succeeds, profile-avatar becomes <img> with /api/files/kinkvault/avatars/... src; navbar nav-profile-btn renders the avatar <img> after reload; on a media detail authored by the user, 3 author/comment avatar <img> tags all use /api/files/...avatars/...; non-owner (admin profile) shows follow-btn and DOES NOT show edit-profile-btn; banned user existing JWT is correctly rejected with 403 by get_current_user (test_banned_user_blocked). testuser was reverted to username='testuser', display_name='testuser', bio='' at the end.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_profile_avatar.py",
+    "/app/test_reports/pytest/pytest_profile_avatar.xml",
+    "/app/backend/tests/test_admin_mod.py",
+    "/app/backend/tests/test_new_features.py",
+    "/app/backend/tests/backend_test.py"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "PUT /api/auth/profile silently strips special chars from username (e.g. 'Test User!!' -> 'test_user'). Backend accepts and returns 200 without warning the user. Consider returning the normalized value to the UI via toast or validating client-side so the user is not surprised by the rename.",
+    "POST /api/auth/avatar updates db.users.avatar_url AND db.comments.avatar_url (denormalized) but does NOT update db.media.author_avatar — media list/detail responses derive author_avatar via author lookup, which is fine, but the field is stale on cached/denormalized copies. Not a bug today since serialize_media falls back to author lookup, but worth noting.",
+    "GET /api/files/{path} performs a synchronous requests.get to Emergent storage for every avatar fetch. With many avatars on a page (e.g., comments + author + navbar) this can produce N upstream calls per page view. Consider adding a redirect or signed-URL response, or longer Cache-Control + ETag.",
+    "Avatar upload has no file-size limit on backend; a malicious user could upload very large images. Add a max bytes check (e.g., 5 MB) before put_object.",
+    "Username change propagates to db.media.author_username and db.comments.username via update_many but does NOT update db.comments.avatar_url — if a user later changes username AND avatar, comments will have new username but old avatar URL until the user uploads a new avatar (which re-syncs). Edge case only.",
+    "Profile.jsx: cancel-profile-btn restores displayName/uname/bio from profile state but does NOT reset a partially-uploaded avatar (avatar upload happens immediately on file pick, not on Save). This is by design but the UX may surprise users who expect Cancel to revert the avatar too.",
+    "Banned-user JWT now correctly returns 403 from get_current_user — resolves the iteration 3 concern. Good fix."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_profile_avatar.py"
+  ],
+  "success_rate": {
+    "backend": "100% (11/11 new + 58/58 regression = 69/69)",
+    "frontend": "100% (all iteration-4 flows verified: username change, navigation, @handle update, uniqueness toast, avatar upload, profile-avatar <img>, navbar avatar <img>, media-detail author/comment avatars, cancel, non-owner hides edit)"
+  },
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026!  |  Test user: testuser@kinkvault.com / TestUser2026!",
+  "seed_data_creation": "test_profile_avatar.py uploads a tiny PNG avatar for testuser (kept) and temporarily renames testuser during 3 tests, reverting to 'testuser' after each. Banned-test ban/unban is symmetric. Manual API cleanup after UI playwright run restored display_name='testuser' and bio=''.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Run regressions with: pytest /app/backend/tests/ -v (expect 69 passing). UI gotcha: playwright wait_for_url('**/u/testuser**') ALSO matches /u/testuser_ui — use exact regex (e.g. wait_for_url(lambda u: u.endswith('/u/testuser'))) when verifying revert. avatar-file-input is hidden -> page.set_input_files works. Testuser currently has an avatar set (/api/files/kinkvault/avatars/...png) which is intentional and exercises the navbar + comment avatar flow; leave as-is unless a test specifically needs a blank avatar (then call PUT /api/auth/profile only updates display_name/bio/username — there is no endpoint to clear avatar_url, so use a direct db.users.update_one if needed).",
+  "rca of the issue": "N/A — all iteration-4 features verified end-to-end. The one transient assertion failure in the first UI run was due to checking page body BEFORE the new profile finished loading after the URL change; fixed by waiting for networkidle + profile-name selector + 1.5s settle before reading body text. No app-level bugs found."
+}
