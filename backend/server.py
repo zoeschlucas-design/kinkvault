@@ -1004,19 +1004,257 @@ def _backfill_thumbs_job(_serialized, items):
             logger.error(f"Backfill thumb failed for {m.get('_id')}: {e}")
 
 # ---------------------------------------------------------------------------
-# File serving (public)
+# Chat / Messaging (DMs + groups)
 # ---------------------------------------------------------------------------
-@api_router.get("/files/{path:path}")
-async def download_file(path: str, request: Request):
-    record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
-    if not record:
-        record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
-    if not record:
-        record = await db.thumbs.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
-    if not record:
-        raise HTTPException(status_code=404, detail="File not found")
-    content_type = record.get("content_type") or "application/octet-stream"
+class CreateConvReq(BaseModel):
+    type: str = "dm"           # 'dm' | 'group'
+    member_ids: List[str] = []
+    name: Optional[str] = None
 
+class SendMessageReq(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+class AddMembersReq(BaseModel):
+    user_ids: List[str]
+
+async def _user_brief(uid: str) -> dict:
+    try:
+        u = await db.users.find_one({"_id": ObjectId(uid)})
+    except Exception:
+        return {"id": uid, "username": "unknown", "display_name": "Unknown", "avatar_url": None}
+    if not u:
+        return {"id": uid, "username": "unknown", "display_name": "Unknown", "avatar_url": None}
+    return {"id": str(u["_id"]), "username": u["username"],
+            "display_name": u.get("display_name") or u["username"], "avatar_url": u.get("avatar_url")}
+
+async def serialize_conversation(conv: dict, me_id: str) -> dict:
+    members = [await _user_brief(uid) for uid in conv.get("member_ids", [])]
+    others = [m for m in members if m["id"] != me_id]
+    if conv.get("type") == "group":
+        title = conv.get("name") or "Group"
+        avatar = conv.get("avatar_url")
+    else:
+        title = others[0]["display_name"] if others else "Conversation"
+        avatar = others[0]["avatar_url"] if others else None
+    read = await db.conv_reads.find_one({"conversation_id": str(conv["_id"]), "user_id": me_id})
+    last_read = read["last_read_at"] if read else "1970-01-01T00:00:00+00:00"
+    unread = await db.messages.count_documents({
+        "conversation_id": str(conv["_id"]),
+        "created_at": {"$gt": last_read},
+        "sender_id": {"$ne": me_id},
+    })
+    return {
+        "id": str(conv["_id"]),
+        "type": conv.get("type", "dm"),
+        "title": title,
+        "avatar_url": avatar,
+        "members": members,
+        "member_count": len(members),
+        "created_by": conv.get("created_by"),
+        "last_message_preview": conv.get("last_message_preview", ""),
+        "last_message_at": conv.get("last_message_at", conv.get("created_at")),
+        "unread": unread,
+    }
+
+def serialize_message(m: dict) -> dict:
+    out = {
+        "id": str(m["_id"]),
+        "conversation_id": m["conversation_id"],
+        "sender_id": m["sender_id"],
+        "sender_username": m.get("sender_username"),
+        "sender_avatar": m.get("sender_avatar"),
+        "text": m.get("text", ""),
+        "attachment_url": (f"/api/chat-files/{m['attachment_path']}" if m.get("attachment_path") else None),
+        "attachment_name": m.get("attachment_name"),
+        "attachment_type": m.get("attachment_type"),
+        "created_at": m.get("created_at"),
+    }
+    return out
+
+async def get_member_conv(conv_id: str, user: dict) -> dict:
+    try:
+        conv = await db.conversations.find_one({"_id": ObjectId(conv_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if str(user["_id"]) not in conv.get("member_ids", []):
+        raise HTTPException(status_code=403, detail="Not a member of this conversation")
+    return conv
+
+@api_router.get("/search/users")
+async def users_search(q: str, user: dict = Depends(get_current_user), limit: int = 12):
+    q = q.strip()
+    if len(q) < 1:
+        return []
+    rx = {"$regex": re.escape(q), "$options": "i"}
+    rows = await db.users.find({
+        "$and": [
+            {"$or": [{"username": rx}, {"display_name": rx}]},
+            {"_id": {"$ne": user["_id"]}},
+            {"banned": {"$ne": True}},
+        ]
+    }).limit(limit).to_list(limit)
+    return [{"id": str(u["_id"]), "username": u["username"],
+             "display_name": u.get("display_name") or u["username"], "avatar_url": u.get("avatar_url")} for u in rows]
+
+@api_router.post("/conversations")
+async def create_conversation(req: CreateConvReq, user: dict = Depends(get_current_user)):
+    me = str(user["_id"])
+    member_ids = list({me, *[mid for mid in req.member_ids if mid]})
+    if req.type == "dm":
+        others = [m for m in member_ids if m != me]
+        if len(others) != 1:
+            raise HTTPException(status_code=400, detail="A direct message needs exactly one other user")
+        # dedupe existing dm
+        existing = await db.conversations.find_one({
+            "type": "dm", "member_ids": {"$all": [me, others[0]], "$size": 2},
+        })
+        if existing:
+            return await serialize_conversation(existing, me)
+    else:
+        if len([m for m in member_ids if m != me]) < 1:
+            raise HTTPException(status_code=400, detail="Add at least one member to the group")
+        if not (req.name and req.name.strip()):
+            raise HTTPException(status_code=400, detail="Group name is required")
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "type": req.type if req.type in ("dm", "group") else "dm",
+        "name": (req.name.strip() if req.name else None),
+        "avatar_url": None,
+        "member_ids": member_ids,
+        "created_by": me,
+        "created_at": now,
+        "last_message_at": now,
+        "last_message_preview": "",
+    }
+    res = await db.conversations.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return await serialize_conversation(doc, me)
+
+@api_router.get("/conversations")
+async def list_conversations(user: dict = Depends(get_current_user)):
+    me = str(user["_id"])
+    convs = await db.conversations.find({"member_ids": me}).sort([("last_message_at", -1)]).to_list(200)
+    return [await serialize_conversation(c, me) for c in convs]
+
+@api_router.get("/conversations/{conv_id}")
+async def get_conversation(conv_id: str, user: dict = Depends(get_current_user)):
+    conv = await get_member_conv(conv_id, user)
+    return await serialize_conversation(conv, str(user["_id"]))
+
+@api_router.get("/conversations/{conv_id}/messages")
+async def get_messages(conv_id: str, user: dict = Depends(get_current_user),
+                       after: Optional[str] = None, limit: int = 100):
+    await get_member_conv(conv_id, user)
+    query = {"conversation_id": conv_id}
+    if after:
+        query["created_at"] = {"$gt": after}
+        rows = await db.messages.find(query).sort([("created_at", 1)]).limit(200).to_list(200)
+    else:
+        rows = await db.messages.find(query).sort([("created_at", -1)]).limit(limit).to_list(limit)
+        rows = list(reversed(rows))
+    return [serialize_message(m) for m in rows]
+
+async def _post_message(conv: dict, user: dict, text: str, attachment: Optional[dict] = None):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = {
+        "conversation_id": str(conv["_id"]),
+        "sender_id": str(user["_id"]),
+        "sender_username": user["username"],
+        "sender_avatar": user.get("avatar_url"),
+        "text": text or "",
+        "created_at": now,
+    }
+    if attachment:
+        doc.update(attachment)
+    res = await db.messages.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    preview = ("📷 Image" if attachment else (text[:60] if text else ""))
+    await db.conversations.update_one({"_id": conv["_id"]},
+                                      {"$set": {"last_message_at": now, "last_message_preview": preview}})
+    await db.conv_reads.update_one({"conversation_id": str(conv["_id"]), "user_id": str(user["_id"])},
+                                   {"$set": {"last_read_at": now}}, upsert=True)
+    return serialize_message(doc)
+
+@api_router.post("/conversations/{conv_id}/messages")
+async def send_message(conv_id: str, req: SendMessageReq, user: dict = Depends(get_current_user)):
+    conv = await get_member_conv(conv_id, user)
+    return await _post_message(conv, user, req.text.strip())
+
+@api_router.post("/conversations/{conv_id}/attachment")
+async def send_attachment(conv_id: str, file: UploadFile = File(...),
+                          text: str = Form(""), user: dict = Depends(get_current_user)):
+    conv = await get_member_conv(conv_id, user)
+    ct = file.content_type or "application/octet-stream"
+    if not ct.startswith("image"):
+        raise HTTPException(status_code=400, detail="Only images can be sent in chat")
+    ext = (file.filename.split(".")[-1] if "." in file.filename else "jpg").lower()
+    path = f"{APP_NAME}/chat/{conv_id}/{uuid.uuid4()}.{ext}"
+    spooled = file.file
+    spooled.seek(0, os.SEEK_END)
+    size = spooled.tell()
+    spooled.seek(0)
+    if size > 500 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Image exceeds the 500 MB limit")
+    try:
+        result = await run_in_threadpool(put_object_stream, path, spooled, ct, size)
+    except Exception as e:
+        logger.error(f"Chat attachment upload failed ({size} bytes): {e}")
+        raise HTTPException(status_code=502, detail="Attachment upload failed. The file may be too large.")
+    await db.chat_files.insert_one({"storage_path": result["path"], "conversation_id": conv_id,
+                                    "content_type": ct, "created_at": datetime.now(timezone.utc).isoformat()})
+    return await _post_message(conv, user, text.strip(), attachment={
+        "attachment_path": result["path"], "attachment_type": ct,
+        "attachment_name": file.filename or "image",
+    })
+
+@api_router.post("/conversations/{conv_id}/read")
+async def mark_read(conv_id: str, user: dict = Depends(get_current_user)):
+    await get_member_conv(conv_id, user)
+    await db.conv_reads.update_one(
+        {"conversation_id": conv_id, "user_id": str(user["_id"])},
+        {"$set": {"last_read_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"ok": True}
+
+@api_router.get("/conversations-unread/count")
+async def total_unread(user: dict = Depends(get_current_user)):
+    me = str(user["_id"])
+    convs = await db.conversations.find({"member_ids": me}).to_list(300)
+    total = 0
+    for c in convs:
+        read = await db.conv_reads.find_one({"conversation_id": str(c["_id"]), "user_id": me})
+        last_read = read["last_read_at"] if read else "1970-01-01T00:00:00+00:00"
+        total += await db.messages.count_documents({
+            "conversation_id": str(c["_id"]), "created_at": {"$gt": last_read}, "sender_id": {"$ne": me}})
+    return {"unread": total}
+
+@api_router.post("/conversations/{conv_id}/members")
+async def add_members(conv_id: str, req: AddMembersReq, user: dict = Depends(get_current_user)):
+    conv = await get_member_conv(conv_id, user)
+    if conv.get("type") != "group":
+        raise HTTPException(status_code=400, detail="Can only add members to a group")
+    new_ids = [m for m in req.user_ids if m]
+    await db.conversations.update_one({"_id": conv["_id"]},
+                                      {"$addToSet": {"member_ids": {"$each": new_ids}}})
+    fresh = await db.conversations.find_one({"_id": conv["_id"]})
+    return await serialize_conversation(fresh, str(user["_id"]))
+
+@api_router.delete("/conversations/{conv_id}/members/{member_id}")
+async def remove_member(conv_id: str, member_id: str, user: dict = Depends(get_current_user)):
+    conv = await get_member_conv(conv_id, user)
+    if conv.get("type") != "group":
+        raise HTTPException(status_code=400, detail="Not a group")
+    me = str(user["_id"])
+    if member_id != me and conv.get("created_by") != me and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Only the group creator can remove others")
+    await db.conversations.update_one({"_id": conv["_id"]}, {"$pull": {"member_ids": member_id}})
+    return {"ok": True}
+
+# ---------------------------------------------------------------------------
+# File serving
+# ---------------------------------------------------------------------------
+async def serve_cached_file(path: str, content_type: str, request: Request):
     try:
         local = await run_in_threadpool(ensure_cached, path)
     except Exception as e:
@@ -1065,6 +1303,29 @@ async def download_file(path: str, request: Request):
     headers = {**base_headers, "Content-Length": str(file_size)}
     return StreamingResponse(iter_full(), media_type=content_type, headers=headers)
 
+@api_router.get("/files/{path:path}")
+async def download_file(path: str, request: Request):
+    record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        record = await db.thumbs.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found")
+    content_type = record.get("content_type") or "application/octet-stream"
+    return await serve_cached_file(path, content_type, request)
+
+@api_router.get("/chat-files/{path:path}")
+async def download_chat_file(path: str, request: Request):
+    user = await get_current_user(request)
+    rec = await db.chat_files.find_one({"storage_path": path})
+    if not rec:
+        raise HTTPException(status_code=404, detail="File not found")
+    conv = await db.conversations.find_one({"_id": ObjectId(rec["conversation_id"])})
+    if not conv or str(user["_id"]) not in conv.get("member_ids", []):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    return await serve_cached_file(path, rec.get("content_type") or "application/octet-stream", request)
+
 @api_router.get("/")
 async def root():
     return {"message": "KinkVault API"}
@@ -1098,6 +1359,10 @@ async def startup():
     await db.media.create_index("author_id")
     await db.likes.create_index([("user_id", 1), ("media_id", 1)], unique=True)
     await db.follows.create_index([("follower_id", 1), ("following_id", 1)], unique=True)
+    await db.conversations.create_index("member_ids")
+    await db.conversations.create_index([("last_message_at", -1)])
+    await db.messages.create_index([("conversation_id", 1), ("created_at", 1)])
+    await db.chat_files.create_index("storage_path")
     await seed_admin()
     try:
         init_storage()
