@@ -100,6 +100,18 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
     resp.raise_for_status()
     return resp.json()
 
+def put_object_stream(path: str, fileobj, content_type: str, size: int) -> dict:
+    """Stream a file-like object to storage without loading it fully into memory."""
+    key = init_storage()
+    fileobj.seek(0)
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key, "Content-Type": content_type, "Content-Length": str(size)},
+        data=fileobj, timeout=7200,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
 def get_object(path: str):
     key = init_storage()
     resp = requests.get(
@@ -168,8 +180,15 @@ import subprocess
 import tempfile
 from PIL import Image, ImageOps
 import io
+import imageio_ffmpeg
 
 THUMB_MAX = 640
+
+def _ffmpeg_bin() -> str:
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
 
 def make_image_thumb(data: bytes) -> bytes:
     img = Image.open(io.BytesIO(data))
@@ -186,9 +205,10 @@ def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
         src.write(data)
         src_path = src.name
     out_path = src_path + ".jpg"
+    ff = _ffmpeg_bin()
     try:
         subprocess.run(
-            ["ffmpeg", "-y", "-ss", "00:00:01", "-i", src_path,
+            [ff, "-y", "-ss", "00:00:01", "-i", src_path,
              "-frames:v", "1", "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
         )
@@ -197,7 +217,7 @@ def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
                 return f.read()
         # retry at t=0 for very short clips
         subprocess.run(
-            ["ffmpeg", "-y", "-i", src_path, "-frames:v", "1",
+            [ff, "-y", "-i", src_path, "-frames:v", "1",
              "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
         )
@@ -214,10 +234,16 @@ def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
                 pass
     return None
 
-def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, data: bytes, ext: str):
-    """Blocking: build thumbnail bytes, upload to storage, persist thumb_path. Run in threadpool."""
+def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, storage_path: str, ext: str):
+    """Blocking: download cached file, build thumbnail, upload, persist thumb_path. Run in background."""
     try:
-        thumb = make_image_thumb(data) if media_type == "image" else make_video_poster(data, ext)
+        local = ensure_cached(storage_path)
+        if media_type == "image":
+            with open(local, "rb") as f:
+                thumb = make_image_thumb(f.read())
+        else:
+            with open(local, "rb") as f:
+                thumb = make_video_poster(f.read(), ext)
         if not thumb:
             return None
         tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.jpg"
@@ -587,8 +613,16 @@ async def upload_media(
     else:
         media_type = "image"
     path = f"{APP_NAME}/uploads/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
-    data = await file.read()
-    result = put_object(path, data, content_type)
+    # Determine size without loading into memory (UploadFile spools large files to disk)
+    spooled = file.file
+    spooled.seek(0, os.SEEK_END)
+    size = spooled.tell()
+    spooled.seek(0)
+    try:
+        result = await run_in_threadpool(put_object_stream, path, spooled, content_type, size)
+    except Exception as e:
+        logger.error(f"Upload to storage failed ({size} bytes): {e}")
+        raise HTTPException(status_code=502, detail="Storage upload failed. The file may be too large.")
     tag_list = [t.strip().lower() for t in tags.split(",") if t.strip()]
     doc = {
         "title": title.strip(),
@@ -608,7 +642,7 @@ async def upload_media(
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
     background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                             str(user["_id"]), media_type, data, ext)
+                             str(user["_id"]), media_type, result["path"], ext)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out

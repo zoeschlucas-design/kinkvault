@@ -48,7 +48,13 @@ export default function Upload() {
       toast.success("Uploaded!");
       nav(`/media/${data.id}`);
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || "Upload failed");
+      const status = err.response?.status;
+      let msg = formatApiError(err.response?.data?.detail);
+      if (status === 413) msg = "File too large — it exceeds the server's upload size limit.";
+      else if (!err.response) msg = "Upload failed — the connection dropped or the file exceeded the server limit.";
+      else if (status === 502 || status === 504) msg = msg || "Server couldn't process the file (it may be too large).";
+      toast.error(msg || "Upload failed");
+      console.error("Upload error:", status, err.response?.data || err.message);
     } finally {
       setLoading(false);
     }
