@@ -190,8 +190,8 @@ import tempfile
 from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
-import numpy as np
-import clip_engine
+import ai_engine
+import re as _re
 
 THUMB_MAX = 640
 
@@ -280,12 +280,12 @@ def _pil_for_media(storage_path: str, media_type: str, ext: str):
     return Image.open(io.BytesIO(poster))
 
 def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
-    """Blocking: CLIP embedding + zero-shot tags + category. Merges AI tags into media.tags."""
+    """Blocking: cloud vision auto-tagging + category + caption. Merges AI tags into media.tags."""
     try:
         pil = _pil_for_media(storage_path, media_type, ext)
         if pil is None:
             return
-        result = clip_engine.analyze_image(pil)
+        result = ai_engine.analyze_image(pil)
         sync = sync_db()
         doc = sync.media.find_one({"_id": ObjectId(media_id)})
         if not doc:
@@ -293,10 +293,11 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
         existing = doc.get("tags", []) or []
         merged = list(dict.fromkeys([*existing, *result["tags"]]))
         sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {
-            "embedding": result["embedding"],
             "ai_tags": result["tags"],
+            "ai_caption": result["caption"],
             "category": result["category"],
             "tags": merged,
+            "ai_analyzed": True,
         }})
         logger.info(f"AI analyzed {media_id}: {result['category']} {result['tags']}")
     except Exception as e:
@@ -760,35 +761,50 @@ async def _candidate_pool(base_query, cap=2000):
     cur = db.media.find(base_query).sort([("created_at", -1)]).limit(cap)
     return await cur.to_list(cap)
 
+_WORD_RE = _re.compile(r"[a-z0-9]+")
+
+def _tokens(text: str) -> list:
+    return _WORD_RE.findall((text or "").lower())
+
+def _media_text(m: dict) -> str:
+    return " ".join([
+        m.get("title", "") or "",
+        m.get("description", "") or "",
+        m.get("ai_caption", "") or "",
+        " ".join(m.get("tags", []) or []),
+        m.get("category", "") or "",
+    ]).lower()
+
 async def _semantic_or_text_search(q, base_query, skip, limit):
+    """Tag/keyword-overlap ranking over title/description/tags/caption/category.
+    Lightweight replacement for CLIP vector search (uses AI-generated tags)."""
     pool = await _candidate_pool(base_query)
-    # text-match score (substring in title/description/tags)
-    ql = q.lower()
-    try:
-        qvec = await run_in_threadpool(clip_engine.embed_text, q)
-        qvec = np.asarray(qvec, dtype=np.float32)
-    except Exception as e:
-        logger.error(f"Semantic embed failed: {e}")
-        qvec = None
+    ql = q.strip().lower()
+    q_tokens = set(_tokens(q))
     scored = []
     for m in pool:
-        text_blob = f"{m.get('title','')} {m.get('description','')} {' '.join(m.get('tags',[]))}".lower()
-        text_score = 1.0 if ql in text_blob else 0.0
-        sem = 0.0
-        emb = m.get("embedding")
-        if qvec is not None and emb:
-            sem = float(np.dot(np.asarray(emb, dtype=np.float32), qvec))
-        # combine: exact text match dominates, semantic refines/expands
-        score = text_score * 1.0 + sem
-        # keep only reasonably relevant when there is no exact text match
-        if text_score == 0.0 and sem < 0.20:
+        blob = _media_text(m)
+        tags = set(t.lower() for t in (m.get("tags", []) or []))
+        score = 0.0
+        if ql and ql in blob:
+            score += 3.0                      # exact phrase match dominates
+        if q_tokens:
+            blob_tokens = set(_tokens(blob))
+            overlap = q_tokens & blob_tokens
+            score += len(overlap)             # token overlap
+            score += 1.5 * len(q_tokens & tags)  # direct tag hits weighted higher
+        if score <= 0:
             continue
+        # tiny boosts for engagement/recency signal
+        score += 0.05 if m.get("featured") else 0.0
+        score += min(m.get("likes_count", 0), 20) * 0.01
         scored.append((score, m))
-    scored.sort(key=lambda x: x[0], reverse=True)
+    scored.sort(key=lambda x: (x[0], x[1].get("created_at", "")), reverse=True)
     ranked = [m for _, m in scored]
     return ranked[skip: skip + limit]
 
 async def _foryou_rank(cu, base_query, skip, limit):
+    """Personalized ranking from the user's liked tags/categories."""
     likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
     liked_ids = [l["media_id"] for l in likes]
     if not liked_ids:
@@ -799,23 +815,30 @@ async def _foryou_rank(cu, base_query, skip, limit):
             oids.append(ObjectId(i))
         except Exception:
             pass
-    liked_media = await db.media.find({"_id": {"$in": oids}, "embedding": {"$exists": True}}).to_list(300)
-    vecs = [np.asarray(m["embedding"], dtype=np.float32) for m in liked_media if m.get("embedding")]
-    if not vecs:
+    liked_media = await db.media.find({"_id": {"$in": oids}}).to_list(300)
+    tag_weights = {}
+    cat_weights = {}
+    for m in liked_media:
+        for t in (m.get("tags", []) or []):
+            tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) + 1
+        c = m.get("category")
+        if c:
+            cat_weights[c] = cat_weights.get(c, 0) + 1
+    if not tag_weights and not cat_weights:
         return None
-    taste = np.mean(np.stack(vecs), axis=0)
-    n = np.linalg.norm(taste)
-    if n > 0:
-        taste = taste / n
+    liked_set = {str(o) for o in oids}
     pool = await _candidate_pool(base_query)
     scored = []
     for m in pool:
-        emb = m.get("embedding")
-        sem = float(np.dot(np.asarray(emb, dtype=np.float32), taste)) if emb else -1.0
-        # small recency tiebreaker via featured flag
-        score = sem + (0.05 if m.get("featured") else 0.0)
+        if str(m["_id"]) in liked_set:
+            continue  # don't re-surface already-liked items at the top
+        score = 0.0
+        for t in (m.get("tags", []) or []):
+            score += tag_weights.get(t.lower(), 0)
+        score += 2.0 * cat_weights.get(m.get("category"), 0)
+        score += 0.05 if m.get("featured") else 0.0
         scored.append((score, m))
-    scored.sort(key=lambda x: x[0], reverse=True)
+    scored.sort(key=lambda x: (x[0], x[1].get("created_at", "")), reverse=True)
     ranked = [m for _, m in scored]
     return ranked[skip: skip + limit]
 
@@ -1136,7 +1159,7 @@ def _backfill_thumbs_job(payload):
 @api_router.post("/admin/backfill-ai")
 async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 300):
     items = await db.media.find(
-        {"is_deleted": {"$ne": True}, "embedding": {"$exists": False}}
+        {"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}}
     ).limit(limit).to_list(limit)
     payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
                 "media_type": m.get("media_type", "image")} for m in items]
@@ -1145,7 +1168,7 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
 
 @api_router.get("/admin/ai-missing")
 async def admin_ai_missing(staff: dict = Depends(require_staff)):
-    count = await db.media.count_documents({"is_deleted": {"$ne": True}, "embedding": {"$exists": False}})
+    count = await db.media.count_documents({"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}})
     return {"missing": count}
 
 def _backfill_ai_job(payload):

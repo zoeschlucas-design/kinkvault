@@ -169,7 +169,7 @@ function Content() {
           data-testid="generate-ai-btn"
           onClick={backfillAi}
           disabled={aiBackfilling}
-          title="Run AI auto-tagging + categorization + search embeddings on media that hasn't been analyzed"
+          title="Run AI auto-tagging + categorization on media that hasn't been analyzed"
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
