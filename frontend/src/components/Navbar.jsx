@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { Flame, Menu, X, Compass, Upload, MessageCircle, User as UserIcon, Shield, LogOut, LogIn, UserPlus } from "lucide-react";
+import { Flame, Menu, X, Compass, Upload, Download, MessageCircle, User as UserIcon, Shield, LogOut, LogIn, UserPlus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { avatarSrc } from "../lib/api";
 import api from "../lib/api";
@@ -28,6 +28,7 @@ export default function Navbar() {
     ? [
         { to: "/", label: "Explore", icon: Compass },
         { to: "/upload", label: "Upload", icon: Upload },
+        { to: "/import-x", label: "Import from X", icon: Download },
         { to: "/chat", label: "Messages", icon: MessageCircle, badge: unread },
         { to: `/u/${user.username}`, label: "Profile", icon: UserIcon },
         ...(user.role === "admin" || user.role === "moderator" ? [{ to: "/admin", label: user.role === "admin" ? "Admin" : "Mod Tools", icon: Shield }] : []),

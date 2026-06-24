@@ -122,13 +122,41 @@ async def analyze_image_async(pil_image) -> dict:
 
 
 def analyze_image(pil_image) -> dict:
-    """Sync wrapper for background tasks. Runs the async call in a fresh loop."""
+    """Sync wrapper for a single image."""
+    return analyze_media([pil_image])
+
+
+async def analyze_frames_async(frames: list) -> dict:
+    """Analyze multiple frames (e.g. sampled across a video) in parallel and
+    merge into a single {tags, category, caption}. Frame order = priority."""
+    frames = [f for f in frames if f is not None]
+    if not frames:
+        return {"tags": [], "category": None, "caption": ""}
+    results = await asyncio.gather(*[analyze_image_async(f) for f in frames])
+    from collections import Counter
+    tag_counts = Counter()
+    tag_order = {}
+    cat_counts = Counter()
+    caption = ""
+    for idx, r in enumerate(results):
+        for t in r.get("tags", []):
+            tag_counts[t] += 1
+            tag_order.setdefault(t, idx)
+        if r.get("category"):
+            cat_counts[r["category"]] += 1
+        if not caption and r.get("caption"):
+            caption = r["caption"]
+    tags = sorted(tag_counts, key=lambda t: (-tag_counts[t], tag_order[t]))[:10]
+    category = cat_counts.most_common(1)[0][0] if cat_counts else None
+    return {"tags": tags, "category": category, "caption": caption}
+
+
+def analyze_media(frames: list) -> dict:
+    """Sync wrapper: analyze one image or a list of video frames -> merged result.
+    Uses a manual event loop (no asyncio.run) because asyncio.run's
+    shutdown_asyncgens step can block on litellm's open async HTTP clients."""
+    loop = asyncio.new_event_loop()
     try:
-        return asyncio.run(analyze_image_async(pil_image))
-    except RuntimeError:
-        # already inside a running loop (rare for background threads)
-        loop = asyncio.new_event_loop()
-        try:
-            return loop.run_until_complete(analyze_image_async(pil_image))
-        finally:
-            loop.close()
+        return loop.run_until_complete(analyze_frames_async(frames))
+    finally:
+        loop.close()

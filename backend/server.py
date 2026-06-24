@@ -191,6 +191,7 @@ from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
 import ai_engine
+import x_scraper
 import re as _re
 
 THUMB_MAX = 640
@@ -268,6 +269,59 @@ def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, stora
         logger.error(f"Thumbnail generation failed for {media_id}: {e}")
         return None
 
+def _video_duration(path: str) -> Optional[float]:
+    """Parse duration (seconds) from ffmpeg stderr."""
+    ff = _ffmpeg_bin()
+    try:
+        r = subprocess.run([ff, "-i", path], stderr=subprocess.PIPE,
+                           stdout=subprocess.DEVNULL, timeout=30)
+        err = r.stderr.decode("utf-8", "ignore")
+        m = _re.search(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)", err)
+        if m:
+            h, mn, s = m.groups()
+            return int(h) * 3600 + int(mn) * 60 + float(s)
+    except Exception as e:
+        logger.error(f"ffmpeg duration probe failed: {e}")
+    return None
+
+def _frame_at(path: str, ts: float) -> Optional[Image.Image]:
+    ff = _ffmpeg_bin()
+    out = f"{path}.{int(ts*1000)}.jpg"
+    try:
+        subprocess.run(
+            [ff, "-y", "-ss", f"{ts:.2f}", "-i", path, "-frames:v", "1",
+             "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+        )
+        if os.path.exists(out) and os.path.getsize(out) > 0:
+            with open(out, "rb") as f:
+                return Image.open(io.BytesIO(f.read()))
+    except Exception as e:
+        logger.error(f"frame extract at {ts}s failed: {e}")
+    finally:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
+    return None
+
+def _video_frames(storage_path: str, ext: str, n: int = 4) -> list:
+    """Sample up to n frames evenly across a video for richer AI tagging."""
+    local = str(ensure_cached(storage_path))
+    dur = _video_duration(local)
+    if not dur or dur < 2:
+        f = _frame_at(local, 1.0)
+        return [f] if f else []
+    # evenly spaced timestamps within the middle 90% of the clip
+    start, end = dur * 0.05, dur * 0.95
+    if n == 1:
+        stamps = [(start + end) / 2]
+    else:
+        step = (end - start) / (n - 1)
+        stamps = [start + step * i for i in range(n)]
+    frames = [_frame_at(local, ts) for ts in stamps]
+    return [f for f in frames if f is not None]
+
 def _pil_for_media(storage_path: str, media_type: str, ext: str):
     """Return a PIL image representing the media (poster frame for video)."""
     local = ensure_cached(storage_path)
@@ -280,12 +334,17 @@ def _pil_for_media(storage_path: str, media_type: str, ext: str):
     return Image.open(io.BytesIO(poster))
 
 def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
-    """Blocking: cloud vision auto-tagging + category + caption. Merges AI tags into media.tags."""
+    """Blocking: cloud vision auto-tagging + category + caption. Merges AI tags into media.tags.
+    Images analyze one frame; videos sample several frames across the clip and merge."""
     try:
-        pil = _pil_for_media(storage_path, media_type, ext)
-        if pil is None:
+        if media_type == "video":
+            frames = _video_frames(storage_path, ext, n=4)
+        else:
+            img = _pil_for_media(storage_path, media_type, ext)
+            frames = [img] if img is not None else []
+        if not frames:
             return
-        result = ai_engine.analyze_image(pil)
+        result = ai_engine.analyze_media(frames)
         sync = sync_db()
         doc = sync.media.find_one({"_id": ObjectId(media_id)})
         if not doc:
@@ -299,7 +358,7 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
             "tags": merged,
             "ai_analyzed": True,
         }})
-        logger.info(f"AI analyzed {media_id}: {result['category']} {result['tags']}")
+        logger.info(f"AI analyzed {media_id} ({media_type}, {len(frames)} frame(s)): {result['category']} {result['tags']}")
     except Exception as e:
         logger.error(f"AI analysis failed for {media_id}: {e}")
 
@@ -422,6 +481,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False)
         "thumb_url": (media_url(m["thumb_path"]) if m.get("thumb_path") else None),
         "tags": m.get("tags", []),
         "category": m.get("category"),
+        "ai_caption": m.get("ai_caption", ""),
         "author_id": m.get("author_id"),
         "author_username": (author or {}).get("username") if author else m.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else None,
@@ -694,6 +754,90 @@ async def upload_media(
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out
+# ---------------------------------------------------------------------------
+# X / Twitter media scraper (yt-dlp): preview a profile/page, bulk-import media
+# ---------------------------------------------------------------------------
+class XPreviewReq(BaseModel):
+    url: str
+    cookies: Optional[str] = None
+    limit: int = 30
+
+class XImportItem(BaseModel):
+    index: Optional[int] = None
+    source: str
+    source_id: Optional[str] = None
+    title: Optional[str] = ""
+    thumbnail: Optional[str] = None
+    media_type: str = "video"
+    duration: Optional[float] = None
+
+class XImportReq(BaseModel):
+    items: List[XImportItem]
+    cookies: Optional[str] = None
+    tags: Optional[str] = ""
+
+@api_router.post("/scrape/x/preview")
+async def x_preview(req: XPreviewReq, user: dict = Depends(get_current_user)):
+    res = await run_in_threadpool(x_scraper.preview, req.url, req.cookies, min(req.limit, 50))
+    return res
+
+@api_router.post("/scrape/x/import")
+async def x_import(req: XImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    items = [i.model_dump() for i in req.items][:30]
+    if not items:
+        raise HTTPException(status_code=400, detail="No items selected")
+    background_tasks.add_task(_x_import_job, items, req.cookies, req.tags or "",
+                              str(user["_id"]), user["username"])
+    return {"ok": True, "queued": len(items)}
+
+def _x_import_job(items, cookies, tags, user_id, username):
+    import shutil
+    sync = sync_db()
+    tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+    for it in items:
+        tmpdir = tempfile.mkdtemp(prefix="ximp_")
+        try:
+            dl = x_scraper.download_media(it, cookies, tmpdir)
+            local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
+            size = os.path.getsize(local_path)
+            default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
+            content_type = MIME.get(ext, default_ct)
+            storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+            with open(local_path, "rb") as fobj:
+                result = put_object_stream(storage_path, fobj, content_type, size)
+            doc = {
+                "title": (dl.get("title") or it.get("title") or "Imported from X").strip()[:200],
+                "description": f"Imported from {it.get('source', 'X')}",
+                "media_type": mtype,
+                "storage_path": result["path"],
+                "content_type": content_type,
+                "tags": list(tag_list),
+                "author_id": user_id,
+                "author_username": username,
+                "likes_count": 0,
+                "comments_count": 0,
+                "views": 0,
+                "is_deleted": False,
+                "source": "x_import",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            res = sync.media.insert_one(doc)
+            mid = str(res.inserted_id)
+            try:
+                generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+            except Exception as e:
+                logger.error(f"X import thumb failed for {mid}: {e}")
+            try:
+                analyze_media_ai(mid, result["path"], mtype, ext)
+            except Exception as e:
+                logger.error(f"X import AI failed for {mid}: {e}")
+            logger.info(f"X import OK: {mid} ({mtype}) from {it.get('source')}")
+        except Exception as e:
+            logger.error(f"X import failed for item {it.get('source_id')}: {e}")
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 
 @api_router.get("/media")
 async def list_media(

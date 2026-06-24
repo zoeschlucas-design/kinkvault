@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock } from "lucide-react";
+import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 export default function MediaDetail() {
@@ -94,9 +94,16 @@ export default function MediaDetail() {
   const isStaff = user && (user.role === "admin" || user.role === "moderator");
   const isOwner = user && user.id === media.author_id;
   const canEdit = isOwner || isStaff;
+  const seoDesc = media.ai_caption || media.description || `${media.title} — ${(media.tags || []).join(", ")}`;
+  const altText = media.ai_caption || media.title;
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <title>{`${media.title} · KinkVault`}</title>
+      <meta name="description" content={seoDesc?.slice(0, 160)} />
+      <meta property="og:title" content={media.title} />
+      <meta property="og:description" content={seoDesc?.slice(0, 160)} />
+      {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
       <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#a0a0a0] hover:text-white font-mono text-xs uppercase tracking-wider mb-5 transition-colors" data-testid="back-btn">
         <ArrowLeft size={15} /> Back
       </button>
@@ -106,7 +113,7 @@ export default function MediaDetail() {
           {media.media_type === "video" ? (
             <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop className="w-full max-h-[80vh]" />
           ) : (
-            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={media.title} className="w-full max-h-[80vh] object-contain" />
+            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full max-h-[80vh] object-contain" />
           )}
         </div>
 
@@ -143,6 +150,9 @@ export default function MediaDetail() {
           </Link>
 
           {!editing && media.description && <p className="text-[#a0a0a0] text-sm mb-4 whitespace-pre-wrap">{media.description}</p>}
+          {!editing && !media.description && media.ai_caption && (
+            <p data-testid="ai-caption" className="text-[#888] text-sm mb-4 italic flex items-start gap-1.5"><Sparkles size={13} className="text-[#7c3aed] mt-0.5 shrink-0" /> {media.ai_caption}</p>
+          )}
 
           {!editing && (
             <div className="flex flex-wrap gap-2 mb-5">
