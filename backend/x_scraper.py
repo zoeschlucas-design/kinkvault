@@ -36,6 +36,22 @@ def _cookiefile(cookies_text):
     return f.name
 
 
+def build_cookie_text(auth_token=None, ct0=None):
+    """Build a Netscape cookie file body from the two key X session cookies
+    (auth_token + ct0). This lets users 'log in' by pasting two short values
+    instead of exporting a whole cookies.txt file."""
+    auth_token = (auth_token or "").strip().strip('"')
+    ct0 = (ct0 or "").strip().strip('"')
+    if not auth_token or not ct0:
+        return None
+    exp = 2000000000  # far-future expiry (~2033)
+    lines = ["# Netscape HTTP Cookie File"]
+    for domain in (".x.com", ".twitter.com"):
+        lines.append(f"{domain}\tTRUE\t/\tTRUE\t{exp}\tauth_token\t{auth_token}")
+        lines.append(f"{domain}\tTRUE\t/\tTRUE\t{exp}\tct0\t{ct0}")
+    return "\n".join(lines)
+
+
 def _entry_thumb(e: dict):
     t = e.get("thumbnail")
     if t:

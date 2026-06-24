@@ -760,6 +760,8 @@ async def upload_media(
 class XPreviewReq(BaseModel):
     url: str
     cookies: Optional[str] = None
+    auth_token: Optional[str] = None
+    ct0: Optional[str] = None
     limit: int = 30
 
 class XImportItem(BaseModel):
@@ -774,11 +776,19 @@ class XImportItem(BaseModel):
 class XImportReq(BaseModel):
     items: List[XImportItem]
     cookies: Optional[str] = None
+    auth_token: Optional[str] = None
+    ct0: Optional[str] = None
     tags: Optional[str] = ""
+
+def _resolve_x_cookies(cookies, auth_token, ct0):
+    """Prefer the simple two-token session login; fall back to a full cookies.txt."""
+    token_cookies = x_scraper.build_cookie_text(auth_token, ct0)
+    return token_cookies or cookies
 
 @api_router.post("/scrape/x/preview")
 async def x_preview(req: XPreviewReq, user: dict = Depends(get_current_user)):
-    res = await run_in_threadpool(x_scraper.preview, req.url, req.cookies, min(req.limit, 50))
+    cookies = _resolve_x_cookies(req.cookies, req.auth_token, req.ct0)
+    res = await run_in_threadpool(x_scraper.preview, req.url, cookies, min(req.limit, 50))
     return res
 
 @api_router.post("/scrape/x/import")
@@ -786,7 +796,8 @@ async def x_import(req: XImportReq, background_tasks: BackgroundTasks, user: dic
     items = [i.model_dump() for i in req.items][:30]
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
-    background_tasks.add_task(_x_import_job, items, req.cookies, req.tags or "",
+    cookies = _resolve_x_cookies(req.cookies, req.auth_token, req.ct0)
+    background_tasks.add_task(_x_import_job, items, cookies, req.tags or "",
                               str(user["_id"]), user["username"])
     return {"ok": True, "queued": len(items)}
 

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Twitter } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Twitter, KeyRound, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -13,13 +13,45 @@ function fmtDur(s) {
 export default function ImportX() {
   const nav = useNavigate();
   const [url, setUrl] = useState("");
+  const [authToken, setAuthToken] = useState("");
+  const [ct0, setCt0] = useState("");
+  const [showConnect, setShowConnect] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showCookiesTxt, setShowCookiesTxt] = useState(false);
   const [cookies, setCookies] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [tags, setTags] = useState("");
   const [scanning, setScanning] = useState(false);
   const [items, setItems] = useState([]);
   const [selected, setSelected] = useState(new Set());
   const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    setAuthToken(localStorage.getItem("kv_x_auth_token") || "");
+    setCt0(localStorage.getItem("kv_x_ct0") || "");
+  }, []);
+
+  const connected = authToken.trim() && ct0.trim();
+
+  const sessionPayload = () => ({
+    cookies: cookies || null,
+    auth_token: authToken.trim() || null,
+    ct0: ct0.trim() || null,
+  });
+
+  const saveSession = () => {
+    if (!authToken.trim() || !ct0.trim()) return toast.error("Enter both auth_token and ct0");
+    localStorage.setItem("kv_x_auth_token", authToken.trim());
+    localStorage.setItem("kv_x_ct0", ct0.trim());
+    toast.success("X session saved on this device");
+  };
+
+  const clearSession = () => {
+    localStorage.removeItem("kv_x_auth_token");
+    localStorage.removeItem("kv_x_ct0");
+    setAuthToken("");
+    setCt0("");
+    toast.success("X session cleared");
+  };
 
   const scan = async (e) => {
     e?.preventDefault();
@@ -28,7 +60,7 @@ export default function ImportX() {
     setItems([]);
     setSelected(new Set());
     try {
-      const { data } = await api.post("/scrape/x/preview", { url, cookies: cookies || null, limit: 30 });
+      const { data } = await api.post("/scrape/x/preview", { url, limit: 30, ...sessionPayload() });
       if (data.status !== "ok") {
         toast.error(data.reason || "Nothing found");
         return;
@@ -60,7 +92,7 @@ export default function ImportX() {
     if (chosen.length === 0) return toast.error("Select at least one item");
     setImporting(true);
     try {
-      const { data } = await api.post("/scrape/x/import", { items: chosen, cookies: cookies || null, tags });
+      const { data } = await api.post("/scrape/x/import", { items: chosen, tags, ...sessionPayload() });
       toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — they'll appear shortly with auto-tags.`);
       setTimeout(() => nav("/"), 1500);
     } catch (err) {
@@ -92,20 +124,70 @@ export default function ImportX() {
           </button>
         </div>
 
-        <button type="button" onClick={() => setShowAdvanced((s) => !s)} data-testid="import-x-advanced-toggle" className="flex items-center gap-1.5 text-[#555] hover:text-[#a0a0a0] font-mono text-[11px] uppercase tracking-wider transition-colors">
-          <ChevronDown size={13} className={`transition-transform ${showAdvanced ? "rotate-180" : ""}`} /> Private / login-walled account? Add X cookies
+        <button type="button" onClick={() => setShowConnect((s) => !s)} data-testid="import-x-connect-toggle" className="flex items-center gap-1.5 text-[#a0a0a0] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
+          <ChevronDown size={13} className={`transition-transform ${showConnect ? "rotate-180" : ""}`} />
+          {connected ? <span className="flex items-center gap-1.5 text-[#3fb950]"><ShieldCheck size={13} /> X session connected</span> : "Connect your X account (for private / age-restricted media)"}
         </button>
-        {showAdvanced && (
-          <div className="border border-[#222] bg-[#0a0a0a] p-4">
-            <p className="text-[#a0a0a0] text-xs mb-2">Export your X cookies (use a browser extension like <span className="font-mono">"Get cookies.txt"</span> while logged in) and paste the contents below. Only needed for protected or age-restricted accounts.</p>
-            <textarea
-              data-testid="import-x-cookies"
-              value={cookies}
-              onChange={(e) => setCookies(e.target.value)}
-              placeholder="# Netscape HTTP Cookie File ..."
-              rows={4}
-              className="w-full bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-[11px] resize-none"
-            />
+
+        {showConnect && (
+          <div className="border border-[#222] bg-[#0a0a0a] p-4 space-y-3" data-testid="import-x-connect-panel">
+            <div className="flex items-center gap-2 text-[#cdcdcd] text-sm font-heading uppercase tracking-widest">
+              <KeyRound size={15} className="text-[#e50000]" /> X Session Login
+            </div>
+            <p className="text-[#a0a0a0] text-xs">Paste two values from your logged-in X account once — we'll keep your session on this device. No password needed.</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-mono text-[10px] text-[#555] uppercase tracking-wider">auth_token</label>
+                <input
+                  data-testid="import-x-auth-token"
+                  value={authToken}
+                  onChange={(e) => setAuthToken(e.target.value)}
+                  placeholder="auth_token cookie value"
+                  className="w-full mt-1 bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-[11px]"
+                />
+              </div>
+              <div>
+                <label className="font-mono text-[10px] text-[#555] uppercase tracking-wider">ct0</label>
+                <input
+                  data-testid="import-x-ct0"
+                  value={ct0}
+                  onChange={(e) => setCt0(e.target.value)}
+                  placeholder="ct0 cookie value"
+                  className="w-full mt-1 bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-[11px]"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" data-testid="import-x-save-session" onClick={saveSession} className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:bg-[#ff1a1a] transition-colors flex items-center gap-1.5"><ShieldCheck size={13} /> Save session</button>
+              {connected && <button type="button" data-testid="import-x-clear-session" onClick={clearSession} className="border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:text-[#e50000] hover:border-[#e50000] transition-colors flex items-center gap-1.5"><Trash2 size={13} /> Clear</button>}
+            </div>
+
+            <button type="button" onClick={() => setShowHelp((h) => !h)} data-testid="import-x-help-toggle" className="flex items-center gap-1.5 text-[#555] hover:text-[#a0a0a0] font-mono text-[10px] uppercase tracking-wider transition-colors">
+              <ChevronDown size={12} className={`transition-transform ${showHelp ? "rotate-180" : ""}`} /> Where do I find auth_token and ct0?
+            </button>
+            {showHelp && (
+              <ol className="text-[#a0a0a0] text-[11px] leading-relaxed list-decimal pl-4 space-y-1">
+                <li>Open <span className="font-mono text-[#cdcdcd]">x.com</span> in your browser and make sure you're logged in.</li>
+                <li>Open DevTools (<span className="font-mono">F12</span>) → <span className="font-mono">Application</span> tab → <span className="font-mono">Storage → Cookies → https://x.com</span>.</li>
+                <li>Find the row named <span className="font-mono text-[#cdcdcd]">auth_token</span>, copy its Value into the field above.</li>
+                <li>Do the same for the <span className="font-mono text-[#cdcdcd]">ct0</span> cookie.</li>
+                <li>Click <span className="text-[#cdcdcd]">Save session</span>. That's it — keep these private, they're like a password.</li>
+              </ol>
+            )}
+
+            <button type="button" onClick={() => setShowCookiesTxt((s) => !s)} data-testid="import-x-cookiestxt-toggle" className="flex items-center gap-1.5 text-[#555] hover:text-[#a0a0a0] font-mono text-[10px] uppercase tracking-wider transition-colors">
+              <ChevronDown size={12} className={`transition-transform ${showCookiesTxt ? "rotate-180" : ""}`} /> Advanced: paste a full cookies.txt instead
+            </button>
+            {showCookiesTxt && (
+              <textarea
+                data-testid="import-x-cookies"
+                value={cookies}
+                onChange={(e) => setCookies(e.target.value)}
+                placeholder="# Netscape HTTP Cookie File ..."
+                rows={4}
+                className="w-full bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-[11px] resize-none"
+              />
+            )}
           </div>
         )}
       </form>
