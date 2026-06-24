@@ -1087,6 +1087,23 @@ async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
+@api_router.post("/media/{media_id}/reanalyze")
+async def reanalyze_media(media_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Re-run AI auto-tagging on a single media item. Owner or staff only."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    background_tasks.add_task(analyze_media_ai, media_id, m["storage_path"],
+                              m.get("media_type", "image"), ext)
+    return {"ok": True}
+
+
 @api_router.post("/media/{media_id}/like")
 async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):
     existing = await db.likes.find_one({"user_id": str(user["_id"]), "media_id": media_id})

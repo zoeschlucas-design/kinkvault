@@ -58,3 +58,8 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **AI caption / SEO**: `serialize_media` returns `ai_caption`; MediaDetail uses it as img alt-text, `<title>`/`<meta description>`/og tags, and a visible italic caption when no user description. Imported items now store empty description so the AI caption surfaces.
 - Testing: iteration_8.json — backend 6/6 X-scraper tests PASS + frontend ImportX/MediaDetail flows PASS.
 - yt-dlp added to requirements.txt (lightweight, ~3MB).
+
+### 2026-06-24 — Re-run AI tags + multi-file upload + X session login (DONE, self-verified)
+- **Re-run AI tags**: `POST /api/media/{id}/reanalyze` (owner/staff) re-triggers `analyze_media_ai`. MediaDetail has a "Re-run AI tags" button (owner/staff) that polls and live-updates tags/category/caption. Verified: tags/category/caption regenerated.
+- **Multi-file upload**: Upload.jsx rewritten to select many files at once (drag/click/Add more), per-file editable titles (default = filename), shared description+tags, sequential streamed uploads with per-file progress + status. Verified: 2 files uploaded → both appear on profile, each auto-tagged.
+- **X session login** (replaces cookies.txt as primary): `/scrape/x/preview` & `/import` accept `auth_token`+`ct0`; server builds cookie file via `x_scraper.build_cookie_text`. Frontend two-field "Connect your X account" panel persists tokens in localStorage; cookies.txt kept as advanced fallback.

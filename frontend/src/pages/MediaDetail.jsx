@@ -18,6 +18,7 @@ export default function MediaDetail() {
   const [eDesc, setEDesc] = useState("");
   const [eTags, setETags] = useState("");
   const [saving, setSaving] = useState(false);
+  const [reanalyzing, setReanalyzing] = useState(false);
 
   useEffect(() => {
     api.get(`/media/${id}`).then(({ data }) => setMedia(data)).catch(() => nav("/"));
@@ -89,6 +90,34 @@ export default function MediaDetail() {
     }
   };
 
+  const reanalyze = async () => {
+    setReanalyzing(true);
+    try {
+      await api.post(`/media/${id}/reanalyze`);
+      toast.success("Re-analyzing… new tags will appear shortly.");
+      const before = JSON.stringify(media.tags || []);
+      let tries = 0;
+      const poll = setInterval(async () => {
+        tries += 1;
+        try {
+          const { data } = await api.get(`/media/${id}`);
+          if (JSON.stringify(data.tags || []) !== before || tries >= 8) {
+            setMedia((m) => ({ ...m, tags: data.tags, category: data.category, ai_caption: data.ai_caption }));
+            clearInterval(poll);
+            setReanalyzing(false);
+            if (tries < 8) toast.success("AI tags updated");
+            else setReanalyzing(false);
+          }
+        } catch {
+          if (tries >= 8) { clearInterval(poll); setReanalyzing(false); }
+        }
+      }, 4000);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not re-analyze");
+      setReanalyzing(false);
+    }
+  };
+
   if (!media) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
 
   const isStaff = user && (user.role === "admin" || user.role === "moderator");
@@ -155,13 +184,18 @@ export default function MediaDetail() {
           )}
 
           {!editing && (
-            <div className="flex flex-wrap gap-2 mb-5">
+            <div className="flex flex-wrap gap-2 mb-5 items-center">
               {media.category && (
                 <span data-testid="detail-category" className="border border-[#7c3aed] bg-[#1a0a2e] px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
               )}
               {media.tags.map((t) => (
                 <Link key={t} to={`/?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#222] bg-[#111] px-3 py-1 font-mono text-[10px] text-[#a0a0a0] hover:text-[#e50000] hover:border-[#e50000] transition-colors uppercase tracking-wider">#{t}</Link>
               ))}
+              {canEdit && (
+                <button data-testid="reanalyze-btn" onClick={reanalyze} disabled={reanalyzing} title="Re-run AI auto-tagging on this media" className="flex items-center gap-1.5 border border-[#7c3aed] px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
+                  {reanalyzing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {reanalyzing ? "Analyzing…" : "Re-run AI tags"}
+                </button>
+              )}
             </div>
           )}
 
