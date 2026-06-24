@@ -51,3 +51,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 
 ### NEXT (in progress): X/Twitter web scraper
 - Pull videos/photos from a given X profile/page URL into a selectable grid, bulk-import chosen items. User can log into X if needed for private/auth access. Use emergentintegrations Web Scraper playbook.
+
+### 2026-06-24 — X/Twitter importer + AI on videos + AI caption SEO (DONE, tested 100%)
+- **AI on videos**: `analyze_media_ai` now samples 4 frames evenly across a clip (`_video_frames` via ffmpeg) and merges tags/category/caption (`ai_engine.analyze_frames_async`). Fixed an asyncio.run teardown hang (litellm async clients) by using a manual event loop. Verified: imported NASA clip auto-captioned + tagged.
+- **X/Twitter importer** (`backend/x_scraper.py`, yt-dlp 2026.06.09): `POST /api/scrape/x/preview` lists a profile's media into a grid (public works w/o cookies; protected needs pasted Netscape cookies.txt). `POST /api/scrape/x/import` runs a background job that downloads each selected item by playlist index, streams to object storage, creates media, and auto-tags. Frontend page `/import-x` (`ImportX.jsx`) + nav drawer link "Import from X".
+- **AI caption / SEO**: `serialize_media` returns `ai_caption`; MediaDetail uses it as img alt-text, `<title>`/`<meta description>`/og tags, and a visible italic caption when no user description. Imported items now store empty description so the AI caption surfaces.
+- Testing: iteration_8.json — backend 6/6 X-scraper tests PASS + frontend ImportX/MediaDetail flows PASS.
+- yt-dlp added to requirements.txt (lightweight, ~3MB).

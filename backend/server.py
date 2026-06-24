@@ -807,7 +807,7 @@ def _x_import_job(items, cookies, tags, user_id, username):
                 result = put_object_stream(storage_path, fobj, content_type, size)
             doc = {
                 "title": (dl.get("title") or it.get("title") or "Imported from X").strip()[:200],
-                "description": f"Imported from {it.get('source', 'X')}",
+                "description": "",
                 "media_type": mtype,
                 "storage_path": result["path"],
                 "content_type": content_type,
@@ -819,6 +819,7 @@ def _x_import_job(items, cookies, tags, user_id, username):
                 "views": 0,
                 "is_deleted": False,
                 "source": "x_import",
+                "source_url": it.get("source"),
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
             res = sync.media.insert_one(doc)
