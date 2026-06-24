@@ -39,3 +39,15 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 1. Collect Google + Discord OAuth credentials and wire up the social login buttons.
 2. Add video streaming (HTTP Range) for large files.
 3. Add a moderation/report queue for user-flagged content.
+
+## Changelog
+### 2026-06-24 — P0 deployment fix: cloud AI replaces local CLIP
+- Removed heavy ML deps (torch, torchvision, open_clip_torch, timm) that broke Cloud Build.
+- Added `backend/ai_engine.py`: cloud vision auto-tagging via Emergent LLM key (gemini-2.5-flash, emergentintegrations). Returns {tags, category, caption}; graceful fallback on NSFW refusal/error.
+- Deleted `backend/clip_engine.py`. Media now stores `ai_tags`, `ai_caption`, `category`, `ai_analyzed` (no `embedding`).
+- Semantic search (`_semantic_or_text_search`) + "For You" (`_foryou_rank`) rewritten as lightweight tag/keyword-overlap scoring (no vectors). Backfill endpoints now key off `ai_analyzed`.
+- Verified end-to-end: upload→auto-tag (gym photo → sportswear/gym/muscular man, category "Sportswear & Gym"), search ranking, foryou fallback. deployment_agent: PASS (no blockers; ML usage no longer detected).
+- Known non-blocker: N+1 query in admin users list (server.py ~1092) — perf only.
+
+### NEXT (in progress): X/Twitter web scraper
+- Pull videos/photos from a given X profile/page URL into a selectable grid, bulk-import chosen items. User can log into X if needed for private/auth access. Use emergentintegrations Web Scraper playbook.
