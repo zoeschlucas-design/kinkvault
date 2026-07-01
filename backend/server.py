@@ -1004,14 +1004,20 @@ async def list_media(
 
 async def _attach_liked(items, cu):
     liked_ids = set()
+    followed_ids = set()
     if cu and items:
         ids = [str(i["_id"]) for i in items]
         likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
         liked_ids = {l["media_id"] for l in likes}
+        author_ids = list({i.get("author_id") for i in items if i.get("author_id")})
+        if author_ids:
+            fol = await db.follows.find({"follower_id": str(cu["_id"]), "following_id": {"$in": author_ids}}).to_list(2000)
+            followed_ids = {f["following_id"] for f in fol}
     out = []
     for m in items:
         s = serialize_media(m, liked=str(m["_id"]) in liked_ids)
         s["url"] = media_url(m["storage_path"])
+        s["author_followed"] = m.get("author_id") in followed_ids
         out.append(s)
     return out
 
@@ -1133,6 +1139,7 @@ async def _feed_rank(cu, exclude_ids, limit, extra_query):
         return []
     # taste profile from the user's likes
     tag_weights, cat_weights = {}, {}
+    watched = {}  # media_id -> max dwell_ms (recent watch history)
     if cu:
         likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
         lids = []
@@ -1145,10 +1152,25 @@ async def _feed_rank(cu, exclude_ids, limit, extra_query):
             liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)
             for m in liked_media:
                 for t in (m.get("tags") or []):
-                    tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) + 1
+                    tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) + 2.0
                 c = m.get("category")
                 if c:
-                    cat_weights[c] = cat_weights.get(c, 0) + 1
+                    cat_weights[c] = cat_weights.get(c, 0) + 3.0
+        # watch signals: engaged watches boost taste, skips dampen it
+        events = await db.watch_events.find({"viewer_id": str(cu["_id"])}).sort("updated_at", -1).limit(400).to_list(400)
+        for ev in events:
+            watched[ev["media_id"]] = max(watched.get(ev["media_id"], 0), ev.get("dwell_ms", 0) or 0)
+            dwell = ev.get("dwell_ms", 0) or 0
+            evt_tags = ev.get("tags") or []
+            evt_cat = ev.get("category")
+            if dwell >= 4000:
+                for t in evt_tags:
+                    tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) + 1.0
+                if evt_cat:
+                    cat_weights[evt_cat] = cat_weights.get(evt_cat, 0) + 1.5
+            elif dwell and dwell < 1500:
+                for t in evt_tags:
+                    tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) - 0.6
     now = datetime.now(timezone.utc)
     scored = []
     for m in pool:
@@ -1170,8 +1192,13 @@ async def _feed_rank(cu, exclude_ids, limit, extra_query):
             taste += tag_weights.get(t.lower(), 0)
         taste += 2.0 * cat_weights.get(m.get("category"), 0)
         featured = 0.6 if m.get("featured") else 0.0
+        # already-seen penalty (refreshes feed across sessions; suppresses skipped content hard)
+        seen_penalty = 0.0
+        dwell_seen = watched.get(str(m["_id"]))
+        if dwell_seen is not None:
+            seen_penalty = 6.0 if dwell_seen < 1500 else 2.5
         jitter = random.uniform(0, 1.2)  # variety across visits
-        score = trending + rec + 1.3 * taste + featured + jitter
+        score = trending + rec + 1.3 * taste + featured + jitter - seen_penalty
         scored.append((score, m))
     scored.sort(key=lambda x: x[0], reverse=True)
     head = [m for _, m in scored[: limit * 5]]
@@ -1320,6 +1347,42 @@ async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):
         liked = True
     m = await db.media.find_one({"_id": ObjectId(media_id)})
     return {"liked": liked, "likes_count": m.get("likes_count", 0)}
+
+class ViewReq(BaseModel):
+    dwell_ms: int = 0
+
+@api_router.post("/media/{media_id}/view")
+async def track_view(media_id: str, req: ViewReq, request: Request):
+    """Record a watch: increments views once per viewer and stores a watch
+    signal (dwell time) used by the For-You algorithm to personalize/skip."""
+    try:
+        oid = ObjectId(media_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    m = await db.media.find_one({"_id": oid})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    cu = await optional_user(request)
+    dwell = max(0, int(req.dwell_ms or 0))
+    if cu:
+        viewer_id = str(cu["_id"])
+        existing = await db.watch_events.find_one({"viewer_id": viewer_id, "media_id": media_id})
+        now_iso = datetime.now(timezone.utc).isoformat()
+        if existing:
+            await db.watch_events.update_one(
+                {"_id": existing["_id"]},
+                {"$max": {"dwell_ms": dwell}, "$set": {"updated_at": now_iso}})
+        else:
+            await db.watch_events.insert_one({
+                "viewer_id": viewer_id, "media_id": media_id, "dwell_ms": dwell,
+                "tags": m.get("tags", []), "category": m.get("category"),
+                "created_at": now_iso, "updated_at": now_iso,
+            })
+            await db.media.update_one({"_id": oid}, {"$inc": {"views": 1}})
+    else:
+        await db.media.update_one({"_id": oid}, {"$inc": {"views": 1}})
+    return {"ok": True}
+
 
 @api_router.get("/media/{media_id}/comments")
 async def get_comments(media_id: str):
@@ -1910,6 +1973,8 @@ async def startup():
     await db.media.create_index("author_id")
     await db.likes.create_index([("user_id", 1), ("media_id", 1)], unique=True)
     await db.follows.create_index([("follower_id", 1), ("following_id", 1)], unique=True)
+    await db.watch_events.create_index([("viewer_id", 1), ("media_id", 1)], unique=True)
+    await db.watch_events.create_index([("viewer_id", 1), ("updated_at", -1)])
     await db.conversations.create_index("member_ids")
     await db.conversations.create_index([("last_message_at", -1)])
     await db.messages.create_index([("conversation_id", 1), ("created_at", 1)])

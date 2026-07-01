@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, MessageCircle, Eye, Volume2, VolumeX, Share2, Loader2, Play } from "lucide-react";
+import { Heart, MessageCircle, Eye, Volume2, VolumeX, Share2, Loader2, Play, Plus, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 
 const PAGE = 8;
@@ -65,6 +65,18 @@ export default function FeedFYP({ mediaType = "", following = false }) {
     } catch { /* noop */ }
   };
 
+  const follow = async (item, idx) => {
+    if (!user) return nav("/login");
+    try {
+      const { data } = await api.post(`/users/${item.author_id}/follow`);
+      setItems((prev) => prev.map((m, i) => (m.author_id === item.author_id ? { ...m, author_followed: data.following } : m)));
+    } catch { /* noop */ }
+  };
+
+  const onViewed = (idx) => {
+    setItems((prev) => prev.map((m, i) => (i === idx ? { ...m, views: (m.views || 0) + 1 } : m)));
+  };
+
   const share = (item) => {
     const url = `${window.location.origin}/media/${item.id}`;
     if (navigator.share) navigator.share({ title: item.title, url }).catch(() => {});
@@ -83,7 +95,9 @@ export default function FeedFYP({ mediaType = "", following = false }) {
 
   return (
     <div ref={scrollRef} data-testid="fyp-feed" className="fyp-scroll h-[calc(100dvh-4rem)] overflow-y-scroll snap-y snap-mandatory bg-black" style={{ scrollbarWidth: "none" }}>
-      <style>{`.fyp-scroll::-webkit-scrollbar{display:none}`}</style>
+      <style>{`.fyp-scroll::-webkit-scrollbar{display:none}
+        @keyframes heartburst{0%{transform:translate(-50%,-50%) scale(0);opacity:0}15%{opacity:1}40%{transform:translate(-50%,-50%) scale(1.15)}100%{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
+        .heart-burst{animation:heartburst .8s ease-out forwards}`}</style>
       {items.map((item, i) => (
         <Slide
           key={item.id}
@@ -93,8 +107,11 @@ export default function FeedFYP({ mediaType = "", following = false }) {
           muted={muted}
           setMuted={setMuted}
           setActive={setActive}
+          user={user}
           onLike={() => like(item, i)}
+          onFollow={() => follow(item, i)}
           onShare={() => share(item)}
+          onViewed={() => onViewed(i)}
         />
       ))}
       {loadingMore && (
@@ -104,11 +121,24 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   );
 }
 
-function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShare }) {
+function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, onFollow, onShare, onViewed }) {
   const ref = useRef(null);
   const videoRef = useRef(null);
   const [paused, setPaused] = useState(false);
+  const [bursts, setBursts] = useState([]);
+  const startRef = useRef(null);
+  const sentRef = useRef(false);
   const isVideo = item.media_type === "video";
+  const isOwn = user && (user.id === item.author_id);
+
+  const sendView = () => {
+    if (sentRef.current || !startRef.current) return;
+    const dwell = Date.now() - startRef.current;
+    if (dwell < 700) return;
+    sentRef.current = true;
+    api.post(`/media/${item.id}/view`, { dwell_ms: dwell }).catch(() => {});
+    onViewed();
+  };
 
   useEffect(() => {
     const el = ref.current;
@@ -122,14 +152,32 @@ function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShar
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v) return;
     if (active) {
-      v.currentTime = v.currentTime || 0;
-      v.play().then(() => setPaused(false)).catch(() => {});
+      startRef.current = Date.now();
+      if (v) v.play().then(() => setPaused(false)).catch(() => {});
     } else {
-      v.pause();
+      if (v) v.pause();
+      sendView();
+      startRef.current = null;
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  useEffect(() => () => sendView(), []); // flush on unmount
+
+  const burstAt = (clientX, clientY) => {
+    const rect = ref.current?.getBoundingClientRect();
+    const x = rect ? clientX - rect.left : 0;
+    const y = rect ? clientY - rect.top : 0;
+    const id = Date.now() + Math.random();
+    setBursts((b) => [...b, { id, x, y }]);
+    setTimeout(() => setBursts((b) => b.filter((z) => z.id !== id)), 800);
+  };
+
+  const doLike = (e) => {
+    if (e) burstAt(e.clientX, e.clientY);
+    onLike();
+  };
 
   const tapMedia = () => {
     if (!isVideo) return;
@@ -138,11 +186,11 @@ function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShar
     if (v.paused) { v.play(); setPaused(false); } else { v.pause(); setPaused(true); }
   };
 
-  let lastTap = 0;
-  const handleClick = () => {
+  const lastTapRef = useRef(0);
+  const handleClick = (e) => {
     const now = Date.now();
-    if (now - lastTap < 300) { onLike(); lastTap = 0; }
-    else { lastTap = now; setTimeout(() => { if (Date.now() - lastTap >= 300) tapMedia(); }, 310); }
+    if (now - lastTapRef.current < 300) { doLike(e); lastTapRef.current = 0; }
+    else { lastTapRef.current = now; setTimeout(() => { if (Date.now() - lastTapRef.current >= 300) tapMedia(); }, 310); }
   };
 
   return (
@@ -162,8 +210,13 @@ function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShar
             data-testid={`fyp-video-${index}`}
           />
         ) : (
-          <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} onDoubleClick={onLike} className="h-full w-full object-contain" />
+          <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} onDoubleClick={(e) => doLike(e)} className="h-full w-full object-contain" />
         )}
+
+        {/* double-tap heart bursts */}
+        {bursts.map((b) => (
+          <Heart key={b.id} size={90} fill="#e50000" className="heart-burst text-[#e50000] absolute pointer-events-none z-20 drop-shadow-lg" style={{ left: b.x, top: b.y }} />
+        ))}
 
         {isVideo && paused && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
@@ -176,14 +229,25 @@ function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShar
 
         {/* bottom-left info */}
         <div className="absolute bottom-0 left-0 right-16 p-4 z-10">
-          <Link to={`/u/${item.author_username}`} className="inline-flex items-center gap-2 mb-2 group">
-            {item.author_avatar ? (
-              <img src={avatarSrc(item.author_avatar)} alt="" className="w-9 h-9 object-cover border border-white/30 rounded-full" />
-            ) : (
-              <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
+          <div className="flex items-center gap-2 mb-2">
+            <Link to={`/u/${item.author_username}`} className="inline-flex items-center gap-2 group">
+              {item.author_avatar ? (
+                <img src={avatarSrc(item.author_avatar)} alt="" className="w-9 h-9 object-cover border border-white/30 rounded-full" />
+              ) : (
+                <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
+              )}
+              <span className="text-white text-sm font-semibold group-hover:text-[#e50000] transition-colors">@{item.author_username}</span>
+            </Link>
+            {!isOwn && (
+              item.author_followed ? (
+                <span className="flex items-center gap-1 text-[#3fb950] font-mono text-[10px] uppercase tracking-wider"><UserCheck size={12} /> Following</span>
+              ) : (
+                <button onClick={onFollow} data-testid={`fyp-follow-${index}`} className="flex items-center gap-1 bg-[#e50000] hover:bg-[#ff1a1a] text-white font-heading uppercase tracking-wider text-[10px] px-2.5 py-1 transition-colors">
+                  <Plus size={11} /> Follow
+                </button>
+              )
             )}
-            <span className="text-white text-sm font-semibold group-hover:text-[#e50000] transition-colors">@{item.author_username}</span>
-          </Link>
+          </div>
           <Link to={`/media/${item.id}`} className="block">
             <h3 className="text-white font-heading uppercase tracking-tight text-lg leading-tight line-clamp-2">{item.title}</h3>
           </Link>
@@ -198,7 +262,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, onLike, onShar
 
         {/* right action rail */}
         <div className="absolute right-2 bottom-6 z-10 flex flex-col items-center gap-5">
-          <button onClick={onLike} data-testid={`fyp-like-${index}`} className="flex flex-col items-center gap-1 group">
+          <button onClick={(e) => doLike(e)} data-testid={`fyp-like-${index}`} className="flex flex-col items-center gap-1 group">
             <span className={`w-11 h-11 rounded-full flex items-center justify-center border transition-colors ${item.liked ? "bg-[#e50000] border-[#e50000]" : "bg-black/50 border-white/20 group-hover:border-white"}`}>
               <Heart size={22} className="text-white" fill={item.liked ? "white" : "none"} />
             </span>

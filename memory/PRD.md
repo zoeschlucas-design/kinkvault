@@ -75,3 +75,9 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Homepage now defaults to a full-screen vertical snap-scroll For-You feed (`FeedFYP.jsx`); "Grid" button toggles to the classic masonry grid, "FYP Feed" toggles back. Desktop = centered phone-width (480px) column with a right action rail.
 - `GET /api/feed` ranking: trending `log(views/likes/comments)` + recency decay (~10-day) + taste (user's liked tags/categories) + jitter for variety + author diversity pass. Logged-out = trending. `exclude=comma-ids` drives no-repeat infinite scroll; supports `media_type`, `tag`, `following`.
 - Slides: videos autoplay muted+loop when active (IntersectionObserver), tap toggles play/pause, dedicated mute button, double-tap/heart to like, share (copy link), comment→detail, uploader link. Verified: feed shape, exclude pagination, media_type filter, like, grid↔FYP toggle, search falls back to grid.
+
+### 2026-06-24 — FYP engagement + smarter algorithm (DONE, self-verified)
+- **Follow button** on each slide (hidden on own content; shows Follow → Following). Uses existing `POST /api/users/{id}/follow`. `_attach_liked` now adds `author_followed` to all media responses. Following feed verified (returns only followed creators).
+- **Double-tap heart burst**: animated heart (`@keyframes heartburst`) at the tap point + like on double-tap/click.
+- **View + watch tracking**: `POST /api/media/{id}/view {dwell_ms}` — increments `views` once per viewer (deduped via `watch_events`) and records dwell. Frontend fires it when a slide is left/unmounted (dwell>700ms). Verified: 0→1 increment, no double-count.
+- **Signal-aware ranking**: `_feed_rank` now blends likes (strong) + engaged watches (dwell≥4s boost tags/category) + skips (dwell<1.5s dampen) and applies a **seen penalty** (skipped=−6, seen=−2.5) so the feed refreshes across sessions and down-ranks skipped content. `watch_events` collection + indexes added.
