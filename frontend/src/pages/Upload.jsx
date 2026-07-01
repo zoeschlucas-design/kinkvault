@@ -47,26 +47,36 @@ export default function Upload() {
 
   const uploadOne = async (item) => {
     patch(item.id, { status: "uploading", progress: 0, error: null });
-    const fd = new FormData();
-    fd.append("file", item.file);
-    fd.append("title", item.title.trim() || baseName(item.file.name));
-    fd.append("description", description);
-    fd.append("tags", tags);
+    const CHUNK = 8 * 1024 * 1024; // 8MB — safely under proxy/Cloudflare body limits
+    const total = item.file.size;
     try {
-      const { data } = await api.post("/media", fd, {
-        headers: { "Content-Type": "multipart/form-data" },
-        timeout: 0,
-        onUploadProgress: (evt) => {
-          if (evt.total) patch(item.id, { progress: Math.round((evt.loaded / evt.total) * 100) });
-        },
+      const { data: init } = await api.post("/upload/init", {
+        filename: item.file.name,
+        size: total,
+        title: item.title.trim() || baseName(item.file.name),
+        description,
+        tags,
+        content_type: item.file.type || null,
       });
+      const uploadId = init.upload_id;
+      let sent = 0;
+      for (let start = 0; start < total; start += CHUNK) {
+        const blob = item.file.slice(start, Math.min(start + CHUNK, total));
+        await api.post(`/upload/chunk/${uploadId}`, blob, {
+          headers: { "Content-Type": "application/octet-stream" },
+          timeout: 0,
+        });
+        sent += blob.size;
+        patch(item.id, { progress: Math.max(1, Math.round((sent / total) * 98)) });
+      }
+      const { data } = await api.post(`/upload/complete/${uploadId}`, {}, { timeout: 0 });
       patch(item.id, { status: "done", progress: 100, mediaId: data.id });
       return true;
     } catch (err) {
       const status = err.response?.status;
       let msg = formatApiError(err.response?.data?.detail);
       if (status === 413) msg = "Too large";
-      else if (!err.response) msg = "Connection dropped / too large";
+      else if (!err.response) msg = "Connection dropped — retry";
       patch(item.id, { status: "error", error: msg || "Upload failed" });
       return false;
     }

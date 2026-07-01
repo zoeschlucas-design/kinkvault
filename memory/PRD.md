@@ -63,3 +63,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Re-run AI tags**: `POST /api/media/{id}/reanalyze` (owner/staff) re-triggers `analyze_media_ai`. MediaDetail has a "Re-run AI tags" button (owner/staff) that polls and live-updates tags/category/caption. Verified: tags/category/caption regenerated.
 - **Multi-file upload**: Upload.jsx rewritten to select many files at once (drag/click/Add more), per-file editable titles (default = filename), shared description+tags, sequential streamed uploads with per-file progress + status. Verified: 2 files uploaded → both appear on profile, each auto-tagged.
 - **X session login** (replaces cookies.txt as primary): `/scrape/x/preview` & `/import` accept `auth_token`+`ct0`; server builds cookie file via `x_scraper.build_cookie_text`. Frontend two-field "Connect your X account" panel persists tokens in localStorage; cookies.txt kept as advanced fallback.
+
+### 2026-06-24 — Chunked uploads (bypass Cloudflare/proxy 100MB body limit)
+- Production uploads of large files hit Cloudflare 520 ("origin response could not be parsed") — Cloudflare's ~100MB request-body cap. Fixed with chunked uploads.
+- Backend: `POST /api/upload/init` -> `POST /api/upload/chunk/{id}` (raw 8MB bodies, appended) -> `POST /api/upload/complete/{id}` (streams assembled temp file to object storage, creates media, schedules thumbnail + AI). Single-worker in-memory session store (`_chunk_uploads`), assembly under /tmp/kv_chunk_uploads.
+- Frontend Upload.jsx now slices each file into 8MB chunks (well under the limit) and shows per-chunk progress. Verified: byte-exact integrity (18821==18821), thumbnail + AI ran, works from UI (single + multi).
+- Legacy `POST /media` kept for the server-side X import job (no proxy involved there).
+- NOTE: AI tagging uses Emergent LLM key credits; if AI stops but thumbnails work, it's the key balance (Profile → Universal Key → Add Balance). Thumbnails are local (no credits).
