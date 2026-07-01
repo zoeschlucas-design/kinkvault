@@ -88,3 +88,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Mobile BottomNav** (`BottomNav.jsx`): fixed bottom, md:hidden, glass. Home / Import / Upload (center red +) / Chat (unread badge) / Profile. Guests tapping auth-gated items redirect to /login. Pages given pb-28 md:pb-* clearance; FYP height calc(100dvh-8rem) mobile / calc(100dvh-4rem) desktop; Chat calc(100dvh-8rem) md:calc(100vh-7rem).
 - Testing: iteration_11.json — backend 6/6 PASS (preview single+playlist, import queue, auth-gating), frontend 100% of checklist PASS (E2E even confirmed a scanned YouTube video landed in Explore grid after async import). No bugs.
 - Deferred/optional (from code review, non-blocking): return requested-vs-queued count when >30 items selected; gate BottomNav unread polling to mobile via matchMedia; persist import jobs in a real queue for crash-safety.
+
+### 2026-07-01 — Private Drafts for imports (DONE, tested 100% — iteration_12.json)
+- Imported media can be saved as PRIVATE DRAFTS to review before publishing. Import toolbar toggle `import-url-private-toggle` (DEFAULT = private). Payload `private:bool` on POST /api/scrape/import → stored as `is_private` on the media doc.
+- Backend: media field `is_private` (default false). Public discovery hides private (list_media excludes unless author==self or staff; /feed excludes always; get_media 404s private for non-owner). New `POST /api/media/{id}/visibility {is_private}` (owner/staff) to publish/unpublish. serialize_media returns `is_private`.
+- Frontend: DRAFT badge on owner's cards (MediaCard, data-testid `draft-badge-{id}`); MediaDetail shows a private banner (`private-banner`) + Publish/Make-private button (`visibility-toggle-btn`) for owner/staff. Category-hover badge shifts below the DRAFT badge to avoid overlap.
+- Verified: private hidden from public /media & /feed & anon detail (404); visible on owner profile + detail (200); publish restores public; toggle default+flip; badges/banner render correctly.
+

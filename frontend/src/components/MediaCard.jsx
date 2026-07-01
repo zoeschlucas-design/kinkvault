@@ -37,7 +37,7 @@ export default function MediaCard({ item, index = 0 }) {
         </div>
       )}
       {item.category && (
-        <div className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-[#e50000] text-white px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider">{item.category}</div>
+        <div className={`absolute ${item.is_private ? "top-8" : "top-2"} left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-[#e50000] text-white px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider`}>{item.category}</div>
       )}
 
       <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/15 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-3">
