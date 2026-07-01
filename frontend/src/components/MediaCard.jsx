@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Heart, MessageCircle, Play, Eye } from "lucide-react";
+import { Heart, MessageCircle, Play, Eye, Lock } from "lucide-react";
 import { mediaSrc } from "../lib/api";
 
 export default function MediaCard({ item, index = 0 }) {
@@ -29,6 +29,11 @@ export default function MediaCard({ item, index = 0 }) {
       {item.media_type === "video" && (
         <div className="absolute top-2 right-2 bg-black/60 backdrop-blur-md text-white p-1.5 border border-white/10">
           <Play size={13} fill="white" />
+        </div>
+      )}
+      {item.is_private && (
+        <div data-testid={`draft-badge-${item.id}`} className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-[#e50000] text-white px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider">
+          <Lock size={9} /> Draft
         </div>
       )}
       {item.category && (

@@ -496,6 +496,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False)
         "liked": liked,
         "featured": m.get("featured", False),
         "hidden": m.get("hidden", False),
+        "is_private": m.get("is_private", False),
         "comments_locked": m.get("comments_locked", False),
         "created_at": m.get("created_at"),
     }
@@ -894,6 +895,7 @@ class ScrapeImportReq(BaseModel):
     items: List[ScrapeImportItem]
     cookies: Optional[str] = None
     tags: Optional[str] = ""
+    private: bool = False
 
 @api_router.post("/scrape/preview")
 async def scrape_preview(req: ScrapePreviewReq, user: dict = Depends(get_current_user)):
@@ -906,10 +908,10 @@ async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks,
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
     background_tasks.add_task(_scrape_import_job, items, req.cookies, req.tags or "",
-                              str(user["_id"]), user["username"])
+                              str(user["_id"]), user["username"], bool(req.private))
     return {"ok": True, "queued": len(items)}
 
-def _scrape_import_job(items, cookies, tags, user_id, username):
+def _scrape_import_job(items, cookies, tags, user_id, username, private=False):
     import shutil
     sync = sync_db()
     tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
@@ -937,6 +939,7 @@ def _scrape_import_job(items, cookies, tags, user_id, username):
                 "comments_count": 0,
                 "views": 0,
                 "is_deleted": False,
+                "is_private": bool(private),
                 "source": "url_import",
                 "source_url": it.get("webpage_url") or it.get("source"),
                 "created_at": datetime.now(timezone.utc).isoformat(),
@@ -987,6 +990,13 @@ async def list_media(
         query["media_type"] = media_type
     if author:
         query["author_username"] = author.lower()
+
+    # Private "drafts" are hidden from public discovery. Owners (viewing their
+    # own gallery via ?author=) and staff can still see them.
+    viewing_own = bool(author and cu and author.lower() == (cu.get("username") or "").lower())
+    is_staff = bool(cu and cu.get("role") in ("admin", "moderator"))
+    if not (viewing_own or is_staff):
+        query["is_private"] = {"$ne": True}
 
     # --- Semantic search: rank by CLIP similarity when a text query is present ---
     if q:
@@ -1129,7 +1139,7 @@ async def _feed_rank(cu, exclude_ids, limit, extra_query):
     Logged-out (or no likes) => trending-first feed."""
     import math
     import random
-    query = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}}
+    query = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}, "is_private": {"$ne": True}}
     query.update(extra_query)
     if exclude_ids:
         oids = []
@@ -1275,9 +1285,15 @@ async def get_media(media_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Not found")
     if not m:
         raise HTTPException(status_code=404, detail="Not found")
+    cu = await optional_user(request)
+    # Private drafts are only visible to their owner or staff.
+    if m.get("is_private"):
+        is_owner = cu and str(cu["_id"]) == m.get("author_id")
+        is_staff = cu and cu.get("role") in ("admin", "moderator")
+        if not (is_owner or is_staff):
+            raise HTTPException(status_code=404, detail="Not found")
     await db.media.update_one({"_id": m["_id"]}, {"$inc": {"views": 1}})
     author = await db.users.find_one({"_id": ObjectId(m["author_id"])})
-    cu = await optional_user(request)
     liked = False
     if cu:
         liked = bool(await db.likes.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
@@ -1311,6 +1327,24 @@ async def edit_media(media_id: str, req: MediaEditReq, user: dict = Depends(get_
     s = serialize_media(fresh)
     s["url"] = media_url(fresh["storage_path"])
     return s
+
+class VisibilityReq(BaseModel):
+    is_private: bool
+
+@api_router.post("/media/{media_id}/visibility")
+async def set_media_visibility(media_id: str, req: VisibilityReq, user: dict = Depends(get_current_user)):
+    """Publish a draft (is_private=false) or turn a post back into a private draft.
+    Owner or staff only."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": bool(req.is_private)}})
+    return {"ok": True, "is_private": bool(req.is_private)}
 
 @api_router.delete("/media/{media_id}")
 async def delete_media(media_id: str, user: dict = Depends(get_current_user)):

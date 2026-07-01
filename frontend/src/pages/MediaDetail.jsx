@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles } from "lucide-react";
+import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
 import { toast } from "sonner";
 
 export default function MediaDetail() {
@@ -19,6 +19,7 @@ export default function MediaDetail() {
   const [eTags, setETags] = useState("");
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
+  const [togglingVis, setTogglingVis] = useState(false);
 
   useEffect(() => {
     api.get(`/media/${id}`).then(({ data }) => setMedia(data)).catch(() => nav("/"));
@@ -118,6 +119,20 @@ export default function MediaDetail() {
     }
   };
 
+  const toggleVisibility = async () => {
+    const next = !media.is_private;
+    setTogglingVis(true);
+    try {
+      await api.post(`/media/${id}/visibility`, { is_private: next });
+      setMedia((m) => ({ ...m, is_private: next }));
+      toast.success(next ? "Moved back to private drafts" : "Published — it's now public");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not update visibility");
+    } finally {
+      setTogglingVis(false);
+    }
+  };
+
   if (!media) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
 
   const isStaff = user && (user.role === "admin" || user.role === "moderator");
@@ -138,7 +153,12 @@ export default function MediaDetail() {
       </button>
 
       <div className="grid lg:grid-cols-[1.6fr_1fr] gap-6">
-        <div className="bg-black border border-[#222] flex items-center justify-center min-h-[300px]">
+        <div className="bg-black border border-[#222] flex items-center justify-center min-h-[300px] relative">
+          {media.is_private && canEdit && (
+            <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#e50000] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
+              <Lock size={13} /> Private draft — only you can see this
+            </div>
+          )}
           {media.media_type === "video" ? (
             <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop className="w-full max-h-[80vh]" />
           ) : (
@@ -206,7 +226,13 @@ export default function MediaDetail() {
             <span className="flex items-center gap-1.5 text-[#a0a0a0] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#a0a0a0] font-mono text-xs"><Eye size={14} /> {media.views}</span>
             {canEdit && (
-              <button data-testid="delete-btn" onClick={del} className="ml-auto text-[#555] hover:text-[#e50000] transition-colors p-2"><Trash2 size={16} /></button>
+              <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#e50000] border-[#e50000] text-white hover:bg-[#ff1a1a]" : "border-[#222] text-white hover:border-[#e50000]"}`}>
+                {togglingVis ? <Loader2 size={14} className="animate-spin" /> : media.is_private ? <Globe size={14} /> : <EyeOff size={14} />}
+                {media.is_private ? "Publish" : "Make private"}
+              </button>
+            )}
+            {canEdit && (
+              <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#555] hover:text-[#e50000] transition-colors p-2`}><Trash2 size={16} /></button>
             )}
           </div>
 

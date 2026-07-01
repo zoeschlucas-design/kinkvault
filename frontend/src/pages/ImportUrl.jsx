@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -14,11 +15,13 @@ const POPULAR = ["xhamster", "pornhub", "xvideos", "redtube", "spankbang", "youp
 
 export default function ImportUrl() {
   const nav = useNavigate();
+  const { user } = useAuth();
   const [url, setUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [cookies, setCookies] = useState("");
   const [tags, setTags] = useState("");
+  const [privateImport, setPrivateImport] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [items, setItems] = useState([]);
   const [source, setSource] = useState("");
@@ -65,9 +68,9 @@ export default function ImportUrl() {
     if (chosen.length === 0) return toast.error("Select at least one item");
     setImporting(true);
     try {
-      const { data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null });
-      toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — they'll appear shortly with auto-tags.`);
-      setTimeout(() => nav("/"), 1500);
+      const { data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport });
+      toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
+      setTimeout(() => nav(privateImport && user ? `/u/${user.username}` : "/"), 1200);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Import failed");
     } finally {
@@ -162,6 +165,16 @@ export default function ImportUrl() {
               placeholder="Tags for all imports (comma separated)"
               className="flex-1 min-w-[200px] bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-xs"
             />
+            <button
+              type="button"
+              data-testid="import-url-private-toggle"
+              onClick={() => setPrivateImport((p) => !p)}
+              aria-pressed={privateImport}
+              title={privateImport ? "Imports are saved as private drafts you review before publishing" : "Imports go live publicly right away"}
+              className={`flex items-center gap-1.5 font-heading uppercase tracking-widest text-[11px] border px-3 py-2 transition-colors ${privateImport ? "border-[#e50000] text-[#e50000] bg-[#1a0000]" : "border-[#222] text-[#a0a0a0] hover:text-white hover:border-[#444]"}`}
+            >
+              {privateImport ? <EyeOff size={13} /> : <Eye size={13} />} {privateImport ? "Private drafts" : "Public"}
+            </button>
             <button data-testid="import-url-import-btn" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50 flex items-center gap-2">
               {importing ? <Loader2 className="animate-spin" size={15} /> : <Download size={15} />} Import {selected.size > 0 ? selected.size : ""}
             </button>
