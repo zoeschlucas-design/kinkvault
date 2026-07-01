@@ -1100,6 +1100,106 @@ async def _foryou_rank(cu, base_query, skip, limit):
     ranked = [m for _, m in scored]
     return ranked[skip: skip + limit]
 
+def _diversify(items, limit):
+    """Greedy reorder so the same author doesn't appear back-to-back."""
+    pending = list(items)
+    out = []
+    last_author = None
+    while pending and len(out) < limit:
+        idx = next((i for i, m in enumerate(pending) if m.get("author_id") != last_author), 0)
+        pick = pending.pop(idx)
+        out.append(pick)
+        last_author = pick.get("author_id")
+    return out
+
+async def _feed_rank(cu, exclude_ids, limit, extra_query):
+    """TikTok-style For-You ranking: trending + recency + taste + variety.
+    Logged-out (or no likes) => trending-first feed."""
+    import math
+    import random
+    query = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}}
+    query.update(extra_query)
+    if exclude_ids:
+        oids = []
+        for i in exclude_ids:
+            try:
+                oids.append(ObjectId(i))
+            except Exception:
+                pass
+        if oids:
+            query["_id"] = {"$nin": oids}
+    pool = await _candidate_pool(query, cap=1500)
+    if not pool:
+        return []
+    # taste profile from the user's likes
+    tag_weights, cat_weights = {}, {}
+    if cu:
+        likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
+        lids = []
+        for l in likes:
+            try:
+                lids.append(ObjectId(l["media_id"]))
+            except Exception:
+                pass
+        if lids:
+            liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)
+            for m in liked_media:
+                for t in (m.get("tags") or []):
+                    tag_weights[t.lower()] = tag_weights.get(t.lower(), 0) + 1
+                c = m.get("category")
+                if c:
+                    cat_weights[c] = cat_weights.get(c, 0) + 1
+    now = datetime.now(timezone.utc)
+    scored = []
+    for m in pool:
+        views = m.get("views", 0) or 0
+        likes_c = m.get("likes_count", 0) or 0
+        comments = m.get("comments_count", 0) or 0
+        trending = math.log1p(views) + 1.6 * math.log1p(likes_c) + 1.2 * math.log1p(comments)
+        rec = 0.0
+        try:
+            created = datetime.fromisoformat(m.get("created_at"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            age_days = max(0.0, (now - created).total_seconds() / 86400.0)
+            rec = 3.0 * math.exp(-age_days / 10.0)
+        except Exception:
+            pass
+        taste = 0.0
+        for t in (m.get("tags") or []):
+            taste += tag_weights.get(t.lower(), 0)
+        taste += 2.0 * cat_weights.get(m.get("category"), 0)
+        featured = 0.6 if m.get("featured") else 0.0
+        jitter = random.uniform(0, 1.2)  # variety across visits
+        score = trending + rec + 1.3 * taste + featured + jitter
+        scored.append((score, m))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    head = [m for _, m in scored[: limit * 5]]
+    return _diversify(head, limit)
+
+@api_router.get("/feed")
+async def get_feed(request: Request, exclude: str = "", limit: int = 8,
+                   media_type: Optional[str] = None, tag: Optional[str] = None,
+                   following: bool = False):
+    cu = await optional_user(request)
+    extra = {}
+    if media_type in ("image", "video"):
+        extra["media_type"] = media_type
+    if tag:
+        extra["tags"] = tag.lower()
+    if following:
+        if not cu:
+            return []
+        follows = await db.follows.find({"follower_id": str(cu["_id"])}).to_list(5000)
+        fids = [f["following_id"] for f in follows]
+        if not fids:
+            return []
+        extra["author_id"] = {"$in": fids}
+    exclude_ids = [x for x in exclude.split(",") if x.strip()]
+    ranked = await _feed_rank(cu, exclude_ids, min(max(limit, 1), 20), extra)
+    return await _attach_liked(ranked, cu)
+
+
 @api_router.get("/search/suggest")
 async def search_suggest(q: str = "", limit: int = 8):
     q = q.strip().lower()

@@ -3,8 +3,9 @@ import { useSearchParams, Link } from "react-router-dom";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
+import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid } from "lucide-react";
 
 const PAGE = 24;
 
@@ -14,6 +15,7 @@ export default function Explore() {
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
   const [feed, setFeed] = useState("all"); // all | following
+  const [viewMode, setViewMode] = useState("fyp"); // fyp | grid
   const [mediaType, setMediaType] = useState("");
   const [sort, setSort] = useState("recent");
   const [sortInit, setSortInit] = useState(false);
@@ -77,6 +79,31 @@ export default function Explore() {
 
   const heading = q ? `Search · ${q}` : tag ? `#${tag}` : feed === "following" ? "Following" : "Explore";
   const showHero = !q && !tag && feed === "all";
+  const searching = !!(q || tag);
+  const showFYP = viewMode === "fyp" && !searching;
+
+  if (showFYP) {
+    return (
+      <div className="bg-black">
+        <div className="sticky top-16 z-20 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 border-b border-[#1a1a1a] bg-black/95 backdrop-blur flex-wrap">
+          <Filter active onClick={() => {}} testid="view-fyp"><Sparkles size={13} /> For You</Filter>
+          <Filter active={false} onClick={() => setViewMode("grid")} testid="view-grid"><LayoutGrid size={13} /> Grid</Filter>
+          {user && (
+            <>
+              <span className="w-px h-5 bg-[#222] mx-1" />
+              <Filter active={feed === "all"} onClick={() => setFeed("all")} testid="fyp-tab-all"><Globe size={13} /> All</Filter>
+              <Filter active={feed === "following"} onClick={() => setFeed("following")} testid="fyp-tab-following"><Users size={13} /> Following</Filter>
+            </>
+          )}
+          <span className="w-px h-5 bg-[#222] mx-1" />
+          <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="fyp-filter-all">All</Filter>
+          <Filter active={mediaType === "video"} onClick={() => setMediaType("video")} testid="fyp-filter-videos"><Video size={13} /> Videos</Filter>
+          <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="fyp-filter-images"><ImageIcon size={13} /> Photos</Filter>
+        </div>
+        <FeedFYP key={`${feed}-${mediaType}`} mediaType={mediaType} following={feed === "following"} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen">
@@ -118,6 +145,7 @@ export default function Explore() {
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> FYP Feed</Filter>}
             {user && <Filter active={sort === "foryou"} onClick={() => setSort("foryou")} testid="sort-foryou"><Sparkles size={13} /> For You</Filter>}
             <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="filter-all">All</Filter>
             <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="filter-images"><ImageIcon size={13} /> Photos</Filter>
