@@ -103,7 +103,7 @@ export default function ImportX() {
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10" data-testid="import-x-page">
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10 pb-28 md:pb-10" data-testid="import-x-page">
       <div className="flex items-center gap-3 mb-2">
         <Twitter className="text-[#e50000]" size={30} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Import from <span className="text-[#e50000]">X</span></h1>

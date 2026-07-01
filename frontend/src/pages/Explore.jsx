@@ -127,7 +127,7 @@ export default function Explore() {
         </div>
       )}
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8">
         {user && !q && !tag && (
           <div className="flex items-center gap-2 mb-6">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>

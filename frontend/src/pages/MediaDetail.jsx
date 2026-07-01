@@ -127,7 +127,7 @@ export default function MediaDetail() {
   const altText = media.ai_caption || media.title;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 md:pb-6">
       <title>{`${media.title} · KinkVault`}</title>
       <meta name="description" content={seoDesc?.slice(0, 160)} />
       <meta property="og:title" content={media.title} />

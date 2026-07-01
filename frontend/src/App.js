@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 import { AuthProvider } from "@/context/AuthContext";
 import AgeGate from "@/components/AgeGate";
 import Navbar from "@/components/Navbar";
+import BottomNav from "@/components/BottomNav";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Explore from "@/pages/Explore";
 import MediaDetail from "@/pages/MediaDetail";
@@ -35,6 +36,7 @@ function App() {
           <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
         </Routes>
+        <BottomNav />
       </BrowserRouter>
     </AuthProvider>
   );

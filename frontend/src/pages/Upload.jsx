@@ -126,7 +126,7 @@ export default function Upload() {
   const doneCount = items.filter((i) => i.status === "done").length;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 pb-28 md:pb-10">
       <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#e50000]">media</span></h1>
       <p className="text-[#a0a0a0] text-sm mb-8">Photos &amp; videos — select as many as you want. Tag them well so they get found.</p>
 

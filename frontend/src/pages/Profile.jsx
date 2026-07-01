@@ -156,7 +156,7 @@ export default function Profile() {
         </div>
       </div>
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28 md:pb-8">
         {items.length === 0 ? (
           <p className="text-center py-20 font-heading text-2xl uppercase text-[#333]">No posts yet</p>
         ) : (
