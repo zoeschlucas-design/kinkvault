@@ -60,13 +60,27 @@ export default function Upload() {
       });
       const uploadId = init.upload_id;
       let sent = 0;
+      let index = 0;
       for (let start = 0; start < total; start += CHUNK) {
         const blob = item.file.slice(start, Math.min(start + CHUNK, total));
-        await api.post(`/upload/chunk/${uploadId}`, blob, {
-          headers: { "Content-Type": "application/octet-stream" },
-          timeout: 0,
-        });
+        // retry each chunk up to 3x so a flaky connection doesn't kill the upload
+        let attempt = 0;
+        while (true) {
+          try {
+            await api.post(`/upload/chunk/${uploadId}`, blob, {
+              params: { index },
+              headers: { "Content-Type": "application/octet-stream" },
+              timeout: 0,
+            });
+            break;
+          } catch (e) {
+            attempt += 1;
+            if (attempt >= 3) throw e;
+            await new Promise((r) => setTimeout(r, 800 * attempt));
+          }
+        }
         sent += blob.size;
+        index += 1;
         patch(item.id, { progress: Math.max(1, Math.round((sent / total) * 98)) });
       }
       const { data } = await api.post(`/upload/complete/${uploadId}`, {}, { timeout: 0 });

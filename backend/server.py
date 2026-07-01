@@ -26,7 +26,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
-from bson import ObjectId
+from bson import ObjectId, Binary
 
 # ---------------------------------------------------------------------------
 # Config
@@ -137,10 +137,10 @@ CACHE_DIR = Path("/tmp/kv_media_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB rolling cache
 
-# Chunked upload assembly (bypasses proxy/Cloudflare request-body size limits)
+# Chunked upload assembly (bypasses proxy/Cloudflare request-body size limits).
+# Sessions + chunks live in MongoDB so uploads work across many backend instances.
 CHUNK_DIR = Path("/tmp/kv_chunk_uploads")
 CHUNK_DIR.mkdir(parents=True, exist_ok=True)
-_chunk_uploads = {}  # upload_id -> metadata (single-worker in-memory store)
 
 def _cache_name(storage_path: str) -> str:
     return storage_path.replace("/", "__")
@@ -785,56 +785,68 @@ async def upload_init(req: ChunkInitReq, user: dict = Depends(get_current_user))
     if not req.title.strip():
         raise HTTPException(status_code=400, detail="Title required")
     upload_id = uuid.uuid4().hex
-    path = CHUNK_DIR / f"{upload_id}.part"
-    open(path, "wb").close()
-    _chunk_uploads[upload_id] = {
-        "path": str(path), "user_id": str(user["_id"]), "username": user["username"],
+    await db.upload_sessions.insert_one({
+        "upload_id": upload_id, "user_id": str(user["_id"]), "username": user["username"],
         "filename": req.filename, "size": int(req.size), "title": req.title,
         "description": req.description, "tags": req.tags, "content_type": req.content_type,
-    }
+        "created_at": datetime.now(timezone.utc),  # BSON date for TTL cleanup
+    })
     return {"upload_id": upload_id}
 
 @api_router.post("/upload/chunk/{upload_id}")
-async def upload_chunk(upload_id: str, request: Request, user: dict = Depends(get_current_user)):
-    info = _chunk_uploads.get(upload_id)
-    if not info or info["user_id"] != str(user["_id"]):
+async def upload_chunk(upload_id: str, request: Request, index: int = 0, user: dict = Depends(get_current_user)):
+    # Shared session store (works across multiple backend instances)
+    session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"])})
+    if not session:
         raise HTTPException(status_code=404, detail="Upload session not found")
     body = await request.body()
     if body:
-        with open(info["path"], "ab") as f:
-            f.write(body)
-    return {"received": os.path.getsize(info["path"])}
+        await db.upload_chunks.update_one(
+            {"upload_id": upload_id, "index": int(index)},
+            {"$set": {"upload_id": upload_id, "index": int(index),
+                      "data": Binary(body), "created_at": datetime.now(timezone.utc)}},
+            upsert=True,
+        )
+    return {"index": int(index), "size": len(body)}
 
 @api_router.post("/upload/complete/{upload_id}")
 async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
-    info = _chunk_uploads.pop(upload_id, None)
-    if not info or info["user_id"] != str(user["_id"]):
+    session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"])})
+    if not session:
         raise HTTPException(status_code=404, detail="Upload session not found")
-    local_part = info["path"]
+    local_part = CHUNK_DIR / f"{upload_id}.part"
     try:
-        actual = os.path.getsize(local_part)
+        # assemble chunks (from shared DB) in order, streaming to a local temp file
+        actual = 0
+        with open(local_part, "wb") as f:
+            cursor = db.upload_chunks.find({"upload_id": upload_id}).sort("index", 1)
+            async for ch in cursor:
+                data = ch.get("data")
+                if data:
+                    f.write(data)
+                    actual += len(data)
         if actual == 0:
             raise HTTPException(status_code=400, detail="No data received")
-        filename = info["filename"] or "upload"
+        filename = session.get("filename") or "upload"
         ext = (filename.rsplit(".", 1)[-1] if "." in filename else "bin").lower()
-        media_type, content_type = _media_type_for(ext, info.get("content_type"))
-        storage_path = f"{APP_NAME}/uploads/{info['user_id']}/{uuid.uuid4()}.{ext}"
+        media_type, content_type = _media_type_for(ext, session.get("content_type"))
+        storage_path = f"{APP_NAME}/uploads/{session['user_id']}/{uuid.uuid4()}.{ext}"
         with open(local_part, "rb") as fobj:
             try:
                 result = await run_in_threadpool(put_object_stream, storage_path, fobj, content_type, actual)
             except Exception as e:
                 logger.error(f"Chunked upload to storage failed ({actual} bytes): {e}")
                 raise HTTPException(status_code=502, detail="Storage upload failed.")
-        tag_list = [t.strip().lower() for t in (info["tags"] or "").split(",") if t.strip()]
+        tag_list = [t.strip().lower() for t in (session.get("tags") or "").split(",") if t.strip()]
         doc = {
-            "title": info["title"].strip(),
-            "description": (info["description"] or "").strip(),
+            "title": session["title"].strip(),
+            "description": (session.get("description") or "").strip(),
             "media_type": media_type,
             "storage_path": result["path"],
             "content_type": content_type,
             "tags": tag_list,
-            "author_id": info["user_id"],
-            "author_username": info["username"],
+            "author_id": session["user_id"],
+            "author_username": session["username"],
             "likes_count": 0,
             "comments_count": 0,
             "views": 0,
@@ -844,7 +856,7 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
         res = await db.media.insert_one(doc)
         doc["_id"] = res.inserted_id
         background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                                 info["user_id"], media_type, result["path"], ext)
+                                 session["user_id"], media_type, result["path"], ext)
         background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
                                  result["path"], media_type, ext)
         out = serialize_media(doc)
@@ -855,6 +867,8 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
             os.remove(local_part)
         except OSError:
             pass
+        await db.upload_chunks.delete_many({"upload_id": upload_id})
+        await db.upload_sessions.delete_one({"upload_id": upload_id})
 
 # ---------------------------------------------------------------------------
 # X / Twitter media scraper (yt-dlp): preview a profile/page, bulk-import media
@@ -1975,6 +1989,11 @@ async def startup():
     await db.follows.create_index([("follower_id", 1), ("following_id", 1)], unique=True)
     await db.watch_events.create_index([("viewer_id", 1), ("media_id", 1)], unique=True)
     await db.watch_events.create_index([("viewer_id", 1), ("updated_at", -1)])
+    # chunked-upload temp collections: auto-expire abandoned uploads after 6h
+    await db.upload_sessions.create_index("upload_id")
+    await db.upload_sessions.create_index("created_at", expireAfterSeconds=21600)
+    await db.upload_chunks.create_index([("upload_id", 1), ("index", 1)], unique=True)
+    await db.upload_chunks.create_index("created_at", expireAfterSeconds=21600)
     await db.conversations.create_index("member_ids")
     await db.conversations.create_index([("last_message_at", -1)])
     await db.messages.create_index([("conversation_id", 1), ("created_at", 1)])
