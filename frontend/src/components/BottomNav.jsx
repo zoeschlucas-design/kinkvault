@@ -29,7 +29,7 @@ export default function BottomNav() {
   return (
     <nav data-testid="bottom-nav" className="fixed bottom-0 inset-x-0 z-50 h-16 md:hidden glass border-t border-[#222] flex items-stretch justify-around px-2 pb-[env(safe-area-inset-bottom)]">
       <Item to="/" label="Home" icon={Home} active={isActive("/")} testid="bottom-nav-home" />
-      <Item to="/import-x" label="Import" icon={Download} active={isActive("/import-x")} onClick={go("/import-x", true)} testid="bottom-nav-import" />
+      <Item to="/import" label="Import" icon={Download} active={isActive("/import")} onClick={go("/import", true)} testid="bottom-nav-import" />
 
       <Link
         to="/upload"

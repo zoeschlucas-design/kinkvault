@@ -196,7 +196,7 @@ from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
 import ai_engine
-import x_scraper
+import scraper
 import re as _re
 
 THUMB_MAX = 640
@@ -871,60 +871,52 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
         await db.upload_sessions.delete_one({"upload_id": upload_id})
 
 # ---------------------------------------------------------------------------
-# X / Twitter media scraper (yt-dlp): preview a profile/page, bulk-import media
+# Universal media scraper (yt-dlp): preview any URL, bulk-import selected media
 # ---------------------------------------------------------------------------
-class XPreviewReq(BaseModel):
+class ScrapePreviewReq(BaseModel):
     url: str
     cookies: Optional[str] = None
-    auth_token: Optional[str] = None
-    ct0: Optional[str] = None
     limit: int = 30
 
-class XImportItem(BaseModel):
+class ScrapeImportItem(BaseModel):
     index: Optional[int] = None
     source: str
     source_id: Optional[str] = None
+    webpage_url: Optional[str] = None
     title: Optional[str] = ""
+    description: Optional[str] = ""
+    uploader: Optional[str] = None
     thumbnail: Optional[str] = None
     media_type: str = "video"
     duration: Optional[float] = None
 
-class XImportReq(BaseModel):
-    items: List[XImportItem]
+class ScrapeImportReq(BaseModel):
+    items: List[ScrapeImportItem]
     cookies: Optional[str] = None
-    auth_token: Optional[str] = None
-    ct0: Optional[str] = None
     tags: Optional[str] = ""
 
-def _resolve_x_cookies(cookies, auth_token, ct0):
-    """Prefer the simple two-token session login; fall back to a full cookies.txt."""
-    token_cookies = x_scraper.build_cookie_text(auth_token, ct0)
-    return token_cookies or cookies
-
-@api_router.post("/scrape/x/preview")
-async def x_preview(req: XPreviewReq, user: dict = Depends(get_current_user)):
-    cookies = _resolve_x_cookies(req.cookies, req.auth_token, req.ct0)
-    res = await run_in_threadpool(x_scraper.preview, req.url, cookies, min(req.limit, 50))
+@api_router.post("/scrape/preview")
+async def scrape_preview(req: ScrapePreviewReq, user: dict = Depends(get_current_user)):
+    res = await run_in_threadpool(scraper.preview, req.url, req.cookies, min(req.limit, 50))
     return res
 
-@api_router.post("/scrape/x/import")
-async def x_import(req: XImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+@api_router.post("/scrape/import")
+async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
     items = [i.model_dump() for i in req.items][:30]
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
-    cookies = _resolve_x_cookies(req.cookies, req.auth_token, req.ct0)
-    background_tasks.add_task(_x_import_job, items, cookies, req.tags or "",
+    background_tasks.add_task(_scrape_import_job, items, req.cookies, req.tags or "",
                               str(user["_id"]), user["username"])
     return {"ok": True, "queued": len(items)}
 
-def _x_import_job(items, cookies, tags, user_id, username):
+def _scrape_import_job(items, cookies, tags, user_id, username):
     import shutil
     sync = sync_db()
     tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
     for it in items:
-        tmpdir = tempfile.mkdtemp(prefix="ximp_")
+        tmpdir = tempfile.mkdtemp(prefix="urlimp_")
         try:
-            dl = x_scraper.download_media(it, cookies, tmpdir)
+            dl = scraper.download_media(it, cookies, tmpdir)
             local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
             size = os.path.getsize(local_path)
             default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
@@ -933,8 +925,8 @@ def _x_import_job(items, cookies, tags, user_id, username):
             with open(local_path, "rb") as fobj:
                 result = put_object_stream(storage_path, fobj, content_type, size)
             doc = {
-                "title": (dl.get("title") or it.get("title") or "Imported from X").strip()[:200],
-                "description": "",
+                "title": (dl.get("title") or it.get("title") or "Imported media").strip()[:200],
+                "description": (dl.get("description") or it.get("description") or "").strip()[:2000],
                 "media_type": mtype,
                 "storage_path": result["path"],
                 "content_type": content_type,
@@ -945,8 +937,8 @@ def _x_import_job(items, cookies, tags, user_id, username):
                 "comments_count": 0,
                 "views": 0,
                 "is_deleted": False,
-                "source": "x_import",
-                "source_url": it.get("source"),
+                "source": "url_import",
+                "source_url": it.get("webpage_url") or it.get("source"),
                 "created_at": datetime.now(timezone.utc).isoformat(),
             }
             res = sync.media.insert_one(doc)
@@ -954,14 +946,14 @@ def _x_import_job(items, cookies, tags, user_id, username):
             try:
                 generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
             except Exception as e:
-                logger.error(f"X import thumb failed for {mid}: {e}")
+                logger.error(f"URL import thumb failed for {mid}: {e}")
             try:
                 analyze_media_ai(mid, result["path"], mtype, ext)
             except Exception as e:
-                logger.error(f"X import AI failed for {mid}: {e}")
-            logger.info(f"X import OK: {mid} ({mtype}) from {it.get('source')}")
+                logger.error(f"URL import AI failed for {mid}: {e}")
+            logger.info(f"URL import OK: {mid} ({mtype}) from {it.get('webpage_url') or it.get('source')}")
         except Exception as e:
-            logger.error(f"X import failed for item {it.get('source_id')}: {e}")
+            logger.error(f"URL import failed for item {it.get('source_id')}: {e}")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 

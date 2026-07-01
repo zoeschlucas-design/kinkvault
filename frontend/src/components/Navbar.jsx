@@ -28,7 +28,7 @@ export default function Navbar() {
     ? [
         { to: "/", label: "Explore", icon: Compass },
         { to: "/upload", label: "Upload", icon: Upload },
-        { to: "/import-x", label: "Import from X", icon: Download },
+        { to: "/import", label: "Import from URL", icon: Download },
         { to: "/chat", label: "Messages", icon: MessageCircle, badge: unread },
         { to: `/u/${user.username}`, label: "Profile", icon: UserIcon },
         ...(user.role === "admin" || user.role === "moderator" ? [{ to: "/admin", label: user.role === "admin" ? "Admin" : "Mod Tools", icon: Shield }] : []),

@@ -9,7 +9,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import Explore from "@/pages/Explore";
 import MediaDetail from "@/pages/MediaDetail";
 import Upload from "@/pages/Upload";
-import ImportX from "@/pages/ImportX";
+import ImportUrl from "@/pages/ImportUrl";
 import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
@@ -31,7 +31,8 @@ function App() {
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/auth/callback" element={<OAuthCallback />} />
           <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
-          <Route path="/import-x" element={<ProtectedRoute><ImportX /></ProtectedRoute>} />
+          <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
+          <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
           <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
           <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
           <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
