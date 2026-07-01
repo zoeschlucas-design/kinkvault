@@ -70,3 +70,8 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Frontend Upload.jsx now slices each file into 8MB chunks (well under the limit) and shows per-chunk progress. Verified: byte-exact integrity (18821==18821), thumbnail + AI ran, works from UI (single + multi).
 - Legacy `POST /media` kept for the server-side X import job (no proxy involved there).
 - NOTE: AI tagging uses Emergent LLM key credits; if AI stops but thumbnails work, it's the key balance (Profile → Universal Key → Add Balance). Thumbnails are local (no credits).
+
+### 2026-06-24 — TikTok-style FYP homepage (DONE, tested 100% — iteration_9.json)
+- Homepage now defaults to a full-screen vertical snap-scroll For-You feed (`FeedFYP.jsx`); "Grid" button toggles to the classic masonry grid, "FYP Feed" toggles back. Desktop = centered phone-width (480px) column with a right action rail.
+- `GET /api/feed` ranking: trending `log(views/likes/comments)` + recency decay (~10-day) + taste (user's liked tags/categories) + jitter for variety + author diversity pass. Logged-out = trending. `exclude=comma-ids` drives no-repeat infinite scroll; supports `media_type`, `tag`, `following`.
+- Slides: videos autoplay muted+loop when active (IntersectionObserver), tap toggles play/pause, dedicated mute button, double-tap/heart to like, share (copy link), comment→detail, uploader link. Verified: feed shape, exclude pagination, media_type filter, like, grid↔FYP toggle, search falls back to grid.
