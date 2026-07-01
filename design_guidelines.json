@@ -1,126 +1,154 @@
 {
-  "theme": {
-    "mode": "dark",
-    "archetype": "Archetype 5 (Luxury) + Neo-Brutalist Edge",
-    "vibe": "Bold, edgy, dark, confident, premium, unapologetic."
-  },
+  "project_name": "KinkVault",
+  "theme": "dark",
+  "archetype": "Archetype 5: Luxury Cinematic combined with Neo-Brutalist Dark",
+  "design_philosophy": "A premium, edgy, underground club aesthetic. Strips away soft UI trends in favor of raw, functional, brutalist structures mixed with high-end surface lightness hierarchy. Pure blacks, sharp edges, and piercing red accents.",
   "colors": {
-    "background": {
-      "default": "#050505",
-      "surface": "#111111",
-      "surface_elevated": "#1A1A1A",
-      "glass": "rgba(10, 10, 10, 0.75)"
-    },
-    "primary": {
-      "main": "#E50000",
-      "hover": "#FF1A1A",
-      "glow": "rgba(229, 0, 0, 0.3)"
-    },
-    "text": {
-      "primary": "#EDEDED",
-      "secondary": "#A0A0A0",
-      "muted": "#555555",
-      "inverse": "#050505"
-    },
-    "border": {
-      "default": "#222222",
-      "focus": "#E50000",
-      "subtle": "#141414"
-    },
-    "status": {
-      "success": "#00FF66",
-      "warning": "#FFB300",
-      "error": "#E50000"
-    }
+    "background": "#030303",
+    "surface": "#0F0F0F",
+    "surface_raised": "#1A1A1A",
+    "surface_glass": "rgba(15, 15, 15, 0.7)",
+    "border": "#262626",
+    "border_subtle": "#141414",
+    "primary": "#E50000",
+    "primary_hover": "#FF1A1A",
+    "primary_muted": "rgba(229, 0, 0, 0.15)",
+    "primary_glow": "rgba(229, 0, 0, 0.4)",
+    "text_primary": "#FFFFFF",
+    "text_secondary": "#A3A3A3",
+    "text_muted": "#525252",
+    "error": "#FF3333",
+    "success": "#00E676"
   },
   "typography": {
-    "import_urls": [
-      "https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Manrope:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap"
-    ],
-    "families": {
-      "heading": "'Oswald', sans-serif",
-      "body": "'Manrope', sans-serif",
-      "mono": "'JetBrains Mono', monospace"
-    },
-    "scales": {
-      "h1": "text-5xl sm:text-7xl font-bold uppercase tracking-tighter leading-none",
-      "h2": "text-3xl sm:text-5xl font-bold uppercase tracking-tight leading-none",
-      "h3": "text-xl sm:text-2xl font-medium tracking-tight",
-      "body": "text-base tracking-normal leading-relaxed text-secondary",
-      "small": "text-sm font-medium",
-      "tags": "font-mono text-xs uppercase tracking-[0.1em]"
+    "font_heading": "Bebas Neue, Impact, sans-serif",
+    "font_body": "Outfit, Inter, sans-serif",
+    "font_mono": "Space Mono, JetBrains Mono, monospace",
+    "scale": {
+      "h1": "text-6xl md:text-7xl uppercase tracking-wider leading-none",
+      "h2": "text-4xl md:text-5xl uppercase tracking-wide leading-tight",
+      "h3": "text-2xl md:text-3xl uppercase leading-snug",
+      "body": "text-base tracking-normal leading-relaxed",
+      "meta": "text-xs font-mono uppercase tracking-[0.1em]",
+      "large_number": "text-4xl font-mono font-bold"
     }
   },
-  "layout_and_spacing": {
+  "spacing_and_layout": {
+    "radius": "rounded-none",
     "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
-    "masonry_grid": {
-      "gap": "gap-2 sm:gap-4",
-      "columns": "columns-2 sm:columns-3 lg:columns-4",
-      "behavior": "dense, uninterrupted wall of media"
-    },
-    "card_radius": "rounded-none sm:rounded-md",
-    "button_radius": "rounded-none",
-    "spacing_scale": "Tailwind defaults with heavy use of py-20 to py-32 for section breathing room, but extremely tight gaps (gap-1 or gap-2) inside media grids."
+    "feed_column": "max-w-md mx-auto w-full",
+    "bento_gap": "gap-4 sm:gap-6",
+    "page_padding": "pt-20 pb-24 md:pb-8",
+    "borders": "border border-[#262626]"
   },
   "components": {
-    "buttons": {
-      "primary": "bg-primary text-white font-heading uppercase tracking-widest text-sm px-8 py-4 hover:bg-primary-hover transition-colors duration-300 border border-primary",
-      "secondary": "bg-transparent text-primary font-heading uppercase tracking-widest text-sm px-8 py-4 border border-primary hover:bg-primary hover:text-white transition-all duration-300",
-      "ghost": "bg-transparent text-secondary hover:text-white transition-colors duration-300"
+    "GlobalNav": {
+      "layout": "fixed top-0 w-full z-50 flex items-center justify-between px-4 h-16",
+      "style": "backdrop-blur-xl bg-[#030303]/80 border-b border-[#262626]",
+      "logo": "font-heading text-2xl tracking-widest text-[#E50000] flex items-center gap-2",
+      "data_testids": ["global-navbar", "nav-logo", "nav-avatar", "nav-drawer-toggle"]
     },
-    "navigation": {
-      "style": "sticky top-0 z-50 backdrop-blur-2xl bg-[#050505]/80 border-b border-border-default",
-      "links": "font-heading uppercase tracking-widest text-sm text-secondary hover:text-white transition-colors"
+    "BottomNav": {
+      "layout": "fixed bottom-0 w-full z-50 flex justify-around items-center h-16 md:hidden",
+      "style": "backdrop-blur-xl bg-[#030303]/90 border-t border-[#262626]",
+      "data_testids": ["bottom-nav", "bottom-nav-home", "bottom-nav-explore", "bottom-nav-upload", "bottom-nav-chat"]
     },
-    "media_card": {
-      "container": "relative group overflow-hidden break-inside-avoid mb-2 sm:mb-4 bg-surface",
-      "overlay": "absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4",
-      "metadata": "text-white font-mono text-xs opacity-0 group-hover:opacity-100 transform translate-y-4 group-hover:translate-y-0 transition-all duration-300"
+    "FeedFYP": {
+      "container": "h-[calc(100dvh-4rem)] w-full max-w-md mx-auto relative snap-y snap-mandatory overflow-y-scroll overflow-x-hidden no-scrollbar bg-black",
+      "slide": "h-full w-full snap-start relative bg-black group",
+      "video": "w-full h-full object-cover",
+      "action_rail": "absolute right-4 bottom-24 flex flex-col items-center gap-6 z-20",
+      "action_button": "flex flex-col items-center gap-1 text-white drop-shadow-md transition-transform hover:scale-110",
+      "metadata_overlay": "absolute bottom-0 left-0 w-full p-4 pt-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent z-10 pointer-events-none",
+      "uploader_name": "font-heading text-2xl text-white mb-1 drop-shadow-md pointer-events-auto",
+      "caption": "font-body text-sm text-gray-200 line-clamp-2 pointer-events-auto",
+      "tag": "text-xs font-mono text-[#E50000] mt-2 inline-block mr-2 pointer-events-auto",
+      "data_testids": ["feed-container", "feed-slide", "feed-like-btn", "feed-comment-btn", "feed-share-btn", "feed-uploader-link"]
     },
-    "age_gate_modal": {
-      "overlay": "fixed inset-0 z-[100] backdrop-blur-3xl bg-black/95 flex items-center justify-center p-4",
-      "container": "border border-border-default bg-[#0A0A0A] p-8 sm:p-12 max-w-lg w-full text-center shadow-[0_0_50px_rgba(229,0,0,0.1)]",
-      "title": "font-heading text-6xl text-white mb-4",
-      "text": "text-secondary font-body text-sm mb-8",
-      "actions": "flex flex-col gap-4"
+    "ExploreGrid": {
+      "layout": "columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4 pt-4",
+      "card": "relative break-inside-avoid group cursor-pointer border border-[#262626] bg-[#0F0F0F] overflow-hidden",
+      "image": "w-full h-auto object-cover transition-transform duration-500 group-hover:scale-105 opacity-80 group-hover:opacity-100 grayscale-[50%] group-hover:grayscale-0",
+      "overlay": "absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4",
+      "chips": "flex flex-wrap gap-2 mt-4",
+      "chip_style": "px-3 py-1 bg-[#1A1A1A] border border-[#262626] text-xs font-mono uppercase text-[#A3A3A3] hover:text-white hover:border-[#E50000] transition-colors cursor-pointer",
+      "data_testids": ["explore-grid", "explore-card", "explore-filter-chip", "explore-search-input"]
     },
-    "tag_pill": {
-      "style": "inline-block border border-border-default bg-surface px-3 py-1 font-mono text-[10px] text-secondary hover:text-primary hover:border-primary transition-colors cursor-pointer uppercase tracking-wider"
+    "UploadPage": {
+      "dropzone": "border-2 border-dashed border-[#262626] hover:border-[#E50000] bg-[#0F0F0F] p-12 flex flex-col items-center justify-center gap-4 transition-all duration-300 cursor-pointer min-h-[300px]",
+      "icon_style": "text-[#A3A3A3] group-hover:text-[#E50000] transition-colors w-12 h-12",
+      "progress_bar": "h-1 w-full bg-[#1A1A1A] overflow-hidden mt-4",
+      "progress_fill": "h-full bg-[#E50000] transition-all duration-300",
+      "data_testids": ["upload-dropzone", "upload-file-input", "upload-progress", "upload-submit-btn"]
     },
-    "inputs": {
-      "style": "bg-surface border border-border-default text-white font-body px-4 py-3 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all rounded-none placeholder:text-muted"
+    "Profile": {
+      "header": "flex flex-col items-center pt-8 pb-6 border-b border-[#262626] bg-gradient-to-b from-[#0F0F0F] to-[#030303]",
+      "avatar": "w-24 h-24 rounded-none border-2 border-[#262626] object-cover filter grayscale hover:grayscale-0 transition-all duration-500",
+      "stats_row": "flex gap-8 mt-6 font-mono text-center",
+      "stat_value": "text-2xl text-white font-bold",
+      "stat_label": "text-xs text-[#A3A3A3] uppercase tracking-widest mt-1",
+      "action_btn": "mt-6 px-8 py-2 bg-[#E50000] hover:bg-[#FF1A1A] text-white font-mono uppercase tracking-widest text-sm transition-all shadow-[0_0_15px_rgba(229,0,0,0.3)]",
+      "data_testids": ["profile-header", "profile-avatar", "profile-follow-btn", "profile-stats-followers"]
+    },
+    "Chat": {
+      "drawer": "fixed inset-y-0 right-0 w-full sm:w-[400px] bg-[#050505] border-l border-[#262626] z-50 transform transition-transform shadow-2xl flex flex-col",
+      "header": "flex items-center justify-between p-4 border-b border-[#262626] bg-[#0F0F0F]",
+      "message_list": "flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar",
+      "message_bubble_self": "bg-[#E50000]/10 border border-[#E50000]/30 p-3 max-w-[80%] ml-auto text-white font-body text-sm rounded-none",
+      "message_bubble_other": "bg-[#1A1A1A] border border-[#262626] p-3 max-w-[80%] text-[#A3A3A3] font-body text-sm rounded-none",
+      "input_area": "p-4 border-t border-[#262626] bg-[#0F0F0F] flex items-center gap-2",
+      "input_field": "flex-1 bg-[#030303] border border-[#262626] px-4 py-3 text-white font-body text-sm focus:border-[#E50000] outline-none rounded-none focus:ring-1 focus:ring-[#E50000]/50",
+      "data_testids": ["chat-drawer", "chat-message-list", "chat-input", "chat-send-btn"]
+    },
+    "AgeGate": {
+      "overlay": "fixed inset-0 z-[100] backdrop-blur-3xl bg-[#030303]/90 flex items-center justify-center p-4",
+      "modal": "w-full max-w-lg bg-[#050505] border border-[#E50000]/30 p-8 md:p-12 shadow-[0_0_50px_rgba(229,0,0,0.15)] relative overflow-hidden",
+      "title": "font-heading text-6xl text-white mb-4 uppercase tracking-wider relative z-10 leading-none",
+      "text": "font-body text-[#A3A3A3] mb-8 relative z-10 leading-relaxed text-lg",
+      "btn_confirm": "w-full py-4 bg-[#E50000] hover:bg-[#FF1A1A] text-white font-heading text-2xl uppercase tracking-widest transition-all hover:shadow-[0_0_20px_rgba(229,0,0,0.4)] relative z-10",
+      "btn_deny": "w-full py-4 mt-4 bg-transparent border border-[#262626] text-[#A3A3A3] hover:text-white hover:border-white font-heading text-xl uppercase tracking-widest transition-all relative z-10",
+      "data_testids": ["age-gate-modal", "age-gate-confirm-btn", "age-gate-deny-btn"]
+    },
+    "XImporter": {
+      "panel": "bg-[#0F0F0F] border border-[#262626] p-6 max-w-2xl mx-auto mt-8",
+      "input_group": "flex gap-4 mb-6",
+      "import_btn": "px-6 py-3 bg-[#1DA1F2] hover:bg-[#1a8cd8] text-white font-mono uppercase tracking-widest text-sm transition-all rounded-none",
+      "data_testids": ["x-import-input", "x-import-submit-btn", "x-import-grid"]
+    },
+    "Inputs_and_Buttons": {
+      "input": "w-full bg-[#0F0F0F] border border-[#262626] p-4 text-white font-body focus:border-[#E50000] focus:ring-1 focus:ring-[#E50000]/50 outline-none rounded-none transition-colors placeholder:text-[#525252]",
+      "primary_btn": "px-8 py-4 bg-[#E50000] text-white font-mono text-sm uppercase tracking-[0.15em] hover:bg-[#FF1A1A] transition-all rounded-none hover:shadow-[0_0_15px_rgba(229,0,0,0.3)]",
+      "secondary_btn": "px-8 py-4 bg-transparent border border-[#262626] text-white font-mono text-sm uppercase tracking-[0.15em] hover:border-[#A3A3A3] transition-all rounded-none",
+      "danger_btn": "px-8 py-4 bg-transparent border border-[#FF3333]/50 text-[#FF3333] font-mono text-sm uppercase tracking-[0.15em] hover:bg-[#FF3333]/10 transition-all rounded-none"
     }
   },
   "motion_and_interactions": {
-    "hover_states": "High contrast. Elements go from muted/grey to stark white or crimson.",
-    "transitions": "transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)]",
-    "loading": "Minimalist red loading bar at top of screen or monochrome brutalist spinner."
+    "hover_state": "Sharp, instantaneous transitions with no softness where possible, or extremely fast `duration-200 ease-out`.",
+    "active_state": "Mechanical switch feel: `active:scale-[0.98]` on buttons.",
+    "page_transition": "Framer Motion: `initial={{ opacity: 0, filter: 'blur(10px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.4, ease: 'easeOut' }}`",
+    "feed_swipe": "Native CSS scroll snapping (`snap-y snap-mandatory`) for zero-latency scroll. UI overlay fades in `opacity-0 group-[.is-active]:opacity-100`.",
+    "double_tap_heart": "Burst animation: Scale 0 to 1.5, opacity 1 to 0, duration 500ms, cubic-bezier(0.175, 0.885, 0.32, 1.275)."
   },
-  "media": {
-    "placeholders": {
-      "hero_backgrounds": [
-        "https://images.pexels.com/photos/7598668/pexels-photo-7598668.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "https://images.pexels.com/photos/10283551/pexels-photo-10283551.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
-      ],
-      "media_feed": [
-        "https://images.pexels.com/photos/24509669/pexels-photo-24509669.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "https://images.pexels.com/photos/15792394/pexels-photo-15792394.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "https://images.pexels.com/photos/7605209/pexels-photo-7605209.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
-      ],
-      "avatars": [
-        "https://images.pexels.com/photos/24509669/pexels-photo-24509669.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150",
-        "https://images.pexels.com/photos/15792394/pexels-photo-15792394.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150"
-      ]
+  "icons": {
+    "library": "lucide-react",
+    "style": "stroke-[1.5px] text-[#A3A3A3] hover:text-white transition-colors cursor-pointer"
+  },
+  "images": {
+    "age_gate_background": {
+      "url": "https://images.unsplash.com/photo-1567360425618-1594206637d2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjd8MHwxfHNlYXJjaHwxfHxkYXJrJTIwYWJzdHJhY3QlMjBuZW9uJTIwcmVkfGVufDB8fHx8MTc4MjkyNTgwMnww&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract dark neon red texture for Age Gate modal background decoration. Layer this behind a heavy black blur."
+    },
+    "default_avatar": {
+      "url": "https://images.unsplash.com/photo-1544502062-f82887f03d1c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxkYXJrJTIwdW5kZXJncm91bmQlMjBjbHViJTIwc2lsaG91ZXR0ZXxlbnwwfHx8fDE3ODI5MjU4MDJ8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Edgy dark silhouette avatar for default user profiles or placeholders."
+    },
+    "login_hero": {
+      "url": "https://images.unsplash.com/photo-1580920790557-43158492adb5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwyfHxkYXJrJTIwdW5kZXJncm91bmQlMjBjbHViJTIwc2lsaG91ZXR0ZXxlbnwwfHx8fDE3ODI5MjU4MDJ8MA&ixlib=rb-4.1.0&q=85",
+      "description": "Cinematic dark silhouette standing in front of window for auth/login page split screen or hero section."
     }
   },
-  "instructions_to_main_agent": [
-    "Use Phosphor Icons (@phosphor-icons/react) for sharp, minimal iconography.",
-    "Implement the Age Gate strictly using the styles provided in components.age_gate_modal.",
-    "The explore feed must use a CSS masonry layout using columns-2 sm:columns-3 lg:columns-4.",
-    "Keep border-radius to a minimum (0px to 4px max) to maintain the brutalist/edgy aesthetic.",
-    "Ensure all interactive elements have data-testid attributes.",
-    "Use Shadcn UI but aggressively override the default border radii, colors, and shadows to match this dark theme.",
-    "Do NOT use pure #000000, use the specified #050505 for the darkest background.",
-    "Primary CTA buttons must be square/rectangular (no rounded corners) and use the Oswald font in uppercase."
-  ]
+  "accessibility_and_testing": {
+    "contrast_strategy": "Surface lightness hierarchy instead of drop shadows. High contrast text (#FFFFFF on #050505). Minimum 4.5:1 ratio for text.",
+    "testing_requirement": "All interactive elements MUST include `data-testid` attribute using kebab-case role-based naming (e.g., `data-testid=\"login-submit-btn\"`)."
+  }
 }
