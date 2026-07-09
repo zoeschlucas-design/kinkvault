@@ -103,7 +103,7 @@ export default function MediaDetail() {
         try {
           const { data } = await api.get(`/media/${id}`);
           if (JSON.stringify(data.tags || []) !== before || tries >= 8) {
-            setMedia((m) => ({ ...m, tags: data.tags, category: data.category, ai_caption: data.ai_caption }));
+            setMedia((m) => ({ ...m, title: data.title || m.title, tags: data.tags, category: data.category, ai_caption: data.ai_caption }));
             clearInterval(poll);
             setReanalyzing(false);
             if (tries < 8) toast.success("AI tags updated");

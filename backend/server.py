@@ -338,9 +338,48 @@ def _pil_for_media(storage_path: str, media_type: str, ext: str):
         return None
     return Image.open(io.BytesIO(poster))
 
+import re as _re_gen
+_GENERIC_TITLE_PATTERNS = [
+    r"^\s*$",
+    r"^(imported\s+media|imported\s+from\s+\w+|untitled|no\s*title|title)\b",
+    r"^(video|image|photo|photos|picture|pic|clip|movie|media|file|download|upload|export|output|final|trim|reel|story|post)\b",
+    r"^img[-_ ]?\d+", r"^dsc[nf]?[-_ ]?\d+", r"^dscn\d+",
+    r"^vid[-_ ]?\d+", r"^mov[-_ ]?\d+", r"^mvi[-_ ]?\d+", r"^mah\d+", r"^gopr?\d+", r"^dji[-_ ]?\d+",
+    r"^pxl[-_ ]?\d+", r"^photo[-_ ]?\d+", r"^signal[-_ ]?\d+",
+    r"^(screen[\s_-]?shot|screenshot|screen[\s_-]?recording)", r"^rpreplay",
+    r"^whatsapp\s+(image|video)", r"^telegram", r"^snapchat",
+    r"^(inshot|capcut|tiktok|ssstik|snaptik|twitter|fb|facebook|instagram|insta|reddit|tumblr)[-_ ]",
+    r"^tmp[-_ ]?\w*\d", r"^temp[-_ ]?\d", r"^untitled",
+]
+_GENERIC_TITLE_RE = _re_gen.compile("|".join(_GENERIC_TITLE_PATTERNS), _re_gen.IGNORECASE)
+
+def _is_generic_title(title: str) -> bool:
+    """True when a title looks auto-generated / device-default (IMG_1234, VID_0001,
+    Screenshot..., 'Imported media', UUID-ish or mostly-numeric) and should be
+    replaced by an AI-generated title."""
+    t = (title or "").strip()
+    if not t:
+        return True
+    if _GENERIC_TITLE_RE.search(t):
+        return True
+    letters = sum(c.isalpha() for c in t)
+    digits = sum(c.isdigit() for c in t)
+    # mostly numbers/hex, or too few letters to be meaningful
+    if letters < 3:
+        return True
+    if digits >= letters and digits >= 4:
+        return True
+    # long hex/uuid-ish token with no spaces
+    compact = t.replace("-", "").replace("_", "")
+    if " " not in t and len(compact) >= 12 and _re_gen.fullmatch(r"[0-9a-fA-F]+", compact):
+        return True
+    return False
+
 def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
     """Blocking: cloud vision auto-tagging + category + caption. Merges AI tags into media.tags.
-    Images analyze one frame; videos sample several frames across the clip and merge."""
+    Images analyze one frame; videos sample several frames across the clip and merge.
+    Also replaces generic/device-default titles (IMG_1234, VID_0001, 'Imported media', …)
+    with a short AI-generated title."""
     try:
         if media_type == "video":
             frames = _video_frames(storage_path, ext, n=4)
@@ -356,14 +395,19 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
             return
         existing = doc.get("tags", []) or []
         merged = list(dict.fromkeys([*existing, *result["tags"]]))
-        sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+        updates = {
             "ai_tags": result["tags"],
             "ai_caption": result["caption"],
             "category": result["category"],
             "tags": merged,
             "ai_analyzed": True,
-        }})
-        logger.info(f"AI analyzed {media_id} ({media_type}, {len(frames)} frame(s)): {result['category']} {result['tags']}")
+        }
+        ai_title = (result.get("title") or "").strip()
+        if ai_title and _is_generic_title(doc.get("title", "")):
+            updates["title"] = ai_title[:200]
+            updates["ai_title"] = ai_title[:200]
+        sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": updates})
+        logger.info(f"AI analyzed {media_id} ({media_type}, {len(frames)} frame(s)): {result['category']} {result['tags']} title={updates.get('title','(kept)')}")
     except Exception as e:
         logger.error(f"AI analysis failed for {media_id}: {e}")
 

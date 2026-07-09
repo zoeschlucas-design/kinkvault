@@ -95,3 +95,11 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Frontend: DRAFT badge on owner's cards (MediaCard, data-testid `draft-badge-{id}`); MediaDetail shows a private banner (`private-banner`) + Publish/Make-private button (`visibility-toggle-btn`) for owner/staff. Category-hover badge shifts below the DRAFT badge to avoid overlap.
 - Verified: private hidden from public /media & /feed & anon detail (404); visible on owner profile + detail (200); publish restores public; toggle default+flip; badges/banner render correctly.
 
+### 2026-07-09 — AI auto-titles for generic filenames (DONE, curl-verified E2E)
+- When uploaded/imported media has a generic/device-default title (IMG_1234, VID_0001, DSC0042, PXL_…, GOPR…, Screenshot…, WhatsApp Image…, 'Imported media', UUID-ish / mostly-numeric, etc.), the AI now generates a short punchy title and replaces it. Real user-typed titles are always preserved.
+- `ai_engine.py`: prompt now also returns a `title` field; `_normalize`/`analyze_frames_async` thread it through.
+- `server.py`: `_is_generic_title()` detector (regex + heuristics for letter/digit ratio & hex/uuid). `analyze_media_ai` sets `title` (and stores `ai_title`) only when the current title is generic. Runs in the existing background AI pass (upload, URL import, and reanalyze).
+- Frontend: MediaDetail reanalyze poll now refreshes `title`; Upload page note mentions AI naming.
+- Verified: detector unit-tested (generic→True, real→False); reanalyze on an image flipped 'IMG_4821' → an AI title.
+
+

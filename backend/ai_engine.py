@@ -53,11 +53,13 @@ def _build_prompt() -> str:
     return (
         "Describe this image for tagging. Respond with ONLY compact minified JSON, "
         "no markdown, no code fences, of the exact shape:\n"
-        '{"tags": ["..."], "category": "...", "caption": "..."}\n'
+        '{"tags": ["..."], "category": "...", "caption": "...", "title": "..."}\n'
         f"- tags: up to 8 short lowercase tags. Prefer terms from this list when applicable: [{vocab}]. "
         "Add other obvious descriptive tags (clothing, gear, body type, setting, activity) as needed.\n"
         f"- category: choose the single best fit from exactly this list: [{cats}].\n"
         "- caption: one short neutral sentence describing the scene.\n"
+        "- title: a short punchy 3-6 word title for the post (Title Case, no quotes, no ending period, "
+        "no explicit or slur words). Base it on the gear/body/setting/activity.\n"
         "Return JSON only."
     )
 
@@ -87,7 +89,8 @@ def _normalize(parsed: dict) -> dict:
         cl = str(category or "").lower()
         category = next((c for c in CATEGORIES if c.lower() in cl or cl in c.lower()), None)
     caption = str(parsed.get("caption") or "").strip()[:300]
-    return {"tags": tags, "category": category, "caption": caption}
+    title = str(parsed.get("title") or "").strip().strip('"').strip("'").rstrip(".").strip()[:80]
+    return {"tags": tags, "category": category, "caption": caption, "title": title}
 
 
 def _pil_to_b64(pil_image) -> str:
@@ -103,7 +106,7 @@ async def analyze_image_async(pil_image) -> dict:
     Returns empty fields on refusal/error (graceful fallback)."""
     if not EMERGENT_LLM_KEY:
         logger.warning("EMERGENT_LLM_KEY not set; skipping AI analysis.")
-        return {"tags": [], "category": None, "caption": ""}
+        return {"tags": [], "category": None, "caption": "", "title": ""}
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
         b64 = _pil_to_b64(pil_image)
@@ -118,7 +121,7 @@ async def analyze_image_async(pil_image) -> dict:
         return _normalize(parsed)
     except Exception as e:
         logger.error(f"Cloud AI analysis failed/declined: {e}")
-        return {"tags": [], "category": None, "caption": ""}
+        return {"tags": [], "category": None, "caption": "", "title": ""}
 
 
 def analyze_image(pil_image) -> dict:
@@ -131,13 +134,14 @@ async def analyze_frames_async(frames: list) -> dict:
     merge into a single {tags, category, caption}. Frame order = priority."""
     frames = [f for f in frames if f is not None]
     if not frames:
-        return {"tags": [], "category": None, "caption": ""}
+        return {"tags": [], "category": None, "caption": "", "title": ""}
     results = await asyncio.gather(*[analyze_image_async(f) for f in frames])
     from collections import Counter
     tag_counts = Counter()
     tag_order = {}
     cat_counts = Counter()
     caption = ""
+    title = ""
     for idx, r in enumerate(results):
         for t in r.get("tags", []):
             tag_counts[t] += 1
@@ -146,9 +150,11 @@ async def analyze_frames_async(frames: list) -> dict:
             cat_counts[r["category"]] += 1
         if not caption and r.get("caption"):
             caption = r["caption"]
+        if not title and r.get("title"):
+            title = r["title"]
     tags = sorted(tag_counts, key=lambda t: (-tag_counts[t], tag_order[t]))[:10]
     category = cat_counts.most_common(1)[0][0] if cat_counts else None
-    return {"tags": tags, "category": category, "caption": caption}
+    return {"tags": tags, "category": category, "caption": caption, "title": title}
 
 
 def analyze_media(frames: list) -> dict:

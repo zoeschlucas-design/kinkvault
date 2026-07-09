@@ -201,7 +201,7 @@ export default function Upload() {
         <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description applied to all (optional)" rows={2} className="w-full bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none resize-none" />
         <div>
           <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags applied to all, comma separated (e.g. leather, bdsm)" className="w-full bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-sm" />
-          <p className="text-[#555] font-mono text-[10px] mt-2">Tags + description apply to every file. AI auto-tags each one after upload. Videos up to 2.5 hours supported.</p>
+          <p className="text-[#555] font-mono text-[10px] mt-2">Tags + description apply to every file. AI auto-tags each one after upload and gives generic filenames (IMG_1234, VID_0001…) a real title. Videos up to 2.5 hours supported.</p>
         </div>
 
         {total > 0 && (
