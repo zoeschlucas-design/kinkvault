@@ -110,6 +110,13 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - New admin button **Generate AI Names** (`generate-ai-names-btn`): finds media with generic/system titles (IMG_1234, VID_0001, DSC…, 'Imported media', mostly-numeric/hex) and runs AI to title them. Endpoints: `GET /admin/generic-titles-count`, `POST /admin/backfill-titles` (+ `_backfill_titles_job`). Reuses `analyze_media_ai` which only overwrites generic titles (real titles preserved). Verified E2E: DSC00042→"Red Oval Abstract Art", DSC01042→"Abstract Blue Circle", count→0.
 - Verified existing **Generate Thumbnails** + **Generate AI Tags** buttons work correctly (forced-reset test regenerated thumb + tags + title). They "queue 0" only when nothing is pending — now show a clear "all caught up ✓" info toast instead of a confusing "0 items" message.
 
+### 2026-07-09 — Admin: Duplicate File Cleanup (DONE, tested 100% — iteration_14.json)
+- New Admin **Duplicates** tab: Scan (content SHA-256 fingerprint, lazy/incremental) → groups of byte-identical files, oldest flagged 'keep' (green) → per-item checkboxes → 'Select all duplicates (keep oldest)' / Clear → 'Delete selected' (reuses DELETE /media/{id}).
+- Backend: `GET /admin/duplicates/status`, `POST /admin/duplicates/scan` (bg `_dup_hash_job` stores file_hash+file_size), `GET /admin/duplicates` (aggregate groups count>1). New media fields: file_hash, file_size (lazily populated by scan).
+- Verified E2E: scan hashed 10/10, found real dupes (2 identical Rick Astley videos + identical-image group), delete removed item & re-grouped. Frontend 6/6 pass.
+- Backlog note: Admin.jsx is ~400+ lines; consider extracting Duplicates/Content panels into own files.
+
+
 
 
 
