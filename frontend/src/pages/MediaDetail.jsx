@@ -64,7 +64,7 @@ export default function MediaDetail() {
     try {
       await api.delete(`/media/${id}`);
       toast.success("Deleted");
-      nav("/");
+      nav("/explore");
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     }
@@ -142,7 +142,7 @@ export default function MediaDetail() {
   const altText = media.ai_caption || media.title;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 md:pb-6">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
       <title>{`${media.title} · KinkVault`}</title>
       <meta name="description" content={seoDesc?.slice(0, 160)} />
       <meta property="og:title" content={media.title} />
@@ -209,7 +209,7 @@ export default function MediaDetail() {
                 <span data-testid="detail-category" className="border border-[#7c3aed] bg-[#1a0a2e] px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
               )}
               {media.tags.map((t) => (
-                <Link key={t} to={`/?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#222] bg-[#111] px-3 py-1 font-mono text-[10px] text-[#a0a0a0] hover:text-[#e50000] hover:border-[#e50000] transition-colors uppercase tracking-wider">#{t}</Link>
+                <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#222] bg-[#111] px-3 py-1 font-mono text-[10px] text-[#a0a0a0] hover:text-[#e50000] hover:border-[#e50000] transition-colors uppercase tracking-wider">#{t}</Link>
               ))}
               {canEdit && (
                 <button data-testid="reanalyze-btn" onClick={reanalyze} disabled={reanalyzing} title="Re-run AI auto-tagging on this media" className="flex items-center gap-1.5 border border-[#7c3aed] px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">

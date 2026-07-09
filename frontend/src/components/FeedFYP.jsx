@@ -83,10 +83,10 @@ export default function FeedFYP({ mediaType = "", following = false }) {
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };
 
-  if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-8rem)] md:h-[calc(100dvh-4rem)]"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
+  if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
 
   if (items.length === 0) return (
-    <div className="flex flex-col justify-center items-center h-[calc(100dvh-8rem)] md:h-[calc(100dvh-4rem)] text-center px-6">
+    <div className="flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
       <p className="font-heading text-3xl uppercase text-[#333] mb-3">{following ? "Your feed is empty" : "Nothing here yet"}</p>
       <p className="text-[#555] text-sm mb-6">{following ? "Follow creators to see their drops." : "Be the first to drop something."}</p>
       <Link to="/upload" className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Upload Media</Link>
@@ -94,7 +94,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   );
 
   return (
-    <div ref={scrollRef} data-testid="fyp-feed" className="fyp-scroll h-[calc(100dvh-8rem)] md:h-[calc(100dvh-4rem)] overflow-y-scroll snap-y snap-mandatory bg-black" style={{ scrollbarWidth: "none" }}>
+    <div ref={scrollRef} data-testid="fyp-feed" className="fyp-scroll h-[calc(100dvh-3.25rem)] overflow-y-scroll snap-y snap-mandatory bg-black" style={{ scrollbarWidth: "none" }}>
       <style>{`.fyp-scroll::-webkit-scrollbar{display:none}
         @keyframes heartburst{0%{transform:translate(-50%,-50%) scale(0);opacity:0}15%{opacity:1}40%{transform:translate(-50%,-50%) scale(1.15)}100%{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
         .heart-burst{animation:heartburst .8s ease-out forwards}`}</style>
@@ -254,7 +254,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
           {item.tags?.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {item.tags.slice(0, 4).map((t) => (
-                <Link key={t} to={`/?tag=${t}`} className="font-mono text-[10px] text-[#cdcdcd] hover:text-[#e50000] transition-colors">#{t}</Link>
+                <Link key={t} to={`/explore?tag=${t}`} className="font-mono text-[10px] text-[#cdcdcd] hover:text-[#e50000] transition-colors">#{t}</Link>
               ))}
             </div>
           )}

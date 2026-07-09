@@ -36,7 +36,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
   }, []);
 
   const go = (path) => { setOpen(false); nav(path); };
-  const submit = (e) => { e.preventDefault(); if (value.trim()) go(`/?q=${encodeURIComponent(value.trim())}`); };
+  const submit = (e) => { e.preventDefault(); if (value.trim()) go(`/explore?q=${encodeURIComponent(value.trim())}`); };
   const hasSuggest = suggest.tags.length > 0 || suggest.titles.length > 0;
 
   return (
@@ -71,7 +71,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
             <div className="py-1">
               <div className="px-4 py-1 font-mono text-[9px] uppercase tracking-widest text-[#555]">Tags</div>
               {suggest.tags.map((t) => (
-                <button key={t.tag} data-testid={`suggest-tag-${t.tag}`} onMouseDown={() => go(`/?tag=${t.tag}`)} className="w-full flex items-center justify-between px-4 py-2 text-left hover:bg-[#1a0000] transition-colors group">
+                <button key={t.tag} data-testid={`suggest-tag-${t.tag}`} onMouseDown={() => go(`/explore?tag=${t.tag}`)} className="w-full flex items-center justify-between px-4 py-2 text-left hover:bg-[#1a0000] transition-colors group">
                   <span className="flex items-center gap-2 text-[#ededed] text-sm font-mono group-hover:text-[#e50000]"><Hash size={13} className="text-[#e50000]" />{t.tag}</span>
                   <span className="font-mono text-[10px] text-[#555]">{t.count}</span>
                 </button>
@@ -82,7 +82,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
             <div className="py-1 border-t border-[#1a1a1a]">
               <div className="px-4 py-1 font-mono text-[9px] uppercase tracking-widest text-[#555]">Files</div>
               {suggest.titles.map((t, i) => (
-                <button key={i} data-testid={`suggest-title-${i}`} onMouseDown={() => go(`/?q=${encodeURIComponent(t)}`)} className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-[#1a0000] transition-colors text-[#cdcdcd] text-sm hover:text-white">
+                <button key={i} data-testid={`suggest-title-${i}`} onMouseDown={() => go(`/explore?q=${encodeURIComponent(t)}`)} className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-[#1a0000] transition-colors text-[#cdcdcd] text-sm hover:text-white">
                   <Search size={13} className="text-[#555]" /> <span className="truncate">{t}</span>
                 </button>
               ))}

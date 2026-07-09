@@ -1,8 +1,8 @@
 import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle } from "lucide-react";
+import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2 } from "lucide-react";
 import { toast } from "sonner";
 
 let _uid = 0;
@@ -126,9 +126,12 @@ export default function Upload() {
   const doneCount = items.filter((i) => i.status === "done").length;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 pb-28 md:pb-10">
-      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#e50000]">media</span></h1>
-      <p className="text-[#a0a0a0] text-sm mb-8">Photos &amp; videos — select as many as you want. Tag them well so they get found.</p>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
+      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#A855F7]">media</span></h1>
+      <p className="text-[#a0a0a0] text-sm mb-4">Photos &amp; videos — select as many as you want. Tag them well so they get found.</p>
+      <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[#A855F7]/40 text-[#c99bff] hover:bg-[#A855F7]/10 hover:border-[#A855F7] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs">
+        <Link2 size={14} /> Or import from a URL instead
+      </Link>
 
       <form onSubmit={submit} className="space-y-5">
         {total === 0 ? (

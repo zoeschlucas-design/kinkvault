@@ -70,7 +70,7 @@ export default function ImportUrl() {
     try {
       const { data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport });
       toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
-      setTimeout(() => nav(privateImport && user ? `/u/${user.username}` : "/"), 1200);
+      setTimeout(() => nav(privateImport && user ? `/u/${user.username}` : "/explore"), 1200);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Import failed");
     } finally {

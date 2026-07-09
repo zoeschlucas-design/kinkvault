@@ -85,7 +85,7 @@ export default function Explore() {
   if (showFYP) {
     return (
       <div className="bg-black">
-        <div className="sticky top-16 z-20 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 border-b border-[#1a1a1a] bg-black/95 backdrop-blur flex-wrap">
+        <div className="sticky top-0 z-20 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-16 sm:px-6 border-b border-[#1a1a1a] bg-black/95 backdrop-blur flex-wrap">
           <Filter active onClick={() => {}} testid="view-fyp"><Sparkles size={13} /> For You</Filter>
           <Filter active={false} onClick={() => setViewMode("grid")} testid="view-grid"><LayoutGrid size={13} /> Grid</Filter>
           {user && (
@@ -110,7 +110,7 @@ export default function Explore() {
       {showHero && (
         <div className="border-b border-[#222] bg-[#0a0a0a] relative overflow-hidden">
           <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #e50000, transparent 50%)" }} />
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 relative">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-16 sm:pt-28 sm:pb-24 relative">
             <div className="font-mono text-[10px] tracking-[0.3em] text-[#e50000] mb-4 flex items-center gap-2">
               <Flame size={13} /> UNCENSORED · TAGGED · ENDLESS
             </div>
@@ -127,7 +127,7 @@ export default function Explore() {
         </div>
       )}
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-24 md:pb-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
         {user && !q && !tag && (
           <div className="flex items-center gap-2 mb-6">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>

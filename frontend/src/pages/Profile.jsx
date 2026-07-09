@@ -1,9 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
@@ -91,7 +91,7 @@ export default function Profile() {
   return (
     <div>
       <div className="border-b border-[#222] bg-[#0a0a0a]">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
             <div className="relative shrink-0">
               {profile.avatar_url ? (
@@ -144,7 +144,13 @@ export default function Profile() {
                     <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white transition-colors"><X size={15} /></button>
                   </>
                 ) : (
-                  <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-[#222] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:border-[#e50000] transition-colors"><Pencil size={14} /> Edit</button>
+                  <>
+                    <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-[#222] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:border-[#3B82F6] transition-colors"><Pencil size={14} /> Edit</button>
+                    <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#3B82F6]/40 text-[#93c5fd] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:bg-[#3B82F6]/10 hover:border-[#3B82F6] transition-colors"><Download size={14} /> Import</Link>
+                    {(user.role === "admin" || user.role === "moderator") && (
+                      <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white hover:border-[#3B82F6] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
+                    )}
+                  </>
                 )
               ) : user ? (
                 <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-heading uppercase tracking-widest text-xs px-5 py-3 transition-colors border ${profile.is_following ? "border-[#222] text-white hover:border-[#e50000]" : "bg-[#e50000] border-[#e50000] text-white hover:bg-[#ff1a1a]"}`}>
@@ -156,7 +162,7 @@ export default function Profile() {
         </div>
       </div>
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-28 md:pb-8">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
         {items.length === 0 ? (
           <p className="text-center py-20 font-heading text-2xl uppercase text-[#333]">No posts yet</p>
         ) : (

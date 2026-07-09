@@ -28,8 +28,8 @@ export default function Chat() {
   }, [loadList]);
 
   return (
-    <div className="max-w-[1500px] mx-auto px-0 sm:px-6 lg:px-8 sm:py-6">
-      <div className="flex h-[calc(100dvh-8rem)] md:h-[calc(100vh-7rem)] border border-[#222] bg-[#0a0a0a] overflow-hidden">
+    <div className="max-w-[1500px] mx-auto px-0 sm:px-6 lg:px-8 pt-16 sm:pt-20 sm:pb-6">
+      <div className="flex h-[calc(100dvh-4.5rem)] sm:h-[calc(100dvh-6.5rem)] border border-[#222] bg-[#0a0a0a] overflow-hidden">
         {/* Conversation list */}
         <div className={`w-full sm:w-[320px] shrink-0 border-r border-[#222] flex flex-col ${id ? "hidden sm:flex" : "flex"}`}>
           <div className="flex items-center justify-between px-4 h-14 border-b border-[#222] shrink-0">
