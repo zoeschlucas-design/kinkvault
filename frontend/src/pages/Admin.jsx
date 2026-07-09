@@ -4,7 +4,7 @@ import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
-  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles,
+  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -84,6 +84,8 @@ function Content() {
   const [backfilling, setBackfilling] = useState(false);
   const [aiMissing, setAiMissing] = useState(0);
   const [aiBackfilling, setAiBackfilling] = useState(false);
+  const [genericTitles, setGenericTitles] = useState(0);
+  const [titleBackfilling, setTitleBackfilling] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,6 +98,7 @@ function Content() {
   const loadMissing = useCallback(() => {
     api.get("/admin/thumbnails-missing").then(({ data }) => setMissing(data.missing)).catch(() => {});
     api.get("/admin/ai-missing").then(({ data }) => setAiMissing(data.missing)).catch(() => {});
+    api.get("/admin/generic-titles-count").then(({ data }) => setGenericTitles(data.missing)).catch(() => {});
   }, []);
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
@@ -105,30 +108,54 @@ function Content() {
     setBackfilling(true);
     try {
       const { data } = await api.post("/admin/backfill-thumbnails");
-      toast.success(`Generating thumbnails for ${data.queued} item(s)…`);
-      setTimeout(() => { loadMissing(); load(); }, 6000);
+      if (data.queued === 0) { toast.info("All media already have thumbnails ✓"); }
+      else {
+        toast.success(`Generating thumbnails for ${data.queued} item(s)…`);
+        setTimeout(() => { loadMissing(); load(); }, 6000);
+      }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     } finally { setBackfilling(false); }
+  };
+
+  const pollUntilDone = (endpoint, setter) => {
+    let polls = 0;
+    const iv = setInterval(async () => {
+      polls += 1;
+      try {
+        const { data: r } = await api.get(endpoint);
+        setter(r.missing);
+        if (r.missing === 0 || polls > 40) { clearInterval(iv); load(); }
+      } catch { clearInterval(iv); }
+    }, 4000);
   };
 
   const backfillAi = async () => {
     setAiBackfilling(true);
     try {
       const { data } = await api.post("/admin/backfill-ai");
-      toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
-      let polls = 0;
-      const iv = setInterval(async () => {
-        polls += 1;
-        try {
-          const { data: r } = await api.get("/admin/ai-missing");
-          setAiMissing(r.missing);
-          if (r.missing === 0 || polls > 30) { clearInterval(iv); load(); }
-        } catch { clearInterval(iv); }
-      }, 4000);
+      if (data.queued === 0) { toast.info("Everything's already AI-analyzed ✓"); }
+      else {
+        toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
+        pollUntilDone("/admin/ai-missing", setAiMissing);
+      }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
     } finally { setAiBackfilling(false); }
+  };
+
+  const backfillTitles = async () => {
+    setTitleBackfilling(true);
+    try {
+      const { data } = await api.post("/admin/backfill-titles");
+      if (data.queued === 0) { toast.info("No generic filenames found — all titled ✓"); }
+      else {
+        toast.success(`Generating AI names for ${data.queued} file(s)… runs in the background.`);
+        pollUntilDone("/admin/generic-titles-count", setGenericTitles);
+      }
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    } finally { setTitleBackfilling(false); }
   };
 
   const act = async (id, fn) => {
@@ -174,6 +201,16 @@ function Content() {
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
           Generate AI Tags{aiMissing > 0 ? ` (${aiMissing})` : ""}
+        </button>
+        <button
+          data-testid="generate-ai-names-btn"
+          onClick={backfillTitles}
+          disabled={titleBackfilling}
+          title="Generate AI titles for files with generic / system-given names (IMG_1234, VID_0001, DSC…, 'Imported media', etc.)"
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0ea5e9] text-[#7dd3fc] hover:bg-[#0ea5e9] hover:text-white transition-colors disabled:opacity-50"
+        >
+          {titleBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Type size={13} />}
+          Generate AI Names{genericTitles > 0 ? ` (${genericTitles})` : ""}
         </button>
       </div>
 

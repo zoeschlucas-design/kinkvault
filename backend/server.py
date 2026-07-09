@@ -1701,6 +1701,37 @@ def _backfill_ai_job(payload):
         except Exception as e:
             logger.error(f"Backfill AI failed for {m.get('id')}: {e}")
 
+@api_router.get("/admin/generic-titles-count")
+async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
+    docs = await db.media.find(
+        {"is_deleted": {"$ne": True}}, {"title": 1}
+    ).limit(5000).to_list(5000)
+    count = sum(1 for d in docs if _is_generic_title(d.get("title", "")))
+    return {"missing": count}
+
+@api_router.post("/admin/backfill-titles")
+async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 200):
+    """Generate AI titles for media whose current title looks generic / system-given
+    (IMG_1234, VID_0001, DSC..., 'Imported media', mostly-numeric, hex/uuid, etc.)."""
+    docs = await db.media.find(
+        {"is_deleted": {"$ne": True}}, {"title": 1, "storage_path": 1, "media_type": 1}
+    ).limit(3000).to_list(3000)
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
+                "media_type": m.get("media_type", "image")}
+               for m in docs if _is_generic_title(m.get("title", ""))][:limit]
+    background_tasks.add_task(_backfill_titles_job, payload)
+    return {"ok": True, "queued": len(payload)}
+
+def _backfill_titles_job(payload):
+    for m in payload:
+        try:
+            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+            # analyze_media_ai only overwrites the title when it's still generic,
+            # so real user titles are never clobbered.
+            analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
+        except Exception as e:
+            logger.error(f"Backfill title failed for {m.get('id')}: {e}")
+
 # ---------------------------------------------------------------------------
 # Chat / Messaging (DMs + groups)
 # ---------------------------------------------------------------------------

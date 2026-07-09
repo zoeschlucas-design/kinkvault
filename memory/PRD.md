@@ -106,5 +106,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Orbital Hub: navbar + bottom nav removed; new animated launcher at '/' (`OrbitalHub.jsx`, framer-motion) with center Home + 4 nodes (Upload/Profile/Messaging/Explore). FYP feed moved to `/explore`. Inner pages get `HubChrome.jsx` (logo top-left + return FAB top-right, per-section accent). All internal links + search rerouted to /explore. Tested 100% — iteration_13.json (9/9), no bugs.
 - Monetization: JuicyAds. Verification meta tag added to public/index.html (`juicyads-site-verification`). Reusable `AdBanner.jsx` loads jads.js once and renders a zone; placed zone 1121861 (300x100) on MediaDetail between the action bar and comments. NOTE: ads only fill on the approved production domain (kinkvault.online); requires redeploy.
 
+### 2026-07-09 — Admin: Generate AI Names + verified backfill buttons
+- New admin button **Generate AI Names** (`generate-ai-names-btn`): finds media with generic/system titles (IMG_1234, VID_0001, DSC…, 'Imported media', mostly-numeric/hex) and runs AI to title them. Endpoints: `GET /admin/generic-titles-count`, `POST /admin/backfill-titles` (+ `_backfill_titles_job`). Reuses `analyze_media_ai` which only overwrites generic titles (real titles preserved). Verified E2E: DSC00042→"Red Oval Abstract Art", DSC01042→"Abstract Blue Circle", count→0.
+- Verified existing **Generate Thumbnails** + **Generate AI Tags** buttons work correctly (forced-reset test regenerated thumb + tags + title). They "queue 0" only when nothing is pending — now show a clear "all caught up ✓" info toast instead of a confusing "0 items" message.
+
+
 
 
