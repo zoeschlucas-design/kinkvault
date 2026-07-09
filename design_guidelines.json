@@ -1,154 +1,133 @@
 {
-  "project_name": "KinkVault",
-  "theme": "dark",
-  "archetype": "Archetype 5: Luxury Cinematic combined with Neo-Brutalist Dark",
-  "design_philosophy": "A premium, edgy, underground club aesthetic. Strips away soft UI trends in favor of raw, functional, brutalist structures mixed with high-end surface lightness hierarchy. Pure blacks, sharp edges, and piercing red accents.",
-  "colors": {
-    "background": "#030303",
-    "surface": "#0F0F0F",
-    "surface_raised": "#1A1A1A",
-    "surface_glass": "rgba(15, 15, 15, 0.7)",
-    "border": "#262626",
-    "border_subtle": "#141414",
-    "primary": "#E50000",
-    "primary_hover": "#FF1A1A",
-    "primary_muted": "rgba(229, 0, 0, 0.15)",
-    "primary_glow": "rgba(229, 0, 0, 0.4)",
-    "text_primary": "#FFFFFF",
-    "text_secondary": "#A3A3A3",
-    "text_muted": "#525252",
-    "error": "#FF3333",
-    "success": "#00E676"
+  "app_identity": {
+    "name": "KinkVault",
+    "theme": "dark",
+    "aesthetic": "Cinematic Underground Club",
+    "vibe": "Premium, Edgy, Immersive, Neon-Noir",
+    "core_concept": "Orbital Launcher replaces traditional navigation completely. High contrast, pure black backgrounds with vivid neon glowing nodes and film-grain textures."
   },
   "typography": {
-    "font_heading": "Bebas Neue, Impact, sans-serif",
-    "font_body": "Outfit, Inter, sans-serif",
-    "font_mono": "Space Mono, JetBrains Mono, monospace",
-    "scale": {
-      "h1": "text-6xl md:text-7xl uppercase tracking-wider leading-none",
-      "h2": "text-4xl md:text-5xl uppercase tracking-wide leading-tight",
-      "h3": "text-2xl md:text-3xl uppercase leading-snug",
-      "body": "text-base tracking-normal leading-relaxed",
-      "meta": "text-xs font-mono uppercase tracking-[0.1em]",
-      "large_number": "text-4xl font-mono font-bold"
+    "headings": {
+      "family": "Bebas Neue, sans-serif",
+      "weights": ["400"],
+      "usage": "H1-H3, high-impact titles, cinematic overlays. MUST use tracking-wider or tracking-tightest depending on context. Uppercase heavily preferred."
+    },
+    "body": {
+      "family": "Outfit, sans-serif",
+      "weights": ["300", "400", "500", "700"],
+      "usage": "Primary UI text, paragraphs, lists, descriptions. Highly legible geometric sans."
+    },
+    "meta_code": {
+      "family": "Space Mono, monospace",
+      "weights": ["400", "700"],
+      "usage": "Stats, timestamps, technical info, tiny labels, badges. Adds the edgy 'underground/tech' feel."
     }
   },
-  "spacing_and_layout": {
-    "radius": "rounded-none",
-    "container": "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8",
-    "feed_column": "max-w-md mx-auto w-full",
-    "bento_gap": "gap-4 sm:gap-6",
-    "page_padding": "pt-20 pb-24 md:pb-8",
-    "borders": "border border-[#262626]"
+  "colors": {
+    "base": {
+      "obsidian": "#030303",
+      "pure_black": "#000000",
+      "surface": "#0A0A0A",
+      "border": "#1A1A1A"
+    },
+    "brand_accent": {
+      "crimson": "#e50000"
+    },
+    "orbital_nodes": {
+      "home": {
+        "color": "#FFFFFF",
+        "glow": "rgba(255, 255, 255, 0.5)"
+      },
+      "upload": {
+        "color": "#A855F7",
+        "glow": "rgba(168, 85, 247, 0.6)",
+        "tailwind_class": "purple-500"
+      },
+      "profile": {
+        "color": "#3B82F6",
+        "glow": "rgba(59, 130, 246, 0.6)",
+        "tailwind_class": "blue-500"
+      },
+      "messaging": {
+        "color": "#14B8A6",
+        "glow": "rgba(20, 184, 166, 0.6)",
+        "tailwind_class": "teal-500"
+      },
+      "explore": {
+        "color": "#F59E0B",
+        "glow": "rgba(245, 158, 11, 0.6)",
+        "tailwind_class": "amber-500"
+      }
+    }
+  },
+  "visual_enhancers": {
+    "film_grain": "Create a fixed, pointer-events-none overlay with a base64 SVG noise texture spanning 100vw/100vh with opacity-20 and mix-blend-overlay to give the app a cinematic texture.",
+    "glassmorphism": "backdrop-blur-xl bg-black/60. CRITICAL: Never use fully transparent backgrounds for overlays or floating controls. Always back with tinted glass.",
+    "neon_glow": "Use CSS drop-shadow and box-shadow for nodes. e.g., shadow-[0_0_20px_rgba(var(--color),0.6)]",
+    "sharp_edges": "Maintain sharp corners (rounded-none) or very minimal (rounded-sm) for structural containers to match the edgy vibe. Hub nodes remain perfectly circular."
+  },
+  "orbital_hub_specs": {
+    "layout": {
+      "container": "100vh 100vw pure black (#000000) background, absolute center alignment.",
+      "outer_orbit": "Solid 1px border. Desktop: 500x500px, Mobile: 85vw x 85vw. border-white/20.",
+      "mid_orbit": "Dashed 1px border. Desktop: 300x300px, Mobile: 55vw x 55vw. border-white/15 border-dashed.",
+      "center_home": "w-20 h-20 or w-24 h-24 circular node at dead center. White glow, House icon.",
+      "node_placement": {
+        "upload": "Top-Left (315 degrees / -45 degrees).",
+        "profile": "Top-Right (45 degrees).",
+        "explore": "Bottom-Right (135 degrees).",
+        "messaging": "Bottom-Left (225 degrees)."
+      },
+      "orbit_dots": "Place a 4x4px colored dot on the outer ring exactly where each node rests."
+    },
+    "motion": {
+      "entrance": "Staggered. Rings scale from 0.5 to 1.0, fade in 0 to 1 (duration 0.8s, ease: 'easeOut'). Nodes fade and scale up sequentially after rings (delay: 0.4s, stagger: 0.1s).",
+      "idle": "Outer ring rotates infinitely (rotate 360 over 60 seconds, linear). CRITICAL: The node icons themselves must counter-rotate (-360 over 60 seconds) so the icons remain upright. Nodes emit gentle pulsing shadow.",
+      "transition_open": "On click, selected node scales up massively to fill the viewport (duration 0.6s, cubic-bezier(0.87, 0, 0.13, 1)). The rest of the hub recedes (scale 0.9, opacity 0). User is routed to the page.",
+      "transition_return": "Page content fades out/slides down, Hub scales back up from 0.9 to 1.0."
+    }
+  },
+  "views_and_routing": {
+    "navigation_strategy": "NO TOP NAVBAR. NO BOTTOM NAV BAR. The Orbital Hub at '/' is the ONLY global router.",
+    "persistent_return_control": "Floating Action Button (FAB) locked to bottom-right or bottom-center. w-14 h-14, glassmorphism (backdrop-blur-xl bg-black/60), 1px border. Contains a mini-orbit or home icon. Tapping it returns to '/'. Logo clicks in headers also return to '/'.",
+    "page_theming": {
+      "upload": "Dark base with Violet/Purple (#A855F7) accents for CTAs, active states, and focus rings. Includes Import from URL capability inside.",
+      "profile": "Dark base with Blue (#3B82F6) accents. Sharp layout, user gallery, stats. Entry point for Admin/Import (staff).",
+      "messaging": "Dark base with Teal (#14B8A6) accents. Secure, encrypted-feel UI.",
+      "explore": "Dark base with Amber (#F59E0B) accents. TikTok-style full viewport vertical scrolling feed, absolute positioned interactions."
+    }
   },
   "components": {
-    "GlobalNav": {
-      "layout": "fixed top-0 w-full z-50 flex items-center justify-between px-4 h-16",
-      "style": "backdrop-blur-xl bg-[#030303]/80 border-b border-[#262626]",
-      "logo": "font-heading text-2xl tracking-widest text-[#E50000] flex items-center gap-2",
-      "data_testids": ["global-navbar", "nav-logo", "nav-avatar", "nav-drawer-toggle"]
+    "orbital_hub": {
+      "library": "framer-motion",
+      "structure": "React component (.js) using absolute positioning with math (cos/sin) or pure CSS rotation wrappers. Ensure mobile responsiveness via CSS clamp or vw units."
     },
-    "BottomNav": {
-      "layout": "fixed bottom-0 w-full z-50 flex justify-around items-center h-16 md:hidden",
-      "style": "backdrop-blur-xl bg-[#030303]/90 border-t border-[#262626]",
-      "data_testids": ["bottom-nav", "bottom-nav-home", "bottom-nav-explore", "bottom-nav-upload", "bottom-nav-chat"]
+    "floating_orbit_fab": {
+      "classes": "fixed bottom-6 right-6 z-[100] w-14 h-14 rounded-full flex items-center justify-center backdrop-blur-2xl bg-[#030303]/70 border border-white/10 hover:border-white/30 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,0,0,0.8)] hover:scale-105 active:scale-95"
     },
-    "FeedFYP": {
-      "container": "h-[calc(100dvh-4rem)] w-full max-w-md mx-auto relative snap-y snap-mandatory overflow-y-scroll overflow-x-hidden no-scrollbar bg-black",
-      "slide": "h-full w-full snap-start relative bg-black group",
-      "video": "w-full h-full object-cover",
-      "action_rail": "absolute right-4 bottom-24 flex flex-col items-center gap-6 z-20",
-      "action_button": "flex flex-col items-center gap-1 text-white drop-shadow-md transition-transform hover:scale-110",
-      "metadata_overlay": "absolute bottom-0 left-0 w-full p-4 pt-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent z-10 pointer-events-none",
-      "uploader_name": "font-heading text-2xl text-white mb-1 drop-shadow-md pointer-events-auto",
-      "caption": "font-body text-sm text-gray-200 line-clamp-2 pointer-events-auto",
-      "tag": "text-xs font-mono text-[#E50000] mt-2 inline-block mr-2 pointer-events-auto",
-      "data_testids": ["feed-container", "feed-slide", "feed-like-btn", "feed-comment-btn", "feed-share-btn", "feed-uploader-link"]
-    },
-    "ExploreGrid": {
-      "layout": "columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4 pt-4",
-      "card": "relative break-inside-avoid group cursor-pointer border border-[#262626] bg-[#0F0F0F] overflow-hidden",
-      "image": "w-full h-auto object-cover transition-transform duration-500 group-hover:scale-105 opacity-80 group-hover:opacity-100 grayscale-[50%] group-hover:grayscale-0",
-      "overlay": "absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4",
-      "chips": "flex flex-wrap gap-2 mt-4",
-      "chip_style": "px-3 py-1 bg-[#1A1A1A] border border-[#262626] text-xs font-mono uppercase text-[#A3A3A3] hover:text-white hover:border-[#E50000] transition-colors cursor-pointer",
-      "data_testids": ["explore-grid", "explore-card", "explore-filter-chip", "explore-search-input"]
-    },
-    "UploadPage": {
-      "dropzone": "border-2 border-dashed border-[#262626] hover:border-[#E50000] bg-[#0F0F0F] p-12 flex flex-col items-center justify-center gap-4 transition-all duration-300 cursor-pointer min-h-[300px]",
-      "icon_style": "text-[#A3A3A3] group-hover:text-[#E50000] transition-colors w-12 h-12",
-      "progress_bar": "h-1 w-full bg-[#1A1A1A] overflow-hidden mt-4",
-      "progress_fill": "h-full bg-[#E50000] transition-all duration-300",
-      "data_testids": ["upload-dropzone", "upload-file-input", "upload-progress", "upload-submit-btn"]
-    },
-    "Profile": {
-      "header": "flex flex-col items-center pt-8 pb-6 border-b border-[#262626] bg-gradient-to-b from-[#0F0F0F] to-[#030303]",
-      "avatar": "w-24 h-24 rounded-none border-2 border-[#262626] object-cover filter grayscale hover:grayscale-0 transition-all duration-500",
-      "stats_row": "flex gap-8 mt-6 font-mono text-center",
-      "stat_value": "text-2xl text-white font-bold",
-      "stat_label": "text-xs text-[#A3A3A3] uppercase tracking-widest mt-1",
-      "action_btn": "mt-6 px-8 py-2 bg-[#E50000] hover:bg-[#FF1A1A] text-white font-mono uppercase tracking-widest text-sm transition-all shadow-[0_0_15px_rgba(229,0,0,0.3)]",
-      "data_testids": ["profile-header", "profile-avatar", "profile-follow-btn", "profile-stats-followers"]
-    },
-    "Chat": {
-      "drawer": "fixed inset-y-0 right-0 w-full sm:w-[400px] bg-[#050505] border-l border-[#262626] z-50 transform transition-transform shadow-2xl flex flex-col",
-      "header": "flex items-center justify-between p-4 border-b border-[#262626] bg-[#0F0F0F]",
-      "message_list": "flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar",
-      "message_bubble_self": "bg-[#E50000]/10 border border-[#E50000]/30 p-3 max-w-[80%] ml-auto text-white font-body text-sm rounded-none",
-      "message_bubble_other": "bg-[#1A1A1A] border border-[#262626] p-3 max-w-[80%] text-[#A3A3A3] font-body text-sm rounded-none",
-      "input_area": "p-4 border-t border-[#262626] bg-[#0F0F0F] flex items-center gap-2",
-      "input_field": "flex-1 bg-[#030303] border border-[#262626] px-4 py-3 text-white font-body text-sm focus:border-[#E50000] outline-none rounded-none focus:ring-1 focus:ring-[#E50000]/50",
-      "data_testids": ["chat-drawer", "chat-message-list", "chat-input", "chat-send-btn"]
-    },
-    "AgeGate": {
-      "overlay": "fixed inset-0 z-[100] backdrop-blur-3xl bg-[#030303]/90 flex items-center justify-center p-4",
-      "modal": "w-full max-w-lg bg-[#050505] border border-[#E50000]/30 p-8 md:p-12 shadow-[0_0_50px_rgba(229,0,0,0.15)] relative overflow-hidden",
-      "title": "font-heading text-6xl text-white mb-4 uppercase tracking-wider relative z-10 leading-none",
-      "text": "font-body text-[#A3A3A3] mb-8 relative z-10 leading-relaxed text-lg",
-      "btn_confirm": "w-full py-4 bg-[#E50000] hover:bg-[#FF1A1A] text-white font-heading text-2xl uppercase tracking-widest transition-all hover:shadow-[0_0_20px_rgba(229,0,0,0.4)] relative z-10",
-      "btn_deny": "w-full py-4 mt-4 bg-transparent border border-[#262626] text-[#A3A3A3] hover:text-white hover:border-white font-heading text-xl uppercase tracking-widest transition-all relative z-10",
-      "data_testids": ["age-gate-modal", "age-gate-confirm-btn", "age-gate-deny-btn"]
-    },
-    "XImporter": {
-      "panel": "bg-[#0F0F0F] border border-[#262626] p-6 max-w-2xl mx-auto mt-8",
-      "input_group": "flex gap-4 mb-6",
-      "import_btn": "px-6 py-3 bg-[#1DA1F2] hover:bg-[#1a8cd8] text-white font-mono uppercase tracking-widest text-sm transition-all rounded-none",
-      "data_testids": ["x-import-input", "x-import-submit-btn", "x-import-grid"]
-    },
-    "Inputs_and_Buttons": {
-      "input": "w-full bg-[#0F0F0F] border border-[#262626] p-4 text-white font-body focus:border-[#E50000] focus:ring-1 focus:ring-[#E50000]/50 outline-none rounded-none transition-colors placeholder:text-[#525252]",
-      "primary_btn": "px-8 py-4 bg-[#E50000] text-white font-mono text-sm uppercase tracking-[0.15em] hover:bg-[#FF1A1A] transition-all rounded-none hover:shadow-[0_0_15px_rgba(229,0,0,0.3)]",
-      "secondary_btn": "px-8 py-4 bg-transparent border border-[#262626] text-white font-mono text-sm uppercase tracking-[0.15em] hover:border-[#A3A3A3] transition-all rounded-none",
-      "danger_btn": "px-8 py-4 bg-transparent border border-[#FF3333]/50 text-[#FF3333] font-mono text-sm uppercase tracking-[0.15em] hover:bg-[#FF3333]/10 transition-all rounded-none"
+    "explore_feed": {
+      "style": "Full bleed vertical snap scrolling. Controls overlaid with glassmorphism. Amber active states."
     }
   },
-  "motion_and_interactions": {
-    "hover_state": "Sharp, instantaneous transitions with no softness where possible, or extremely fast `duration-200 ease-out`.",
-    "active_state": "Mechanical switch feel: `active:scale-[0.98]` on buttons.",
-    "page_transition": "Framer Motion: `initial={{ opacity: 0, filter: 'blur(10px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.4, ease: 'easeOut' }}`",
-    "feed_swipe": "Native CSS scroll snapping (`snap-y snap-mandatory`) for zero-latency scroll. UI overlay fades in `opacity-0 group-[.is-active]:opacity-100`.",
-    "double_tap_heart": "Burst animation: Scale 0 to 1.5, opacity 1 to 0, duration 500ms, cubic-bezier(0.175, 0.885, 0.32, 1.275)."
+  "data_testid_specs": {
+    "hub-node-home": "Center home button in orbital hub",
+    "hub-node-upload": "Upload node (top left)",
+    "hub-node-profile": "Profile node (top right)",
+    "hub-node-messaging": "Messaging node (bottom left)",
+    "hub-node-explore": "Explore node (bottom right)",
+    "floating-home-button": "Persistent FAB on subpages to return to orbit",
+    "logo-home-link": "Brand logo that routes back to hub"
   },
-  "icons": {
-    "library": "lucide-react",
-    "style": "stroke-[1.5px] text-[#A3A3A3] hover:text-white transition-colors cursor-pointer"
-  },
-  "images": {
-    "age_gate_background": {
-      "url": "https://images.unsplash.com/photo-1567360425618-1594206637d2?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjd8MHwxfHNlYXJjaHwxfHxkYXJrJTIwYWJzdHJhY3QlMjBuZW9uJTIwcmVkfGVufDB8fHx8MTc4MjkyNTgwMnww&ixlib=rb-4.1.0&q=85",
-      "description": "Abstract dark neon red texture for Age Gate modal background decoration. Layer this behind a heavy black blur."
-    },
-    "default_avatar": {
-      "url": "https://images.unsplash.com/photo-1544502062-f82887f03d1c?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwxfHxkYXJrJTIwdW5kZXJncm91bmQlMjBjbHViJTIwc2lsaG91ZXR0ZXxlbnwwfHx8fDE3ODI5MjU4MDJ8MA&ixlib=rb-4.1.0&q=85",
-      "description": "Edgy dark silhouette avatar for default user profiles or placeholders."
-    },
-    "login_hero": {
-      "url": "https://images.unsplash.com/photo-1580920790557-43158492adb5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njl8MHwxfHNlYXJjaHwyfHxkYXJrJTIwdW5kZXJncm91bmQlMjBjbHViJTIwc2lsaG91ZXR0ZXxlbnwwfHx8fDE3ODI5MjU4MDJ8MA&ixlib=rb-4.1.0&q=85",
-      "description": "Cinematic dark silhouette standing in front of window for auth/login page split screen or hero section."
-    }
-  },
-  "accessibility_and_testing": {
-    "contrast_strategy": "Surface lightness hierarchy instead of drop shadows. High contrast text (#FFFFFF on #050505). Minimum 4.5:1 ratio for text.",
-    "testing_requirement": "All interactive elements MUST include `data-testid` attribute using kebab-case role-based naming (e.g., `data-testid=\"login-submit-btn\"`)."
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": {
+    "1": "Never use the HTML <nav> for top/bottom generic app bars. Follow the Orbital Hub routing strictness.",
+    "2": "For React components, output .js files (using standard JSX), NOT .tsx.",
+    "3": "Use framer-motion for ALL route transitions and the hub animation. Static is dead.",
+    "4": "Never use pure #000000 except for the Hub base. Use #030303 (obsidian) for regular backgrounds.",
+    "5": "Do not center align the app container in standard views (.App { text-align: center } is forbidden).",
+    "6": "Always use 'data-testid' on interactive elements for QA.",
+    "7": "Do not use 'transition: all', write explicit transitions.",
+    "8": "Inject Lucide React icons for the nodes (Home, Upload, User, MessageCircle, Compass).",
+    "9": "Ensure high contrast. Subtext should be text-white/60 or text-white/70, never darker than 4.5:1 ratio against #030303.",
+    "10": "NO gradients as full background. Use the film-grain overlay globally to provide texture."
   }
 }
