@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import AdBanner from "../components/AdBanner";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
 import { toast } from "sonner";
 
@@ -235,6 +236,8 @@ export default function MediaDetail() {
               <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#555] hover:text-[#e50000] transition-colors p-2`}><Trash2 size={16} /></button>
             )}
           </div>
+
+          <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#222]" />
 
           {media.comments_locked ? (
             <div data-testid="comments-locked" className="flex items-center gap-2 text-[#a0a0a0] font-mono text-xs border border-[#222] bg-[#0a0a0a] px-4 py-3 mb-5"><Lock size={14} /> Comments are locked on this post.</div>

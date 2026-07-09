@@ -102,4 +102,9 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Frontend: MediaDetail reanalyze poll now refreshes `title`; Upload page note mentions AI naming.
 - Verified: detector unit-tested (generic→True, real→False); reanalyze on an image flipped 'IMG_4821' → an AI title.
 
+### 2026-07-09 — Orbital Hub navigation overhaul + JuicyAds banner
+- Orbital Hub: navbar + bottom nav removed; new animated launcher at '/' (`OrbitalHub.jsx`, framer-motion) with center Home + 4 nodes (Upload/Profile/Messaging/Explore). FYP feed moved to `/explore`. Inner pages get `HubChrome.jsx` (logo top-left + return FAB top-right, per-section accent). All internal links + search rerouted to /explore. Tested 100% — iteration_13.json (9/9), no bugs.
+- Monetization: JuicyAds. Verification meta tag added to public/index.html (`juicyads-site-verification`). Reusable `AdBanner.jsx` loads jads.js once and renders a zone; placed zone 1121861 (300x100) on MediaDetail between the action bar and comments. NOTE: ads only fill on the approved production domain (kinkvault.online); requires redeploy.
+
+
 
