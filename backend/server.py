@@ -7,6 +7,7 @@ load_dotenv(ROOT_DIR / '.env')
 
 import logging
 import uuid
+import hashlib
 import secrets
 import re
 import bcrypt
@@ -1731,6 +1732,78 @@ def _backfill_titles_job(payload):
             analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
         except Exception as e:
             logger.error(f"Backfill title failed for {m.get('id')}: {e}")
+
+# ---------------------------------------------------------------------------
+# Duplicate file cleanup: content-hash scan, review, manual delete
+# ---------------------------------------------------------------------------
+def _file_sha256(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+@api_router.get("/admin/duplicates/status")
+async def admin_dup_status(staff: dict = Depends(require_staff)):
+    total = await db.media.count_documents({"is_deleted": {"$ne": True}})
+    hashed = await db.media.count_documents({"is_deleted": {"$ne": True}, "file_hash": {"$exists": True}})
+    return {"total": total, "hashed": hashed, "pending": total - hashed}
+
+@api_router.post("/admin/duplicates/scan")
+async def admin_dup_scan(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 1000):
+    """Fingerprint (SHA-256) media that hasn't been hashed yet, so exact-duplicate
+    files can be grouped. Runs in the background; poll /admin/duplicates/status."""
+    items = await db.media.find(
+        {"is_deleted": {"$ne": True}, "file_hash": {"$exists": False}}, {"storage_path": 1}
+    ).limit(limit).to_list(limit)
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"]} for m in items]
+    background_tasks.add_task(_dup_hash_job, payload)
+    return {"ok": True, "queued": len(payload)}
+
+def _dup_hash_job(payload):
+    sync = sync_db()
+    for m in payload:
+        try:
+            local = ensure_cached(m["storage_path"])
+            digest = _file_sha256(local)
+            size = os.path.getsize(local)
+            sync.media.update_one({"_id": ObjectId(m["id"])}, {"$set": {"file_hash": digest, "file_size": size}})
+        except Exception as e:
+            logger.error(f"Duplicate hash failed for {m.get('id')}: {e}")
+
+@api_router.get("/admin/duplicates")
+async def admin_duplicates(staff: dict = Depends(require_staff)):
+    """Return groups of media that share an identical file fingerprint (>1 each).
+    Within a group the oldest item is flagged is_original (suggested keeper)."""
+    pipeline = [
+        {"$match": {"is_deleted": {"$ne": True}, "file_hash": {"$exists": True}}},
+        {"$group": {"_id": "$file_hash", "ids": {"$push": "$_id"}, "count": {"$sum": 1}}},
+        {"$match": {"count": {"$gt": 1}}},
+        {"$sort": {"count": -1}},
+    ]
+    groups = await db.media.aggregate(pipeline).to_list(500)
+    out = []
+    for g in groups:
+        docs = await db.media.find({"_id": {"$in": g["ids"]}, "is_deleted": {"$ne": True}}).to_list(200)
+        docs.sort(key=lambda d: d.get("created_at", "") or "")
+        items = []
+        for i, d in enumerate(docs):
+            items.append({
+                "id": str(d["_id"]),
+                "title": d.get("title", ""),
+                "author_username": d.get("author_username", ""),
+                "media_type": d.get("media_type", "image"),
+                "url": media_url(d["storage_path"]) if d.get("storage_path") else None,
+                "thumb_url": media_url(d["thumb_path"]) if d.get("thumb_path") else None,
+                "created_at": d.get("created_at"),
+                "size": d.get("file_size"),
+                "views": d.get("views", 0),
+                "likes_count": d.get("likes_count", 0),
+                "is_original": i == 0,
+            })
+        if len(items) > 1:
+            out.append({"hash": g["_id"], "count": len(items), "items": items})
+    return {"groups": out}
 
 # ---------------------------------------------------------------------------
 # Chat / Messaging (DMs + groups)

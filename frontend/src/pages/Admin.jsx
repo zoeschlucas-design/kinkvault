@@ -4,13 +4,14 @@ import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
-  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type,
+  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
   { id: "content", label: "Content", icon: Film },
+  { id: "duplicates", label: "Duplicates", icon: Files },
   { id: "members", label: "Members", icon: Users },
 ];
 
@@ -43,6 +44,7 @@ export default function Admin() {
 
       {tab === "overview" && <Overview stats={stats} />}
       {tab === "content" && <Content />}
+      {tab === "duplicates" && <Duplicates />}
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
     </div>
   );
@@ -243,6 +245,159 @@ function Content() {
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+function fmtSize(b) {
+  if (!b) return "—";
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(0)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function Duplicates() {
+  const [groups, setGroups] = useState([]);
+  const [status, setStatus] = useState(null);
+  const [scanning, setScanning] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState(new Set());
+  const [deleting, setDeleting] = useState(false);
+
+  const loadStatus = useCallback(() => api.get("/admin/duplicates/status").then(({ data }) => setStatus(data)).catch(() => {}), []);
+  const loadGroups = useCallback(async () => {
+    setLoading(true);
+    try { const { data } = await api.get("/admin/duplicates"); setGroups(data.groups); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { loadStatus(); loadGroups(); }, [loadStatus, loadGroups]);
+
+  const scan = async () => {
+    setScanning(true);
+    try {
+      const { data } = await api.post("/admin/duplicates/scan");
+      if (data.queued === 0) {
+        toast.info("Everything's already fingerprinted — refreshing results.");
+        await loadGroups(); await loadStatus();
+        setScanning(false);
+        return;
+      }
+      toast.success(`Fingerprinting ${data.queued} file(s)… this runs in the background.`);
+      let polls = 0;
+      const iv = setInterval(async () => {
+        polls += 1;
+        try {
+          const { data: s } = await api.get("/admin/duplicates/status");
+          setStatus(s);
+          if (s.pending === 0 || polls > 60) {
+            clearInterval(iv);
+            await loadGroups();
+            setScanning(false);
+            toast.success("Duplicate scan complete.");
+          }
+        } catch { clearInterval(iv); setScanning(false); }
+      }, 3000);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+      setScanning(false);
+    }
+  };
+
+  const toggle = (id) => setSelected((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const selectDupes = () => {
+    const ids = new Set();
+    groups.forEach((g) => g.items.forEach((it) => { if (!it.is_original) ids.add(it.id); }));
+    setSelected(ids);
+  };
+  const clearSel = () => setSelected(new Set());
+
+  const deleteSelected = async () => {
+    if (selected.size === 0) return;
+    if (!window.confirm(`Permanently delete ${selected.size} selected file(s)? This cannot be undone.`)) return;
+    setDeleting(true);
+    const ids = [...selected];
+    let ok = 0;
+    for (const id of ids) {
+      try { await api.delete(`/media/${id}`); ok += 1; } catch { /* skip */ }
+    }
+    // drop deleted items; keep only groups that still have >1
+    setGroups((gs) => gs
+      .map((g) => ({ ...g, items: g.items.filter((it) => !selected.has(it.id)) }))
+      .filter((g) => g.items.length > 1));
+    setSelected(new Set());
+    setDeleting(false);
+    loadStatus();
+    toast.success(`Deleted ${ok} file(s).`);
+  };
+
+  const totalDupes = groups.reduce((n, g) => n + (g.count - 1), 0);
+
+  return (
+    <div data-testid="admin-duplicates">
+      <div className="flex flex-wrap items-center gap-3 mb-5">
+        <button data-testid="dup-scan-btn" onClick={scan} disabled={scanning}
+          className="flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-[11px] border border-[#e50000] text-[#e50000] hover:bg-[#e50000] hover:text-white transition-colors disabled:opacity-50">
+          {scanning ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+          {scanning ? "Scanning…" : "Scan for duplicates"}
+        </button>
+        {status && (
+          <span className="font-mono text-[11px] text-[#a0a0a0]" data-testid="dup-status">
+            {status.hashed}/{status.total} fingerprinted{status.pending > 0 ? ` · ${status.pending} pending` : ""}
+          </span>
+        )}
+        <div className="flex-1" />
+        {groups.length > 0 && (
+          <>
+            <button data-testid="dup-select-dupes" onClick={selectDupes} className="font-heading uppercase tracking-widest text-[10px] border border-[#222] text-[#cdcdcd] hover:border-[#e50000] hover:text-white transition-colors px-3 py-2">Select all duplicates (keep oldest)</button>
+            <button data-testid="dup-clear" onClick={clearSel} className="font-heading uppercase tracking-widest text-[10px] border border-[#222] text-[#a0a0a0] hover:text-white transition-colors px-3 py-2">Clear</button>
+            <button data-testid="dup-delete-selected" onClick={deleteSelected} disabled={deleting || selected.size === 0}
+              className="flex items-center gap-2 px-4 py-2 font-heading uppercase tracking-widest text-[10px] bg-[#e50000] text-white hover:bg-[#ff1a1a] transition-colors disabled:opacity-40">
+              {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Delete selected ({selected.size})
+            </button>
+          </>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#e50000]" size={28} /></div>
+      ) : groups.length === 0 ? (
+        <div className="border border-dashed border-[#222] py-20 text-center" data-testid="dup-empty">
+          <Files className="text-[#222] mx-auto mb-3" size={40} />
+          <p className="text-[#555] font-mono text-xs uppercase tracking-widest">No duplicates found{status && status.pending > 0 ? " yet — finish scanning" : ""}</p>
+        </div>
+      ) : (
+        <>
+          <p className="font-mono text-xs text-[#a0a0a0] mb-4" data-testid="dup-summary">{groups.length} duplicate group(s) · {totalDupes} redundant file(s) can be removed</p>
+          <div className="space-y-4">
+            {groups.map((g) => (
+              <div key={g.hash} data-testid={`dup-group-${g.hash.slice(0, 8)}`} className="border border-[#222] bg-[#0a0a0a] p-3">
+                <p className="font-mono text-[10px] text-[#555] mb-2 uppercase tracking-wider">{g.count} identical files · {g.hash.slice(0, 12)}</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {g.items.map((it) => {
+                    const sel = selected.has(it.id);
+                    return (
+                      <div key={it.id} data-testid={`dup-item-${it.id}`} className={`relative border bg-black transition-all ${sel ? "border-[#e50000] ring-1 ring-[#e50000]" : it.is_original ? "border-[#2f7d32]" : "border-[#222]"}`}>
+                        <button onClick={() => toggle(it.id)} data-testid={`dup-check-${it.id}`} className="absolute top-2 left-2 z-10 text-white">
+                          {sel ? <CheckSquare size={20} className="text-[#e50000]" /> : <Square size={20} className="text-white/70" />}
+                        </button>
+                        {it.is_original && <span className="absolute top-2 right-2 z-10 bg-[#2f7d32] text-white px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider">Oldest · keep</span>}
+                        <Link to={`/media/${it.id}`} className="block">
+                          <img src={mediaSrc(it.thumb_url || it.url)} alt={it.title} className="w-full h-32 object-cover bg-[#0a0a0a]" />
+                        </Link>
+                        <div className="p-2">
+                          <p className="text-white text-xs font-semibold line-clamp-1">{it.title || "Untitled"}</p>
+                          <p className="font-mono text-[9px] text-[#555]">@{it.author_username} · {fmtSize(it.size)} · {it.views} views</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
