@@ -1239,30 +1239,42 @@ async def _feed_rank(cu, exclude_ids, limit, extra_query):
         likes_c = m.get("likes_count", 0) or 0
         comments = m.get("comments_count", 0) or 0
         trending = math.log1p(views) + 1.6 * math.log1p(likes_c) + 1.2 * math.log1p(comments)
+        # recency: strong, decays over ~2 weeks so fresh uploads surface prominently
         rec = 0.0
         try:
             created = datetime.fromisoformat(m.get("created_at"))
             if created.tzinfo is None:
                 created = created.replace(tzinfo=timezone.utc)
             age_days = max(0.0, (now - created).total_seconds() / 86400.0)
-            rec = 3.0 * math.exp(-age_days / 10.0)
+            rec = 5.0 * math.exp(-age_days / 14.0)
         except Exception:
             pass
+        # taste: interest match from likes + engaged watches (capped so it blends, not dominates)
         taste = 0.0
         for t in (m.get("tags") or []):
             taste += tag_weights.get(t.lower(), 0)
         taste += 2.0 * cat_weights.get(m.get("category"), 0)
+        taste = max(-4.0, min(taste, 12.0))
         featured = 0.6 if m.get("featured") else 0.0
         # already-seen penalty (refreshes feed across sessions; suppresses skipped content hard)
         seen_penalty = 0.0
         dwell_seen = watched.get(str(m["_id"]))
         if dwell_seen is not None:
             seen_penalty = 6.0 if dwell_seen < 1500 else 2.5
-        jitter = random.uniform(0, 1.2)  # variety across visits
-        score = trending + rec + 1.3 * taste + featured + jitter - seen_penalty
+        # Combined ranking: recency + interests lead, trending supports.
+        score = 2.2 * rec + 1.6 * taste + 1.0 * trending + featured - seen_penalty
         scored.append((score, m))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    head = [m for _, m in scored[: limit * 5]]
+
+    # Weighted random sampling (Efraimidis-Spirakis) so the feed reshuffles every
+    # visit while staying biased toward high-scoring (recent + on-taste) content.
+    T = 3.0
+    keyed = []
+    for s, m in scored:
+        w = math.exp(min(s, 60.0) / T)
+        u = random.random() or 1e-12
+        keyed.append((u ** (1.0 / w), m))
+    keyed.sort(key=lambda x: x[0], reverse=True)
+    head = [m for _, m in keyed[: max(limit * 5, 20)]]
     return _diversify(head, limit)
 
 @api_router.get("/feed")

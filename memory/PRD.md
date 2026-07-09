@@ -116,6 +116,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Verified E2E: scan hashed 10/10, found real dupes (2 identical Rick Astley videos + identical-image group), delete removed item & re-grouped. Frontend 6/6 pass.
 - Backlog note: Admin.jsx is ~400+ lines; consider extracting Duplicates/Content panels into own files.
 
+### 2026-07-09 — FYP algorithm fix: recency + interests + real variety
+- Problem: feed showed the same videos in the same order every load (deterministic ranking; jitter 0–1.2 was too weak to reshuffle top items).
+- Fix in `_feed_rank`: rebalanced score = 2.2·recency + 1.6·taste + 1.0·trending + featured − seen_penalty. Recency now decays over ~14 days (was 10) and leads; taste (likes + engaged watches) capped to [-4,12] so it blends. Replaced weak jitter with Efraimidis-Spirakis **weighted random sampling** (temperature T=3) so each visit returns a fresh, score-biased order.
+- Verified: 3 fresh /feed calls returned distinctly different orderings; logged-in feed + media_type=video filter work; no errors. Frontend unchanged (already excludes seen IDs per session).
+
+
 
 
 
