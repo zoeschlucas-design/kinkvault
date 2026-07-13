@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Upload, User as UserIcon, MessageCircle, Compass, Flame, Files, Link2, HardDrive, UserCircle, Shield, Sparkles, LayoutGrid, Search, Users } from "lucide-react";
+import { Upload, User as UserIcon, MessageCircle, Compass, Files, Link2, HardDrive, UserCircle, Shield, Sparkles, LayoutGrid, Search, Users } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 const rad = (d) => (d * Math.PI) / 180;
-const R_PLANET = 40;   // % of container, distance of planets from center
-const R_MOON = 19;     // % offset of moons from their planet
+const R_RING = 34;      // % radius of the outer concentric ring
+const R_PLANET = 45;    // % — planets orbit OUTSIDE the ring
+const R_MOON = 17;      // % offset of moons from their planet (fanned inward)
 const MOON_SPREAD = 34; // degrees between moons
 
 // angle: -90 top, 0 right, 90 bottom, 180 left (cardinal = equal 90° spacing)
@@ -74,31 +75,22 @@ export default function OrbitalHub() {
 
       <motion.div
         className="relative"
-        style={{ width: "min(88vw, 560px)", height: "min(88vw, 560px)" }}
+        style={{ width: "min(86vw, 520px)", height: "min(86vw, 520px)" }}
         initial={{ opacity: 0, scale: 0.6 }}
         animate={{ opacity: opening ? 0 : 1, scale: opening ? 0.92 : 1 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
         {/* outer orbit */}
-        <motion.div className="absolute inset-0 rounded-full border border-white/15" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
+        <motion.div className="absolute rounded-full border border-white/15" style={{ inset: "16%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
         {/* rotating dashed ring */}
-        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "22%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: 360 }} transition={{ scale: { duration: 0.8 }, opacity: { duration: 0.8 }, rotate: { duration: 100, ease: "linear", repeat: Infinity } }} />
+        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "34%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: 360 }} transition={{ scale: { duration: 0.8 }, opacity: { duration: 0.8 }, rotate: { duration: 100, ease: "linear", repeat: Infinity } }} />
 
-        {/* orbit dots at each planet anchor */}
+        {/* orbit dots on the ring at each planet anchor */}
         {PLANETS.map((p) => {
-          const pos = planetPos(p.angle);
-          return <span key={`dot-${p.key}`} className="absolute w-2 h-2 rounded-full -translate-x-1/2 -translate-y-1/2 z-10" style={{ left: `${pos.left}%`, top: `${pos.top}%`, background: p.color, boxShadow: `0 0 10px ${p.glow}` }} />;
+          const dl = 50 + R_RING * Math.cos(rad(p.angle));
+          const dt = 50 + R_RING * Math.sin(rad(p.angle));
+          return <span key={`dot-${p.key}`} className="absolute w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 z-10" style={{ left: `${dl}%`, top: `${dt}%`, background: p.color, boxShadow: `0 0 12px ${p.glow}` }} />;
         })}
-
-        {/* center brand core (non-interactive) */}
-        <motion.div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center pointer-events-none z-10"
-          style={{ width: "clamp(74px,18vw,104px)", height: "clamp(74px,18vw,104px)", background: "radial-gradient(circle, #1a1a1a, #050505)", border: "1px solid rgba(255,255,255,0.12)" }}
-          initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.3, duration: 0.5, ease: "backOut" }}
-        >
-          <Flame className="text-[#e50000]" style={{ width: "clamp(22px,5vw,30px)", height: "clamp(22px,5vw,30px)" }} strokeWidth={2} />
-          <span className="mt-0.5 font-heading uppercase tracking-[0.2em] text-[9px] text-white/50">KV</span>
-        </motion.div>
 
         {/* moons for the active planet */}
         <AnimatePresence>
@@ -142,7 +134,7 @@ export default function OrbitalHub() {
               data-testid={`hub-node-${p.key}`}
               onClick={(e) => { e.stopPropagation(); tapPlanet(p); }}
               className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center bg-black z-20"
-              style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: "clamp(78px,19vw,116px)", height: "clamp(78px,19vw,116px)", border: `1.5px solid ${p.color}`, boxShadow: isActive ? `0 0 34px ${p.glow}, 0 0 60px ${p.glow}` : `0 0 20px ${p.glow}`, color: p.color }}
+              style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: "clamp(72px,17.5vw,108px)", height: "clamp(72px,17.5vw,108px)", border: `1.5px solid ${p.color}`, boxShadow: isActive ? `0 0 34px ${p.glow}, 0 0 60px ${p.glow}` : `0 0 20px ${p.glow}`, color: p.color }}
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: isActive ? 1.08 : 1, opacity: 1 }}
               transition={{ scale: { delay: active ? 0 : 0.45 + i * 0.12, duration: 0.5, ease: "backOut" }, opacity: { delay: 0.45 + i * 0.12, duration: 0.4 } }}

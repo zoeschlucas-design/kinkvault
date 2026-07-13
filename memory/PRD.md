@@ -121,6 +121,13 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Fix in `_feed_rank`: rebalanced score = 2.2·recency + 1.6·taste + 1.0·trending + featured − seen_penalty. Recency now decays over ~14 days (was 10) and leads; taste (likes + engaged watches) capped to [-4,12] so it blends. Replaced weak jitter with Efraimidis-Spirakis **weighted random sampling** (temperature T=3) so each visit returns a fresh, score-biased order.
 - Verified: 3 fresh /feed calls returned distinctly different orderings; logged-in feed + media_type=video filter work; no errors. Frontend unchanged (already excludes seen IDs per session).
 
+### 2026-07-13 — Google Drive folder import + Orbital hub v2 (moons)
+- **Google Drive import**: new `gdrive.py` (Drive API v3, server-side API key, public "anyone with the link" folders, recursive, images+videos only). Endpoints `POST /api/drive/preview` and `POST /api/drive/import` (bg `_drive_import_job`, private-drafts default). Env: `GDRIVE_API_KEY`. Surfaced as a "Google Drive folder" tab in the /import page (deep-link `/import?mode=drive`). Curl-verified: listed 38 media from test folder; 41MB video imported→stored→thumb→AI-tagged.
+- **Orbital hub v2** (`OrbitalHub.jsx`): removed center Home; 4 planets at cardinal points (Explore top / Profile right / Messaging bottom / Upload left). Planets expand **moons** (sub-planets): Upload→{Files /upload, URL /import?mode=url, Google Drive /import?mode=drive}; Profile→{Your Profile /u/:username, Admin /admin (staff only)}; Explore→{For You, Browse ?view=grid, Search ?focus=search, Following ?feed=following}; Messaging→direct /chat (no moons). Explore honors those query params on load.
+- **Hub v2.1 (per user sketch)**: removed the center KV brand core entirely; planets now orbit OUTSIDE the concentric rings (ring radius 34%, planets at 45%, colored dot on the ring). Importer now pre-selects all only for ≤20 items; large folders start with none selected (avoids accidental huge imports).
+- Tested: iteration_15.json — hub moons, deep-links, auth-gating, staff-gated Admin moon, Drive scan (38 items) all PASS 100%. Visual geometry change (v2.1) verified by compile; interactions unchanged.
+
+
 
 
 

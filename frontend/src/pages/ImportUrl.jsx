@@ -58,7 +58,8 @@ export default function ImportUrl() {
       }
       setItems(norm);
       if (norm.length === 1) setSelected(new Set([norm[0].key]));
-      else setSelected(new Set(norm.map((i) => i.key))); // Drive/multi: default select all
+      else if (norm.length <= 20) setSelected(new Set(norm.map((i) => i.key))); // small batch: preselect all
+      else setSelected(new Set()); // large folder: start empty to avoid accidental huge imports
       toast.success(`Found ${norm.length} item${norm.length === 1 ? "" : "s"}`);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Scan failed");
