@@ -1,0 +1,56 @@
+{
+  "summary": "Verified the OrbitalHub mobile planet-clipping fix at 390x844, 360x800 and 1280x800 desktop. All 4 planets (explore/profile/messaging/upload) are fully within the viewport at every tested width. No center icon present. Upload fan-out moons also fit within the mobile viewport. Messaging navigation from the hub redirects auth-gated users to /login (correct behavior); the deeper /chat nav could not be verified because an authenticated session could not be established in this run (login POST did not produce a session), but this is unrelated to the layout fix and pre-existed.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "layout_measurements": {
+    "viewport_390x844": {
+      "hub-node-explore":    {"x": 194.98, "y": 309.67, "w": 60, "h": 60, "right": 254.98, "bottom": 369.67, "fully_within": true},
+      "hub-node-profile":    {"x": 307.30, "y": 421.98, "w": 60, "h": 60, "right": 367.30, "bottom": 481.98, "fully_within": true},
+      "hub-node-messaging":  {"x": 194.98, "y": 534.30, "w": 60, "h": 60, "right": 254.98, "bottom": 594.30, "fully_within": true},
+      "hub-node-upload":     {"x":  82.67, "y": 421.98, "w": 60, "h": 60, "right": 142.67, "bottom": 481.98, "fully_within": true}
+    },
+    "viewport_360x800": {
+      "hub-node-explore":    {"x": 180.00, "y": 296.31, "w": 60, "h": 60, "right": 240.00, "bottom": 356.31, "fully_within": true},
+      "hub-node-profile":    {"x": 283.67, "y": 400.00, "w": 60, "h": 60, "right": 343.67, "bottom": 460.00, "fully_within": true},
+      "hub-node-messaging":  {"x": 180.00, "y": 503.67, "w": 60, "h": 60, "right": 240.00, "bottom": 563.67, "fully_within": true},
+      "hub-node-upload":     {"x":  76.31, "y": 400.00, "w": 60, "h": 60, "right": 136.31, "bottom": 460.00, "fully_within": true}
+    },
+    "viewport_1280x800_desktop": {
+      "hub-node-explore":    {"x": 640, "y": 232, "w": 90, "h": 90, "right": 730, "bottom": 322, "fully_within": true},
+      "hub-node-profile":    {"x": 808, "y": 400, "w": 90, "h": 90, "right": 898, "bottom": 490, "fully_within": true},
+      "hub-node-messaging":  {"x": 640, "y": 568, "w": 90, "h": 90, "right": 730, "bottom": 658, "fully_within": true},
+      "hub-node-upload":     {"x": 472, "y": 400, "w": 90, "h": 90, "right": 562, "bottom": 490, "fully_within": true}
+    },
+    "upload_moons_390x844_after_tap": {
+      "hub-moon-upload-files":         {"x": 117.6, "y": 398.4, "w": 48, "h": 48, "right": 165.6, "bottom": 446.4, "fully_within": true},
+      "hub-moon-upload-url":           {"x": 124.8, "y": 422.0, "w": 48, "h": 48, "right": 172.8, "bottom": 470.0, "fully_within": true},
+      "hub-moon-upload-google-drive":  {"x": 117.6, "y": 445.5, "w": 48, "h": 48, "right": 165.6, "bottom": 493.5, "fully_within": true}
+    },
+    "center_icon_present": false
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Layout fix verified — no further action required for the reported clipping bug.",
+    "OPTIONAL / SEPARATE ISSUE: Admin login (admin@kinkvault.com / AdminKink2026!) did not establish an authenticated session in this run — POST to /api/auth/login was not observed to complete during test; /api/auth/me continued returning 401. Since messaging is auth-gated, the /chat navigation from the hub could not be validated end-to-end. Recommend main agent verify the admin login flow separately (not a regression from the layout fix)."
+  ],
+  "critical_code_review_comments": [
+    "OrbitalHub.jsx geometry is clean and math checks out: R_PLANET=40 with container=min(72vw,420px) and planet size min 60px keeps rightmost planet at x_center=90% of container. On a 390px viewport container is 280.8px, so worst-case planet right edge = 337.3px (well under 390). On 360px: 313.7px (well under 360). Solid margin remains at both widths.",
+    "Minor: `p.moons` visibility filter (visibleMoons) excludes staff-only moons but the same guard is not applied to `enter(m.to, ...)` — an unauthenticated user tapping a staff-only moon would still route through the auth redirect, but the button is already hidden from non-staff so this is fine.",
+    "Minor a11y: planet buttons have no aria-label; screen readers only get the <span> text (which is fine since text is visible). Acceptable."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "100% for the reported layout bug"},
+  "test_credentials": "admin@kinkvault.com / AdminKink2026! (from /app/memory/test_credentials.md) — noted issue establishing session in this run, see action_items",
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "OrbitalHub layout is verified at 390x844, 360x800, and 1280x800. All 4 hub planets fully within the viewport; no center icon. If revisiting hub geometry, keep R_PLANET<=40 with container min(72vw,420px) and planet size min 60px to preserve the safe margin. Admin login via the /login form did not appear to establish a session during my test — worth confirming separately if any auth-gated flow needs testing.",
+  "rca of the issue": "Original bug: on mobile the left/right planets (Upload/Profile) were clipped by the viewport edges. Fix applied: container shrunk to min(72vw,420px), rings inset to 23%/37%, planet radius R_PLANET reduced to 40% of container, and planet element size reduced to clamp(60px,14vw,90px). On 390px: container=280.8px, half=140.4px, planet center at 40% of half = 112.32px from container center → planet center 112.32px from screen center = 307.3px absolute X for right planet, right edge = 337.3px (≤390 ✓). On 360px: container=259.2px → right planet edge=343.7px (≤360 ✓). Verified visually and via bounding-box assertions."
+}

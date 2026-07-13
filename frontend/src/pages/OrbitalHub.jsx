@@ -5,9 +5,9 @@ import { Upload, User as UserIcon, MessageCircle, Compass, Files, Link2, HardDri
 import { useAuth } from "../context/AuthContext";
 
 const rad = (d) => (d * Math.PI) / 180;
-const R_RING = 34;      // % radius of the outer concentric ring
-const R_PLANET = 45;    // % — planets orbit OUTSIDE the ring
-const R_MOON = 17;      // % offset of moons from their planet (fanned inward)
+const R_RING = 27;      // % radius of the outer concentric ring
+const R_PLANET = 40;    // % — planets orbit outside the ring but stay on-screen
+const R_MOON = 15;      // % offset of moons from their planet (fanned inward)
 const MOON_SPREAD = 34; // degrees between moons
 
 // angle: -90 top, 0 right, 90 bottom, 180 left (cardinal = equal 90° spacing)
@@ -75,15 +75,15 @@ export default function OrbitalHub() {
 
       <motion.div
         className="relative"
-        style={{ width: "min(86vw, 520px)", height: "min(86vw, 520px)" }}
+        style={{ width: "min(72vw, 420px)", height: "min(72vw, 420px)" }}
         initial={{ opacity: 0, scale: 0.6 }}
         animate={{ opacity: opening ? 0 : 1, scale: opening ? 0.92 : 1 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
         {/* outer orbit */}
-        <motion.div className="absolute rounded-full border border-white/15" style={{ inset: "16%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
+        <motion.div className="absolute rounded-full border border-white/15" style={{ inset: "23%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
         {/* rotating dashed ring */}
-        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "34%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: 360 }} transition={{ scale: { duration: 0.8 }, opacity: { duration: 0.8 }, rotate: { duration: 100, ease: "linear", repeat: Infinity } }} />
+        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "37%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: 360 }} transition={{ scale: { duration: 0.8 }, opacity: { duration: 0.8 }, rotate: { duration: 100, ease: "linear", repeat: Infinity } }} />
 
         {/* orbit dots on the ring at each planet anchor */}
         {PLANETS.map((p) => {
@@ -109,7 +109,7 @@ export default function OrbitalHub() {
                   data-testid={`hub-moon-${p.key}-${m.label.toLowerCase().replace(/\s+/g, "-")}`}
                   onClick={(e) => { e.stopPropagation(); enter(m.to, p.color, left, top, m.auth || p.auth); }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center bg-black z-30"
-                  style={{ left: `${left}%`, top: `${top}%`, width: "clamp(56px,14.5vw,82px)", height: "clamp(56px,14.5vw,82px)", border: `1.5px solid ${p.color}`, boxShadow: `0 0 16px ${p.glow}`, color: p.color }}
+                  style={{ left: `${left}%`, top: `${top}%`, width: "clamp(48px,12vw,68px)", height: "clamp(48px,12vw,68px)", border: `1.5px solid ${p.color}`, boxShadow: `0 0 16px ${p.glow}`, color: p.color }}
                   initial={{ scale: 0, opacity: 0, left: `${pos.left}%`, top: `${pos.top}%` }}
                   animate={{ scale: 1, opacity: 1, left: `${left}%`, top: `${top}%` }}
                   exit={{ scale: 0, opacity: 0, left: `${pos.left}%`, top: `${pos.top}%` }}
@@ -134,14 +134,14 @@ export default function OrbitalHub() {
               data-testid={`hub-node-${p.key}`}
               onClick={(e) => { e.stopPropagation(); tapPlanet(p); }}
               className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full flex flex-col items-center justify-center bg-black z-20"
-              style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: "clamp(72px,17.5vw,108px)", height: "clamp(72px,17.5vw,108px)", border: `1.5px solid ${p.color}`, boxShadow: isActive ? `0 0 34px ${p.glow}, 0 0 60px ${p.glow}` : `0 0 20px ${p.glow}`, color: p.color }}
+              style={{ left: `${pos.left}%`, top: `${pos.top}%`, width: "clamp(60px,14vw,90px)", height: "clamp(60px,14vw,90px)", border: `1.5px solid ${p.color}`, boxShadow: isActive ? `0 0 34px ${p.glow}, 0 0 60px ${p.glow}` : `0 0 20px ${p.glow}`, color: p.color }}
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: isActive ? 1.08 : 1, opacity: 1 }}
               transition={{ scale: { delay: active ? 0 : 0.45 + i * 0.12, duration: 0.5, ease: "backOut" }, opacity: { delay: 0.45 + i * 0.12, duration: 0.4 } }}
               whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.94 }}
             >
-              <p.icon style={{ width: "clamp(22px,5.4vw,32px)", height: "clamp(22px,5.4vw,32px)" }} strokeWidth={1.6} />
-              <span className="mt-0.5 font-body text-xs sm:text-sm tracking-wide text-white">{p.label}</span>
+              <p.icon style={{ width: "clamp(20px,4.6vw,28px)", height: "clamp(20px,4.6vw,28px)" }} strokeWidth={1.6} />
+              <span className="mt-0.5 font-body text-[11px] sm:text-sm tracking-wide text-white">{p.label}</span>
             </motion.button>
           );
         })}
