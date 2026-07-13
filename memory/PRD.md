@@ -127,6 +127,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Hub v2.1 (per user sketch)**: removed the center KV brand core entirely; planets now orbit OUTSIDE the concentric rings (ring radius 34%, planets at 45%, colored dot on the ring). Importer now pre-selects all only for ≤20 items; large folders start with none selected (avoids accidental huge imports).
 - Tested: iteration_15.json — hub moons, deep-links, auth-gating, staff-gated Admin moon, Drive scan (38 items) all PASS 100%. Visual geometry change (v2.1) verified by compile; interactions unchanged.
 
+### 2026-07-13 — Hub planet clipping fix (verified — iteration_16.json)
+- Bug: on mobile the left/right planets (Upload/Profile) were clipped off the screen edges.
+- Fix: shrank the orbit — container min(72vw,420px), rings inset 23%/37% (R_RING=27), R_PLANET=40% of container, planet size clamp(60px,14vw,90px), moons clamp(48px,12vw,68px).
+- Verified via bounding-box assertions at 390x844, 360x800, and 1280x800: all 4 planets fully within viewport; no center icon; upload moons fit. Auth confirmed working via curl (testing agent's login hiccup was a transient run artifact).
+
+
 
 
 
