@@ -14,8 +14,8 @@ export default function Explore() {
   const { user } = useAuth();
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
-  const [feed, setFeed] = useState("all"); // all | following
-  const [viewMode, setViewMode] = useState("fyp"); // fyp | grid
+  const [feed, setFeed] = useState(params.get("feed") === "following" ? "following" : "all"); // all | following
+  const [viewMode, setViewMode] = useState(params.get("view") === "grid" || params.get("focus") === "search" ? "grid" : "fyp"); // fyp | grid
   const [mediaType, setMediaType] = useState("");
   const [sort, setSort] = useState("recent");
   const [sortInit, setSortInit] = useState(false);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive } from "lucide-react";
@@ -22,7 +22,8 @@ const POPULAR = ["xhamster", "pornhub", "xvideos", "redtube", "spankbang", "youp
 export default function ImportUrl() {
   const nav = useNavigate();
   const { user } = useAuth();
-  const [mode, setMode] = useState("url"); // "url" | "drive"
+  const [searchParams] = useSearchParams();
+  const [mode, setMode] = useState(searchParams.get("mode") === "drive" ? "drive" : "url"); // "url" | "drive"
   const [url, setUrl] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
