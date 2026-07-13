@@ -132,6 +132,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Fix: shrank the orbit — container min(72vw,420px), rings inset 23%/37% (R_RING=27), R_PLANET=40% of container, planet size clamp(60px,14vw,90px), moons clamp(48px,12vw,68px).
 - Verified via bounding-box assertions at 390x844, 360x800, and 1280x800: all 4 planets fully within viewport; no center icon; upload moons fit. Auth confirmed working via curl (testing agent's login hiccup was a transient run artifact).
 
+### 2026-07-13 — Hub v2.2: tangent ring + static (verified — iteration_17.json)
+- Planets looked disconnected (floated far outside a small ring). Fix: enlarged outer ring to R_RING=30% / inset 20% so it sits tangent to each planet's inner edge (planet inner edge ≈29%); dashed inner ring inset 33%. R_PLANET stays 40% (fits viewport).
+- User asked for "calm and static": removed the perpetual dashed-ring rotation (kept one-shot entrance). Verified 0-pixel drift over 3.2s.
+- iteration_17: all planets within 390x844 & 360x800, static, no center icon, moon fan-out/collapse work. 100%.
+
+
 
 
 
