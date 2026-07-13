@@ -1,0 +1,58 @@
+{
+  "summary": "OrbitalHub 3rd-iteration verification: planet clipping at mobile widths, static (no perpetual rotation) behaviour, no center icon, interaction (fan-out + collapse), and full-page screenshot. All checks PASS.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "layout_measurements": {
+    "viewport_390x844": {
+      "hub-node-explore":   {"x": 194.98, "y": 309.67, "w": 60, "h": 60, "right": 254.98, "bottom": 369.67, "fully_within": true},
+      "hub-node-profile":   {"x": 307.30, "y": 421.98, "w": 60, "h": 60, "right": 367.30, "bottom": 481.98, "fully_within": true},
+      "hub-node-messaging": {"x": 194.98, "y": 534.30, "w": 60, "h": 60, "right": 254.98, "bottom": 594.30, "fully_within": true},
+      "hub-node-upload":    {"x":  82.67, "y": 421.98, "w": 60, "h": 60, "right": 142.67, "bottom": 481.98, "fully_within": true}
+    },
+    "viewport_360x800": {
+      "hub-node-explore":   {"x": 180.00, "y": 296.31, "w": 60, "h": 60, "right": 240.00, "bottom": 356.31, "fully_within": true},
+      "hub-node-profile":   {"x": 283.67, "y": 400.00, "w": 60, "h": 60, "right": 343.67, "bottom": 460.00, "fully_within": true},
+      "hub-node-messaging": {"x": 180.00, "y": 503.67, "w": 60, "h": 60, "right": 240.00, "bottom": 563.67, "fully_within": true},
+      "hub-node-upload":    {"x":  76.31, "y": 400.00, "w": 60, "h": 60, "right": 136.31, "bottom": 460.00, "fully_within": true}
+    },
+    "explore_moons_390x844_after_tap": {
+      "hub-moon-explore-for-you":   {"x": 227.72, "y": 336.17, "w": 48, "h": 48, "fully_within": true},
+      "hub-moon-explore-browse":    {"x": 207.30, "y": 349.94, "w": 48, "h": 48, "fully_within": true},
+      "hub-moon-explore-search":    {"x": 182.67, "y": 349.94, "w": 48, "h": 48, "fully_within": true},
+      "hub-moon-explore-following": {"x": 162.25, "y": 336.17, "w": 48, "h": 48, "fully_within": true}
+    },
+    "static_check_390x844": {
+      "planets_static_after_3.2s": true,
+      "rings_static_after_3.2s": true,
+      "planet_pixel_diffs": {"explore":{"dx":0.0,"dy":0.0},"profile":{"dx":0.0,"dy":0.0},"messaging":{"dx":0.0,"dy":0.0},"upload":{"dx":0.0,"dy":0.0}}
+    },
+    "center_icon_present": false,
+    "center_element_at_hub_center": "dashed inner ring border div (no icon, just a decorative ring outline)",
+    "moons_fanout_works": true,
+    "moons_collapse_on_empty_tap_works": true,
+    "note_on_collapse": "The AnimatePresence exit animation takes ~0.35s+; use >=1000ms wait after tapping outside before asserting moon removal. First attempt with 500ms produced a false negative; 1200ms confirmed collapse works."
+  },
+  "test_report_links": [
+    "/app/test_reports/screenshots/hub_390x844.png"
+  ],
+  "action_items": [
+    "None — the reported hub layout requirements are all satisfied. Planets fit fully within 390x844 and 360x800; hub is static (no perpetual rotation) after entrance; no center icon; fan-out and collapse interactions work."
+  ],
+  "critical_code_review_comments": [
+    "OrbitalHub.jsx geometry verified: R_PLANET=40 with container=min(72vw,420px) and planet size clamp(60px,14vw,90px). Worst-case rightmost planet on 390px: x=307.3, right=367.3 (margin ~23px). On 360px: x=283.67, right=343.67 (margin ~17px). Solid safety margin.",
+    "Static requirement satisfied: dashed inner ring animation was reduced to a one-shot entrance (initial->animate with scale/opacity) with no `repeat` or `rotate` keyframes. Pixel diff between t=0 and t=3.2s (post entrance) is exactly 0 for both planets and rings.",
+    "Minor: onClick handler on the outer hub container both closes moons (setActive(null)) and receives clicks from the animated bg gradient (which has pointer-events-none, so this is fine). The only clickable interactive descendants are the planet/moon buttons which correctly call e.stopPropagation()."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "100% for all requested checks"},
+  "test_credentials": "admin@kinkvault.com / AdminKink2026! (not required for this iteration — hub is public post age-gate)",
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "OrbitalHub layout + static behaviour verified for the 3rd iteration. R_PLANET=40, container min(72vw,420px), outer ring inset 20%, dashed inner ring inset 33%, planet size clamp(60px,14vw,90px). All 4 planets fit fully within 390x844 and 360x800. Rings/planets are pixel-identical after 3.2s (no perpetual motion). No center icon. Fan-out and collapse interactions verified — remember to wait >=1000ms for AnimatePresence exit before asserting moon removal. Screenshot at /app/test_reports/screenshots/hub_390x844.png.",
+  "rca of the issue": "N/A — no regression. Prior fixes hold; the 3rd iteration removed perpetual dashed-ring rotation (verified by 0-pixel diff over 3.2s), preserved the tangent outer-ring inset at 20%, and kept R_PLANET=40 → all planets fully within both 390x844 and 360x800."
+}

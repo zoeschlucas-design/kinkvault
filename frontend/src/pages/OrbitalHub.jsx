@@ -5,8 +5,8 @@ import { Upload, User as UserIcon, MessageCircle, Compass, Files, Link2, HardDri
 import { useAuth } from "../context/AuthContext";
 
 const rad = (d) => (d * Math.PI) / 180;
-const R_RING = 27;      // % radius of the outer concentric ring
-const R_PLANET = 40;    // % — planets orbit outside the ring but stay on-screen
+const R_RING = 30;      // % — outer ring radius; sits tangent to each planet's inner edge
+const R_PLANET = 40;    // % — planet center distance (fits within mobile viewport)
 const R_MOON = 15;      // % offset of moons from their planet (fanned inward)
 const MOON_SPREAD = 34; // degrees between moons
 
@@ -80,10 +80,10 @@ export default function OrbitalHub() {
         animate={{ opacity: opening ? 0 : 1, scale: opening ? 0.92 : 1 }}
         transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
       >
-        {/* outer orbit */}
-        <motion.div className="absolute rounded-full border border-white/15" style={{ inset: "23%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
-        {/* rotating dashed ring */}
-        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "37%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1, rotate: 360 }} transition={{ scale: { duration: 0.8 }, opacity: { duration: 0.8 }, rotate: { duration: 100, ease: "linear", repeat: Infinity } }} />
+        {/* outer orbit — tangent to the planets' inner edges */}
+        <motion.div className="absolute rounded-full border border-white/15" style={{ inset: "20%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
+        {/* inner dashed ring (static) */}
+        <motion.div className="absolute rounded-full border border-dashed border-white/10" style={{ inset: "33%" }} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.8, ease: "easeOut" }} />
 
         {/* orbit dots on the ring at each planet anchor */}
         {PLANETS.map((p) => {
