@@ -198,6 +198,7 @@ import io
 import imageio_ffmpeg
 import ai_engine
 import scraper
+import gdrive
 import re as _re
 
 THUMB_MAX = 640
@@ -1004,6 +1005,95 @@ def _scrape_import_job(items, cookies, tags, user_id, username, private=False):
             logger.error(f"URL import failed for item {it.get('source_id')}: {e}")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Google Drive folder import (public "anyone with the link" folders, API key)
+# ---------------------------------------------------------------------------
+GDRIVE_API_KEY = os.environ.get("GDRIVE_API_KEY")
+
+class DrivePreviewReq(BaseModel):
+    url: str
+
+class DriveImportItem(BaseModel):
+    file_id: str
+    name: Optional[str] = ""
+    mime_type: Optional[str] = ""
+    media_type: str = "image"
+    thumbnail: Optional[str] = None
+    size: Optional[int] = None
+
+class DriveImportReq(BaseModel):
+    items: List[DriveImportItem]
+    tags: Optional[str] = ""
+    private: bool = True
+
+@api_router.post("/drive/preview")
+async def drive_preview(req: DrivePreviewReq, user: dict = Depends(get_current_user)):
+    if not GDRIVE_API_KEY:
+        raise HTTPException(status_code=503, detail="Google Drive import isn't configured yet.")
+    return await run_in_threadpool(gdrive.list_media_files, req.url, GDRIVE_API_KEY, True, 500)
+
+@api_router.post("/drive/import")
+async def drive_import(req: DriveImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    if not GDRIVE_API_KEY:
+        raise HTTPException(status_code=503, detail="Google Drive import isn't configured yet.")
+    items = [i.model_dump() for i in req.items][:500]
+    if not items:
+        raise HTTPException(status_code=400, detail="No items selected")
+    background_tasks.add_task(_drive_import_job, items, req.tags or "",
+                              str(user["_id"]), user["username"], bool(req.private))
+    return {"ok": True, "queued": len(items)}
+
+def _drive_import_job(items, tags, user_id, username, private=False):
+    import shutil
+    sync = sync_db()
+    tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+    for it in items:
+        tmpdir = tempfile.mkdtemp(prefix="gdrive_")
+        try:
+            dl = gdrive.download_file(it, GDRIVE_API_KEY, tmpdir)
+            local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
+            size = os.path.getsize(local_path)
+            default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
+            content_type = MIME.get(ext, it.get("mime_type") or default_ct)
+            storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+            with open(local_path, "rb") as fobj:
+                result = put_object_stream(storage_path, fobj, content_type, size)
+            doc = {
+                "title": (dl.get("title") or it.get("name") or "Drive media").strip()[:200],
+                "description": "",
+                "media_type": mtype,
+                "storage_path": result["path"],
+                "content_type": content_type,
+                "tags": list(tag_list),
+                "author_id": user_id,
+                "author_username": username,
+                "likes_count": 0,
+                "comments_count": 0,
+                "views": 0,
+                "is_deleted": False,
+                "is_private": bool(private),
+                "source": "gdrive_import",
+                "source_url": f"https://drive.google.com/file/d/{it.get('file_id')}",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            res = sync.media.insert_one(doc)
+            mid = str(res.inserted_id)
+            try:
+                generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+            except Exception as e:
+                logger.error(f"Drive import thumb failed for {mid}: {e}")
+            try:
+                analyze_media_ai(mid, result["path"], mtype, ext)
+            except Exception as e:
+                logger.error(f"Drive import AI failed for {mid}: {e}")
+            logger.info(f"Drive import OK: {mid} ({mtype}) from {it.get('file_id')}")
+        except Exception as e:
+            logger.error(f"Drive import failed for {it.get('file_id')}: {e}")
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
 
 
 
