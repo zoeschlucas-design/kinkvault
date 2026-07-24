@@ -137,6 +137,16 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - User asked for "calm and static": removed the perpetual dashed-ring rotation (kept one-shot entrance). Verified 0-pixel drift over 3.2s.
 - iteration_17: all planets within 390x844 & 360x800, static, no center icon, moon fan-out/collapse work. 100%.
 
+### 2026-07-24 — MAJOR PIVOT: Facebook-style UI + .wmv transcode (DONE, tested 100% — iteration_18.json)
+- **Orbital Hub RETIRED.** New Facebook-style dark shell (`components/Layout.jsx`): sticky top header (logo + search + nav icons Home/Explore/Upload/Messages + account avatar dropdown, or Log in/Join for guests), left sidebar shortcuts (Profile/Home/Explore/Following/Upload/Import/Drive/Messages/Admin + trending kinks), exported RightRail (trending kinks + ad slot + footer), and a mobile bottom tab nav (Home/Explore/Upload(+)/Messages/Profile). Unread badge polls `/api/conversations-unread/count`.
+- **Home `/` = Facebook feed** (`pages/Feed.jsx` + `components/PostCard.jsx`): composer CTA + post cards (author header, edge-to-edge media, title/caption, tag chips, Like/Comment/Share bar, counts). Videos autoplay muted in-view with a mute toggle. Infinite scroll via `/api/feed` exclude pagination.
+- **Theme**: dark FB tokens — page #18191A, surface #242526, Facebook blue #1877F2 accents, crimson #E60023 for likes. Body font Figtree. `App.js` wraps all non-auth routes in `<Layout>`; `/login`,`/register`,`/auth/callback` render bare. Explore default view flipped to grid (masonry) inside the shell; FYP toggle retained. `design_guidelines.json` rewritten for the FB style.
+- **`.wmv` (+ avi/flv/mkv/mpg/mpeg/ts/3gp/ogv/vob/divx) transcode** (`server.py`): added to MIME/VIDEO_EXTS. New `transcode_to_mp4()` + `process_video_media()` background job H.264/AAC-transcodes non-web video to mp4, repoints the media doc (`storage_path`, `content_type=video/mp4`, `transcoded=True`, `original_ext`), then thumbnails + AI-tags the mp4. Wired into chunked upload, legacy upload, URL import, and Drive import. Verified E2E: uploaded a real .wmv → served as valid H.264/AAC mp4 with Range support + thumbnail.
+- **Upload logging** added to `/api/upload/init` and `/api/upload/complete` (user id + role + file) to attribute the user's "normal members can't upload" report in production logs.
+- **AdBanner** now only loads jads.js / pushes ads on the production host (kinkvault.online); shows a placeholder elsewhere (stops the JuicyAds runtime error that blocked preview QA).
+- **NOTE — user's "only admins can upload" bug: NOT REPRODUCIBLE in preview.** Backend upload endpoints use `get_current_user` (no role gate). A fresh normal user uploaded successfully via API (all sizes) and via the UI (testing agent, iteration_18). Awaiting the exact error text / environment (preview vs production) / file type & size from the user.
+- **Fixed a pre-existing syntax corruption** at the end of `server.py` (stray duplicated `"lax", https_only=True)` lines) that had broken the forked backend.
+
 
 
 

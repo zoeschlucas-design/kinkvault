@@ -891,6 +891,7 @@ async def upload_init(req: ChunkInitReq, user: dict = Depends(get_current_user))
     if not req.title.strip():
         raise HTTPException(status_code=400, detail="Title required")
     upload_id = uuid.uuid4().hex
+    logger.info(f"upload/init user={user['_id']} role={user.get('role','user')} file={req.filename!r} size={req.size} upload_id={upload_id}")
     await db.upload_sessions.insert_one({
         "upload_id": upload_id, "user_id": str(user["_id"]), "username": user["username"],
         "filename": req.filename, "size": int(req.size), "title": req.title,
@@ -961,6 +962,7 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
         }
         res = await db.media.insert_one(doc)
         doc["_id"] = res.inserted_id
+        logger.info(f"upload/complete OK user={user['_id']} role={user.get('role','user')} media={res.inserted_id} type={media_type} ext={ext} bytes={actual}")
         if media_type == "video":
             background_tasks.add_task(process_video_media, str(res.inserted_id),
                                      session["user_id"], result["path"], ext)
