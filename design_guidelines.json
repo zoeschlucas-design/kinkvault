@@ -1,133 +1,219 @@
 {
-  "app_identity": {
-    "name": "KinkVault",
-    "theme": "dark",
-    "aesthetic": "Cinematic Underground Club",
-    "vibe": "Premium, Edgy, Immersive, Neon-Noir",
-    "core_concept": "Orbital Launcher replaces traditional navigation completely. High contrast, pure black backgrounds with vivid neon glowing nodes and film-grain textures."
-  },
-  "typography": {
-    "headings": {
-      "family": "Bebas Neue, sans-serif",
-      "weights": ["400"],
-      "usage": "H1-H3, high-impact titles, cinematic overlays. MUST use tracking-wider or tracking-tightest depending on context. Uppercase heavily preferred."
-    },
-    "body": {
-      "family": "Outfit, sans-serif",
-      "weights": ["300", "400", "500", "700"],
-      "usage": "Primary UI text, paragraphs, lists, descriptions. Highly legible geometric sans."
-    },
-    "meta_code": {
-      "family": "Space Mono, monospace",
-      "weights": ["400", "700"],
-      "usage": "Stats, timestamps, technical info, tiny labels, badges. Adds the edgy 'underground/tech' feel."
-    }
+  "theme": {
+    "mode": "dark",
+    "primary_concept": "Premium Facebook-Style Dark Mode with Edgy/Adult Accents (KinkVault)",
+    "description": "A high-end, 18+ media social network blending Facebook's ultra-familiar 3-column structural layout with a dark, moody, premium club aesthetic. Replaces Orbital Hub with strict, highly readable card-based feed UI."
   },
   "colors": {
-    "base": {
-      "obsidian": "#030303",
-      "pure_black": "#000000",
-      "surface": "#0A0A0A",
-      "border": "#1A1A1A"
+    "background": {
+      "page": "#18191A",
+      "surface": "#242526",
+      "surface_hover": "#3A3B3C",
+      "surface_active": "#4E4F50",
+      "border": "#393A3D",
+      "glass": "rgba(36, 37, 38, 0.85)"
     },
-    "brand_accent": {
-      "crimson": "#e50000"
+    "brand": {
+      "primary": "#1877F2",
+      "primary_hover": "#166FE5",
+      "primary_transparent": "rgba(24, 119, 242, 0.15)",
+      "secondary": "#E60023",
+      "secondary_hover": "#CC001F",
+      "secondary_transparent": "rgba(230, 0, 35, 0.15)",
+      "draft_badge": "#F1A817"
     },
-    "orbital_nodes": {
-      "home": {
-        "color": "#FFFFFF",
-        "glow": "rgba(255, 255, 255, 0.5)"
-      },
-      "upload": {
-        "color": "#A855F7",
-        "glow": "rgba(168, 85, 247, 0.6)",
-        "tailwind_class": "purple-500"
-      },
-      "profile": {
-        "color": "#3B82F6",
-        "glow": "rgba(59, 130, 246, 0.6)",
-        "tailwind_class": "blue-500"
-      },
-      "messaging": {
-        "color": "#14B8A6",
-        "glow": "rgba(20, 184, 166, 0.6)",
-        "tailwind_class": "teal-500"
-      },
-      "explore": {
-        "color": "#F59E0B",
-        "glow": "rgba(245, 158, 11, 0.6)",
-        "tailwind_class": "amber-500"
-      }
+    "text": {
+      "primary": "#E4E6EB",
+      "secondary": "#B0B3B8",
+      "tertiary": "#8A8D91",
+      "inverse": "#FFFFFF",
+      "link": "#4599FF",
+      "accent": "#1877F2"
+    },
+    "status": {
+      "success": "#31A24C",
+      "warning": "#F1A817",
+      "danger": "#E60023",
+      "info": "#1877F2"
+    }
+  },
+  "typography": {
+    "font_family": {
+      "headings": "'Outfit', sans-serif",
+      "body": "'Figtree', sans-serif",
+      "mono": "'JetBrains Mono', monospace"
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-black tracking-tight",
+      "h2": "text-2xl sm:text-3xl font-bold tracking-tight",
+      "h3": "text-xl sm:text-2xl font-semibold tracking-tight",
+      "h4": "text-lg font-semibold tracking-tight",
+      "body": "text-base font-normal leading-relaxed text-[#E4E6EB]",
+      "body_small": "text-sm font-normal text-[#B0B3B8]",
+      "caption": "text-xs font-medium uppercase tracking-[0.05em] text-[#8A8D91]"
+    },
+    "rules": [
+      "No Inter or generic sans for headings. Use Outfit to give a modern, slightly geometric tech edge to the adult content.",
+      "Never center-align paragraphs; prioritize left alignment for feed content.",
+      "Use tracking-tight for all headings to maintain premium tension.",
+      "Action links and user names should be prominent, using semi-bold weights."
+    ]
+  },
+  "layouts": {
+    "app_shell": {
+      "header": "h-14 fixed top-0 w-full z-50 bg-[#242526] border-b border-[#393A3D] flex items-center justify-between px-4",
+      "main_wrapper": "pt-14 min-h-screen bg-[#18191A] flex justify-center",
+      "grid_container": "w-full max-w-[1600px] flex justify-center gap-4 lg:gap-8 px-0 sm:px-4 lg:px-8 py-4 lg:py-8"
+    },
+    "columns": {
+      "left_sidebar": "hidden lg:block w-[280px] xl:w-[320px] sticky top-[5.5rem] h-[calc(100vh-5.5rem)] overflow-y-auto custom-scrollbar",
+      "center_feed": "w-full sm:max-w-[600px] lg:max-w-[680px] flex-shrink-0 flex flex-col gap-4",
+      "right_rail": "hidden xl:block w-[320px] sticky top-[5.5rem] h-[calc(100vh-5.5rem)] overflow-y-auto custom-scrollbar"
+    },
+    "mobile": {
+      "bottom_nav": "flex md:hidden fixed bottom-0 w-full h-14 bg-[#242526] border-t border-[#393A3D] z-50 justify-around items-center"
+    }
+  },
+  "grids": {
+    "explore_masonry": "columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4",
+    "admin_moderation": "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4",
+    "profile_gallery": "grid grid-cols-3 gap-1 md:gap-2"
+  },
+  "component_name": {
+    "post_card": {
+      "container": "bg-[#242526] rounded-xl sm:rounded-2xl shadow-sm border border-[#393A3D] overflow-hidden flex flex-col mb-4",
+      "header": "flex items-center justify-between p-3 sm:p-4",
+      "avatar_group": "flex items-center gap-2 sm:gap-3",
+      "content": "px-3 sm:px-4 pb-2 sm:pb-3",
+      "media_wrapper": "w-full relative bg-black max-h-[80vh] flex items-center justify-center",
+      "media": "w-full h-full object-contain max-h-[80vh]",
+      "action_bar": "flex items-center justify-between px-3 sm:px-4 py-2 border-t border-[#393A3D]",
+      "action_button": "flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] text-[#B0B3B8] transition-colors font-medium text-sm sm:text-base",
+      "like_active": "text-[#E60023]"
+    },
+    "header_nav": {
+      "search_bar": "hidden md:flex items-center bg-[#3A3B3C] rounded-full px-4 py-2 w-[240px] lg:w-[320px]",
+      "icon_button": "w-10 h-10 rounded-full bg-[#3A3B3C] hover:bg-[#4E4F50] flex items-center justify-center text-[#E4E6EB] transition-colors relative"
+    },
+    "sidebar_item": {
+      "wrapper": "flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[#3A3B3C] transition-colors cursor-pointer w-full text-left",
+      "active": "bg-[#3A3B3C] font-semibold",
+      "icon": "w-8 h-8 rounded-full bg-[#393A3D] flex items-center justify-center text-[#E4E6EB]"
+    },
+    "tag_chip": {
+      "wrapper": "px-2.5 py-1 rounded-full bg-[#3A3B3C] text-[#E4E6EB] text-xs font-medium hover:bg-[#4E4F50] cursor-pointer transition-colors"
+    },
+    "juicy_ad_slot": {
+      "wrapper": "w-full bg-[#18191A] border border-[#393A3D] rounded-xl overflow-hidden min-h-[250px] flex items-center justify-center text-[#B0B3B8] text-sm text-center p-4 relative"
     }
   },
   "visual_enhancers": {
-    "film_grain": "Create a fixed, pointer-events-none overlay with a base64 SVG noise texture spanning 100vw/100vh with opacity-20 and mix-blend-overlay to give the app a cinematic texture.",
-    "glassmorphism": "backdrop-blur-xl bg-black/60. CRITICAL: Never use fully transparent backgrounds for overlays or floating controls. Always back with tinted glass.",
-    "neon_glow": "Use CSS drop-shadow and box-shadow for nodes. e.g., shadow-[0_0_20px_rgba(var(--color),0.6)]",
-    "sharp_edges": "Maintain sharp corners (rounded-none) or very minimal (rounded-sm) for structural containers to match the edgy vibe. Hub nodes remain perfectly circular."
+    "shadows": {
+      "dropdown": "shadow-[0_12px_28px_0_rgba(0,0,0,0.4),0_2px_4px_0_rgba(0,0,0,0.2)]",
+      "modal": "shadow-[0_24px_54px_rgba(0,0,0,0.6)]"
+    },
+    "borders": {
+      "default": "border border-[#393A3D]",
+      "focus": "ring-2 ring-[#1877F2] ring-offset-2 ring-offset-[#18191A]"
+    },
+    "surfaces": {
+      "glass_header": "backdrop-blur-xl bg-[#242526]/85 border-b border-[#393A3D]"
+    }
   },
-  "orbital_hub_specs": {
-    "layout": {
-      "container": "100vh 100vw pure black (#000000) background, absolute center alignment.",
-      "outer_orbit": "Solid 1px border. Desktop: 500x500px, Mobile: 85vw x 85vw. border-white/20.",
-      "mid_orbit": "Dashed 1px border. Desktop: 300x300px, Mobile: 55vw x 55vw. border-white/15 border-dashed.",
-      "center_home": "w-20 h-20 or w-24 h-24 circular node at dead center. White glow, House icon.",
-      "node_placement": {
-        "upload": "Top-Left (315 degrees / -45 degrees).",
-        "profile": "Top-Right (45 degrees).",
-        "explore": "Bottom-Right (135 degrees).",
-        "messaging": "Bottom-Left (225 degrees)."
+  "motion": {
+    "hover_state": "transition-all duration-200 ease-in-out",
+    "active_state": "active:scale-[0.98] transition-transform duration-100",
+    "modal_enter": "animate-in fade-in zoom-in-95 duration-200",
+    "feed_stagger": "animate-in slide-in-from-bottom-4 fade-in duration-500",
+    "rules": [
+      "Avoid universal transitions (no 'transition-all' without explicit properties if possible, prefer 'transition-colors' or 'transition-transform')",
+      "Micro-interactions are mandatory on all buttons (bg color shift + subtle scale down on active)",
+      "Hovering a post card media should not scale the whole card, only display play overlay or subtle zoom on image."
+    ]
+  },
+  "accessibility": {
+    "contrast": "Ensure all text against #242526 surface meets WCAG AA (Primary text #E4E6EB is 13:1, Secondary #B0B3B8 is 7:1)",
+    "focus_rings": "Mandatory focus states on all interactive elements (ring-[#1877F2])",
+    "aria": "Add aria-label to all icon-only buttons (like Header nav icons, action bar icons)",
+    "data_testid": "Mandatory on interactive elements, e.g. data-testid='post-like-button', data-testid='nav-home-icon'"
+  },
+  "media": {
+    "aspect_ratios": {
+      "video_landscape": "aspect-video",
+      "video_portrait": "aspect-[9/16]",
+      "photo_square": "aspect-square"
+    },
+    "handling": "Media in post cards should touch the edges horizontally on mobile, but have rounded corners matching the card on desktop. Max height 80vh to prevent infinite scroll hijacking."
+  },
+  "3d_libraries": {
+    "recommendation": "None. This is a media feed (Facebook style). Avoid 3D libraries to maintain max performance for heavy video/image rendering."
+  },
+  "image_urls": {
+    "avatars": [
+      {
+        "url": "https://images.pexels.com/photos/28441429/pexels-photo-28441429.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150",
+        "description": "Man in dark clothing",
+        "category": "user_avatar"
       },
-      "orbit_dots": "Place a 4x4px colored dot on the outer ring exactly where each node rests."
-    },
-    "motion": {
-      "entrance": "Staggered. Rings scale from 0.5 to 1.0, fade in 0 to 1 (duration 0.8s, ease: 'easeOut'). Nodes fade and scale up sequentially after rings (delay: 0.4s, stagger: 0.1s).",
-      "idle": "Outer ring rotates infinitely (rotate 360 over 60 seconds, linear). CRITICAL: The node icons themselves must counter-rotate (-360 over 60 seconds) so the icons remain upright. Nodes emit gentle pulsing shadow.",
-      "transition_open": "On click, selected node scales up massively to fill the viewport (duration 0.6s, cubic-bezier(0.87, 0, 0.13, 1)). The rest of the hub recedes (scale 0.9, opacity 0). User is routed to the page.",
-      "transition_return": "Page content fades out/slides down, Hub scales back up from 0.9 to 1.0."
-    }
+      {
+        "url": "https://images.unsplash.com/photo-1605296867304-46d5465a13f1?crop=faces&cs=srgb&fm=jpg&w=150&h=150",
+        "description": "Man lifting",
+        "category": "user_avatar"
+      },
+      {
+        "url": "https://images.pexels.com/photos/13104546/pexels-photo-13104546.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150",
+        "description": "Man in gym",
+        "category": "creator_avatar"
+      }
+    ],
+    "post_media": [
+      {
+        "url": "https://images.pexels.com/photos/29667299/pexels-photo-29667299.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Two muscular men posing",
+        "category": "feed_post_image"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1581245869344-f9915e401773?crop=entropy&cs=srgb&fm=jpg&w=940",
+        "description": "Neon stage red lights",
+        "category": "feed_post_image"
+      },
+      {
+        "url": "https://images.pexels.com/photos/16971320/pexels-photo-16971320.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Dream neon sign",
+        "category": "feed_post_image"
+      }
+    ],
+    "backgrounds": [
+      {
+        "url": "https://images.unsplash.com/photo-1693648793394-0b76b7eb042e?crop=entropy&cs=srgb&fm=jpg&w=1080",
+        "description": "Abstract black wavy",
+        "category": "profile_cover"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1710438399422-2fca27686bcd?crop=entropy&cs=srgb&fm=jpg&w=1080",
+        "description": "Black and green wavy",
+        "category": "profile_cover"
+      }
+    ]
   },
-  "views_and_routing": {
-    "navigation_strategy": "NO TOP NAVBAR. NO BOTTOM NAV BAR. The Orbital Hub at '/' is the ONLY global router.",
-    "persistent_return_control": "Floating Action Button (FAB) locked to bottom-right or bottom-center. w-14 h-14, glassmorphism (backdrop-blur-xl bg-black/60), 1px border. Contains a mini-orbit or home icon. Tapping it returns to '/'. Logo clicks in headers also return to '/'.",
-    "page_theming": {
-      "upload": "Dark base with Violet/Purple (#A855F7) accents for CTAs, active states, and focus rings. Includes Import from URL capability inside.",
-      "profile": "Dark base with Blue (#3B82F6) accents. Sharp layout, user gallery, stats. Entry point for Admin/Import (staff).",
-      "messaging": "Dark base with Teal (#14B8A6) accents. Secure, encrypted-feel UI.",
-      "explore": "Dark base with Amber (#F59E0B) accents. TikTok-style full viewport vertical scrolling feed, absolute positioned interactions."
-    }
-  },
-  "components": {
-    "orbital_hub": {
-      "library": "framer-motion",
-      "structure": "React component (.js) using absolute positioning with math (cos/sin) or pure CSS rotation wrappers. Ensure mobile responsiveness via CSS clamp or vw units."
-    },
-    "floating_orbit_fab": {
-      "classes": "fixed bottom-6 right-6 z-[100] w-14 h-14 rounded-full flex items-center justify-center backdrop-blur-2xl bg-[#030303]/70 border border-white/10 hover:border-white/30 transition-all cursor-pointer shadow-[0_0_15px_rgba(0,0,0,0.8)] hover:scale-105 active:scale-95"
-    },
-    "explore_feed": {
-      "style": "Full bleed vertical snap scrolling. Controls overlaid with glassmorphism. Amber active states."
-    }
-  },
-  "data_testid_specs": {
-    "hub-node-home": "Center home button in orbital hub",
-    "hub-node-upload": "Upload node (top left)",
-    "hub-node-profile": "Profile node (top right)",
-    "hub-node-messaging": "Messaging node (bottom left)",
-    "hub-node-explore": "Explore node (bottom right)",
-    "floating-home-button": "Persistent FAB on subpages to return to orbit",
-    "logo-home-link": "Brand logo that routes back to hub"
-  },
-  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": {
-    "1": "Never use the HTML <nav> for top/bottom generic app bars. Follow the Orbital Hub routing strictness.",
-    "2": "For React components, output .js files (using standard JSX), NOT .tsx.",
-    "3": "Use framer-motion for ALL route transitions and the hub animation. Static is dead.",
-    "4": "Never use pure #000000 except for the Hub base. Use #030303 (obsidian) for regular backgrounds.",
-    "5": "Do not center align the app container in standard views (.App { text-align: center } is forbidden).",
-    "6": "Always use 'data-testid' on interactive elements for QA.",
-    "7": "Do not use 'transition: all', write explicit transitions.",
-    "8": "Inject Lucide React icons for the nodes (Home, Upload, User, MessageCircle, Compass).",
-    "9": "Ensure high contrast. Subtext should be text-white/60 or text-white/70, never darker than 4.5:1 ratio against #030303.",
-    "10": "NO gradients as full background. Use the film-grain overlay globally to provide texture."
-  }
+  "instructions_to_main_agent": [
+    "COMPLETELY SCRAP the old Orbital Hub launcher concept. Rebuild the app using a strict Facebook-style structural layout (Header, Left Sidebar, Center Feed, Right Rail) on Desktop, and Single Column with Bottom Tab Nav on Mobile.",
+    "Implement a GLOBAL DARK THEME. Use #18191A for page background and #242526 for card/surface backgrounds. DO NOT use generic gray or white modes. This is a premium dark club aesthetic.",
+    "For accents, use Facebook Blue (#1877F2) for primary UI actions (buttons, toggles, unread badges) and KinkVault Crimson (#E60023) for 'Likes', 18+ warnings, and trending fire icons.",
+    "The Center Feed MUST use traditional Post Cards. Each card has a header (Avatar, Name, Timestamp), edge-to-edge media (no padding around the image/video), post text, tags, and a bottom Action Bar (Like, Comment, Share).",
+    "Use Lucide-React or Phosphor Icons for the navigation and action icons.",
+    "Ensure the 'Explore' page supports a masonry grid view and a TikTok-style vertical feed toggle.",
+    "Build the multi-file chunked upload page and import pages (URL/Google Drive) using Shadcn components (customized to dark mode).",
+    "Do not use transparent backgrounds for the App Header; use #242526 to ensure content scrolling underneath doesn't clash with navigation.",
+    "Apply data-testid to EVERY interactive button, input, and navigation link for testing."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Do not converge toward generic 'AI slop'. The layout is Facebook-structured, but the color palette must remain strictly adhering to the moody dark tokens provided.",
+    "Never apply `transition: all` globally. Apply transitions to specific properties like colors, opacity, and transform.",
+    "Do not center-align the app container body text. Left-align text for natural readability.",
+    "Use pill-shaped or rounded-md modern buttons with clear hover states (#3A3B3C).",
+    "Never use AI emoji characters (🤖, 🔮, etc.) for UI icons. Use proper SVG icon libraries (lucide-react).",
+    "Use Sonner for toasts. Customize Sonner to match the dark theme.",
+    "Never use placeholder image domains (via.placeholder.com). Use the provided image URLs in the design guidelines for avatars and mock media."
+  ]
 }
