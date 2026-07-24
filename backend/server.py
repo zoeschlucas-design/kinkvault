@@ -413,6 +413,57 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
     except Exception as e:
         logger.error(f"AI analysis failed for {media_id}: {e}")
 
+def transcode_to_mp4(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Blocking: transcode a non-web video (wmv/avi/flv/…) to H.264/AAC mp4, store it and
+    repoint the media doc so it plays in an HTML5 <video> tag. Returns (path, ext)."""
+    try:
+        local = ensure_cached(storage_path)
+        out_path = f"{tempfile.gettempdir()}/{uuid.uuid4().hex}.mp4"
+        ff = _ffmpeg_bin()
+        subprocess.run(
+            [ff, "-y", "-i", str(local), "-c:v", "libx264", "-preset", "veryfast",
+             "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+             "-movflags", "+faststart", out_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=7200,
+        )
+        if not (os.path.exists(out_path) and os.path.getsize(out_path) > 0):
+            logger.error(f"Transcode produced no output for {media_id} ({ext})")
+            return storage_path, ext
+        size = os.path.getsize(out_path)
+        new_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.mp4"
+        with open(out_path, "rb") as fobj:
+            result = put_object_stream(new_path, fobj, "video/mp4", size)
+        sync = sync_db()
+        sync.media.update_one(
+            {"_id": ObjectId(media_id)},
+            {"$set": {"storage_path": result["path"], "content_type": "video/mp4",
+                      "transcoded": True, "original_ext": ext}},
+        )
+        try:
+            os.remove(out_path)
+        except OSError:
+            pass
+        logger.info(f"Transcoded {media_id} {ext}->mp4 ({size} bytes)")
+        return result["path"], "mp4"
+    except Exception as e:
+        logger.error(f"Transcode failed for {media_id} ({ext}): {e}")
+        return storage_path, ext
+
+def process_video_media(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Background: transcode non-web videos to mp4 (if needed), then thumbnail + AI on the final file."""
+    path, use_ext = storage_path, ext
+    if ext in NEEDS_TRANSCODE_EXTS:
+        path, use_ext = transcode_to_mp4(media_id, user_id, storage_path, ext)
+    try:
+        generate_and_store_thumb(media_id, user_id, "video", path, use_ext)
+    except Exception as e:
+        logger.error(f"Thumbnail after transcode failed for {media_id}: {e}")
+    try:
+        analyze_media_ai(media_id, path, "video", use_ext)
+    except Exception as e:
+        logger.error(f"AI after transcode failed for {media_id}: {e}")
+
+
 # ---------------------------------------------------------------------------
 # Auth helpers
 # ---------------------------------------------------------------------------
@@ -749,8 +800,14 @@ MIME = {
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif",
     "webp": "image/webp", "mp4": "video/mp4", "webm": "video/webm", "mov": "video/quicktime",
     "mkv": "video/x-matroska", "avi": "video/x-msvideo", "m4v": "video/x-m4v",
-    "mpeg": "video/mpeg", "mpg": "video/mpeg",
+    "mpeg": "video/mpeg", "mpg": "video/mpeg", "wmv": "video/x-ms-wmv", "flv": "video/x-flv",
+    "ts": "video/mp2t", "3gp": "video/3gpp", "ogv": "video/ogg", "vob": "video/mpeg",
 }
+# All recognised video extensions.
+VIDEO_EXTS = {"mp4", "webm", "mov", "mkv", "avi", "m4v", "mpeg", "mpg",
+              "wmv", "flv", "ts", "3gp", "ogv", "vob", "divx"}
+# Formats browsers can't reliably play in an HTML5 <video> tag — transcode to mp4.
+NEEDS_TRANSCODE_EXTS = {"wmv", "avi", "flv", "mkv", "mpeg", "mpg", "ts", "3gp", "ogv", "vob", "divx"}
 
 @api_router.post("/media")
 async def upload_media(
@@ -763,7 +820,6 @@ async def upload_media(
 ):
     ext = (file.filename.split(".")[-1] if "." in file.filename else "bin").lower()
     content_type = file.content_type or MIME.get(ext, "application/octet-stream")
-    VIDEO_EXTS = {"mp4", "webm", "mov", "mkv", "avi", "m4v", "mpeg", "mpg"}
     if content_type.startswith("video") or ext in VIDEO_EXTS:
         media_type = "video"
         if not content_type.startswith("video"):
@@ -799,10 +855,14 @@ async def upload_media(
     }
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
-    background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                             str(user["_id"]), media_type, result["path"], ext)
-    background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
-                             result["path"], media_type, ext)
+    if media_type == "video":
+        background_tasks.add_task(process_video_media, str(res.inserted_id),
+                                 str(user["_id"]), result["path"], ext)
+    else:
+        background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
+                                 str(user["_id"]), media_type, result["path"], ext)
+        background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
+                                 result["path"], media_type, ext)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out
@@ -819,7 +879,6 @@ class ChunkInitReq(BaseModel):
     content_type: Optional[str] = None
 
 def _media_type_for(ext: str, content_type: str):
-    VIDEO_EXTS = {"mp4", "webm", "mov", "mkv", "avi", "m4v", "mpeg", "mpg"}
     ct = content_type or MIME.get(ext, "application/octet-stream")
     if ct.startswith("video") or ext in VIDEO_EXTS:
         if not ct.startswith("video"):
@@ -902,10 +961,14 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
         }
         res = await db.media.insert_one(doc)
         doc["_id"] = res.inserted_id
-        background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                                 session["user_id"], media_type, result["path"], ext)
-        background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
-                                 result["path"], media_type, ext)
+        if media_type == "video":
+            background_tasks.add_task(process_video_media, str(res.inserted_id),
+                                     session["user_id"], result["path"], ext)
+        else:
+            background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
+                                     session["user_id"], media_type, result["path"], ext)
+            background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
+                                     result["path"], media_type, ext)
         out = serialize_media(doc)
         out["url"] = media_url(doc["storage_path"])
         return out

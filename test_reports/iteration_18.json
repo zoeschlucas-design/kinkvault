@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only regression on the new Facebook-style shell (Orbital Hub retired). Age gate, guest home (header login/join, sidebar, feed-column, post cards, right-rail trending), user registration → auto-login, upload as a FRESH NORMAL non-admin user (the primary user-reported bug), post-card actions (like/comment/share/media/author), header nav icons, account dropdown menu, sidebar links for logged-in user (admin correctly hidden for non-admin), Explore grid + FYP toggle, Profile page (edit-profile-btn visible for owner), Chat page, logout, and Admin panel (as admin@kinkvault.com) — ALL PASS.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "All authenticated pages (dev overlay only)", "issues": ["JuicyAds script fires a runtime error 'Cannot set properties of undefined (setting adsbyjuicy)' on non-production domains. In dev/preview this triggers the CRA/webpack 'Uncaught runtime errors' overlay covering the whole viewport until dismissed. Production is filtered by domain per user note, but the preview URL is degraded for QA. Consider gating the JuicyAds init to production hostnames only (or catching the error) so preview QA is not blocked."]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/iteration_18.json"],
+  "action_items": [
+    "OPTIONAL: Guard the JuicyAds initializer to no-op on non-production hostnames so the preview environment stops throwing 'adsbyjuicy' page errors that trigger the CRA runtime-error overlay (functionality is unaffected, but QA/UX is)."
+  ],
+  "critical_code_review_comments": [
+    "The user-reported bug 'only admins can upload — normal members get errors' is NOT REPRODUCIBLE in the current build. A freshly registered non-admin user (quser+kb3n2b@kinkvault.com) uploaded successfully: /api/upload/init → 200, /api/upload/chunk/{id}?index=0 → 200, /api/upload/complete/{id} → 200, followed by client navigation to /media/{new_id}. Upload endpoints correctly use get_current_user with no admin gate. If real users still see errors, likely causes to investigate: (a) client-side stale token / expired session state — the Upload page does not gate on !user and would just get 401; (b) proxy/CDN body-size limit for a single 8MB chunk on the customer's plan (Cloudflare Free = 100MB, but some tiers 8MB is fine — worth confirming); (c) transcode background failure for a specific format on that user's file — but that would only make post-upload processing fail, not the upload itself. Recommend adding server-side structured logging on /api/upload/* with user_id + role so the next report can be attributed.",
+    "PostCard.jsx uses IntersectionObserver correctly for muted autoplay and share falls back to clipboard when navigator.share missing — good.",
+    "Upload.jsx uploads files SEQUENTIALLY (not in parallel). Fine for correctness but slow for multi-file uploads; consider a small concurrency limit (2–3).",
+    "Layout polls /api/conversations-unread/count every 20s — reasonable; still worth switching to a WebSocket long-term.",
+    "AgeGate bypass via localStorage works; init script must run before first paint (add_init_script sometimes races on redirect chains — noticed once during testing)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (skipped per request)", "frontend": "100% (13/13 flows)"},
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026! · Fresh normal user created during test: quser+kb3n2b@kinkvault.com / TestUser2026! (username quserkb3n2b)",
+  "seed_data_creation": "Registered 1 new normal user (quserkb3n2b) and uploaded 1 test JPG ('testupload') as that user. New media id: 6a63b37cf9155668164c6752.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Do NOT trust the user's 'normal users cannot upload' report as reproducible in the current preview — it uploads cleanly through the UI. Ask the user for the exact error text/HTTP status they saw + file type/size + browser + whether they were still logged in. The only annoyance in preview is the JuicyAds page error which triggers CRA's runtime-error overlay — dismiss it with the ✕ button or ignore during testing. All data-testids in the review request are wired correctly in Layout.jsx and PostCard.jsx.",
+  "rca of the issue": "User bug 'only admins can upload': COULD NOT REPRODUCE. Backend /api/upload/{init,chunk,complete} use get_current_user (no role check). Fresh normal user upload verified end-to-end (200/200/200 + navigation to /media/{id}). If the real user still sees this, most likely their session cookie expired between chunks (auth interceptor would 401 mid-upload) or a proxy layer is stripping/altering the chunked octet-stream request for that user's network. Add server-side per-request logging on upload endpoints to attribute future reports."
+}

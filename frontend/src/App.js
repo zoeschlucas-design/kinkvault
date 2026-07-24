@@ -1,11 +1,11 @@
 import "@/App.css";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/context/AuthContext";
 import AgeGate from "@/components/AgeGate";
-import HubChrome from "@/components/HubChrome";
+import Layout from "@/components/Layout";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import OrbitalHub from "@/pages/OrbitalHub";
+import Feed from "@/pages/Feed";
 import Explore from "@/pages/Explore";
 import MediaDetail from "@/pages/MediaDetail";
 import Upload from "@/pages/Upload";
@@ -16,10 +16,23 @@ import Admin from "@/pages/Admin";
 import Chat from "@/pages/Chat";
 import OAuthCallback from "@/pages/OAuthCallback";
 
-function Chrome() {
-  const loc = useLocation();
-  if (loc.pathname === "/") return null;
-  return <HubChrome />;
+function Shell() {
+  return (
+    <Layout>
+      <Routes>
+        <Route path="/" element={<Feed />} />
+        <Route path="/explore" element={<Explore />} />
+        <Route path="/media/:id" element={<MediaDetail />} />
+        <Route path="/u/:username" element={<Profile />} />
+        <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
+        <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
+        <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
+        <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
+        <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
+        <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
+      </Routes>
+    </Layout>
+  );
 }
 
 function App() {
@@ -27,22 +40,12 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <AgeGate />
-        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#111", border: "1px solid #222", color: "#ededed", borderRadius: 0 } }} />
-        <Chrome />
+        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#242526", border: "1px solid #393A3D", color: "#E4E6EB", borderRadius: 12 } }} />
         <Routes>
-          <Route path="/" element={<OrbitalHub />} />
-          <Route path="/explore" element={<Explore />} />
-          <Route path="/media/:id" element={<MediaDetail />} />
-          <Route path="/u/:username" element={<Profile />} />
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/auth/callback" element={<OAuthCallback />} />
-          <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
-          <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
-          <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
-          <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
-          <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
-          <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
+          <Route path="/*" element={<Shell />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

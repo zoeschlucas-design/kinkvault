@@ -1,19 +1,19 @@
-@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Figtree:wght@400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --bg: #030303;
-  --surface: #0f0f0f;
-  --surface-2: #1a1a1a;
+  --bg: #18191A;
+  --surface: #242526;
+  --surface-2: #3A3B3C;
   --primary: #e50000;
   --primary-hover: #ff1a1a;
   --primary-glow: rgba(229, 0, 0, 0.4);
-  --text: #ffffff;
-  --text-2: #a3a3a3;
-  --muted: #525252;
-  --border: #262626;
+  --text: #E4E6EB;
+  --text-2: #B0B3B8;
+  --muted: #8A8D91;
+  --border: #393A3D;
 }
 
 * { border-color: var(--border); }
@@ -24,9 +24,9 @@ body {
   margin: 0;
   background-color: var(--bg);
   color: var(--text);
-  font-family: 'Outfit', -apple-system, sans-serif;
+  font-family: 'Figtree', 'Outfit', -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
-  letter-spacing: -0.011em;
+  letter-spacing: -0.006em;
 }
 
 /* subtle film grain for cinematic depth */
@@ -53,6 +53,12 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .glass { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); background: rgba(3, 3, 3, 0.72); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.custom-scrollbar::-webkit-scrollbar { width: 8px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #3A3B3C; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #4E4F50; }
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #3A3B3C transparent; }
 
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
