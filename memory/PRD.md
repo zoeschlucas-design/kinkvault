@@ -161,6 +161,14 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Fix (`Admin.jsx`): `startJob`+`pollJob` poll the job doc every 2s → exact `processed/total` progress + a truthful finish toast ("X done · Y skipped (couldn't be read)"). A file is only ever "skipped" when it genuinely fails — never from guessing. Buttons show live `(processed/total)`; progress popup shows the bar + a "N skipped" note.
 - Verified E2E via curl: 3 real images + 1 deliberately-broken doc → status went processed 1→2→4, failed=1, status done; UI panel shows live progress.
 
+### 2026-07-24 — Backfill stability under Cloudflare throttling (680+ file batches)
+- Diagnosis: file downloads use the internal storage API (integrations.emergentagent.com), NOT the app's Cloudflare domain — so throttling was on the AI vision calls to the Cloudflare-fronted Emergent LLM proxy. Old code had NO retry: a throttled call returned empty AND the item was marked ai_analyzed=True (silently "done" with no title).
+- Fix (`ai_engine.py`): `analyze_image_async` now retries transient/rate-limit errors (429/502/503/504/timeout/connection/"too many"/cloudflare) up to 5 attempts with exponential backoff + jitter (1–20s). Non-JSON reply = genuine refusal → empty result (no retry). Persistent failure → RAISES, so `analyze_media_ai`'s except skips the ai_analyzed update → the item stays unprocessed and is honestly counted as skipped (retryable on re-run). `analyze_frames_async` uses `return_exceptions=True` — succeeds on partial frames, only raises if ALL frames fail. Added `import random`.
+- Fix (`server.py`): AI/titles backfill concurrency 4→3 (less bursty); per-run limits raised to 2000 so all 680 process in one click.
+- Fix (`Admin.jsx`): `pollJob` interval 2s→4s and tolerates up to 8 consecutive failed polls before giving up (job keeps running server-side regardless).
+- Verified: happy-path job still processes correctly (0→1→2→done). Retry logic engages only under real throttling.
+- Guidance for user: click once for all files; any that still show "skipped" after retries can be re-run with another click. REDEPLOY needed for production.
+
 
 
 

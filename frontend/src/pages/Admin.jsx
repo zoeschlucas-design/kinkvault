@@ -108,10 +108,14 @@ function Content() {
   useEffect(() => { loadMissing(); }, [loadMissing]);
 
   // Poll the server-side job doc for accurate live progress (no guessing).
+  // Tolerant of transient network/Cloudflare hiccups — the job keeps running on
+  // the server regardless, so a failed poll just retries.
   const pollJob = (jobId, kind, setActive, label) => {
+    let fails = 0;
     const iv = setInterval(async () => {
       try {
         const { data } = await api.get(`/admin/backfill-status/${jobId}`);
+        fails = 0;
         setJobProgress((p) => ({ ...p, [kind]: { total: data.total, processed: data.processed, failed: data.failed } }));
         if (data.status === "done") {
           clearInterval(iv);
@@ -126,8 +130,12 @@ function Content() {
           }
           setTimeout(() => setJobProgress((p) => ({ ...p, [kind]: null })), 2500);
         }
-      } catch { clearInterval(iv); setActive(false); }
-    }, 2000);
+      } catch {
+        fails += 1;
+        // don't give up on a brief hiccup — the job is still running server-side
+        if (fails >= 8) { clearInterval(iv); setActive(false); }
+      }
+    }, 4000);
   };
 
   const startJob = async (endpoint, kind, setActive, label, noneMsg) => {

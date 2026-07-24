@@ -1895,7 +1895,7 @@ async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 @api_router.post("/admin/backfill-ai")
-async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 300):
+async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000):
     items = await db.media.find(
         {"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}}
     ).limit(limit).to_list(limit)
@@ -1903,7 +1903,7 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
                 "media_type": m.get("media_type", "image")} for m in items]
     job_id = _create_backfill_job("ai", len(payload))
     if payload:
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 4)
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 3)
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 @api_router.get("/admin/ai-missing")
@@ -1920,18 +1920,18 @@ async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 @api_router.post("/admin/backfill-titles")
-async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 200):
+async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000):
     """Generate AI titles for media whose current title looks generic / system-given
     (IMG_1234, VID_0001, DSC..., 'Imported media', mostly-numeric, hex/uuid, etc.)."""
     docs = await db.media.find(
         {"is_deleted": {"$ne": True}}, {"title": 1, "storage_path": 1, "media_type": 1}
-    ).limit(3000).to_list(3000)
+    ).limit(5000).to_list(5000)
     payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
                 "media_type": m.get("media_type", "image")}
                for m in docs if _is_generic_title(m.get("title", ""))][:limit]
     job_id = _create_backfill_job("titles", len(payload))
     if payload:
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 4)
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 3)
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 # ---------------------------------------------------------------------------
