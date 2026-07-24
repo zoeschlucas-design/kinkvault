@@ -147,6 +147,14 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **NOTE — user's "only admins can upload" bug: NOT REPRODUCIBLE in preview.** Backend upload endpoints use `get_current_user` (no role gate). A fresh normal user uploaded successfully via API (all sizes) and via the UI (testing agent, iteration_18). Awaiting the exact error text / environment (preview vs production) / file type & size from the user.
 - **Fixed a pre-existing syntax corruption** at the end of `server.py` (stray duplicated `"lax", https_only=True)` lines) that had broken the forked backend.
 
+### 2026-07-24 — Admin AI/thumbnail buttons: real feedback + parallel speed + progress popup (DONE, verified in preview)
+- **Root cause of "buttons sit there and do nothing"**: the handlers set the button spinner back to idle in `finally` immediately after the POST returned (the work is backgrounded, so the POST returns instantly) — so the button looked dead while the job quietly ran. Thumbnails had no polling at all.
+- **Fix (`Admin.jsx`)**: buttons now STAY in a live processing state ("Analyzing… (N left)" / "Naming… (N left)" / "Processing… (N left)") until polling detects completion; a shared `pollUntilDone` clears the state, shows a completion toast, and refreshes the grid. Stagnation detection stops gracefully if a couple of files are unprocessable.
+- **Progress popup (new `BackfillProgress` component)**: a floating bottom-right panel appears while any job runs, with a labelled progress bar + `done/total · %` for AI tagging / AI names / thumbnails, updating live every 3s. "You can leave this page — it keeps running on the server."
+- **Faster (`server.py`)**: `_backfill_ai_job`, `_backfill_titles_job`, `_backfill_thumbs_job` now process items in parallel via `ThreadPoolExecutor` (AI/titles=4 workers, thumbs=5) instead of one-at-a-time. `analyze_media` creates its own event loop per call so it's thread-safe. ~4-5x faster.
+- Verified E2E in preview: reset 4 real images → clicked Generate AI Tags → popup showed "AI tagging 0/4 · 0%", button read "Analyzing… (4 left)", all 4 processed in ~16s, popup auto-closed, counts → 0, grid refreshed. Also confirmed thumbnails + AI counts drop correctly.
+- NOTE: these are code changes in preview; the user must REDEPLOY to see them on the live site (kinkvault.online).
+
 
 
 

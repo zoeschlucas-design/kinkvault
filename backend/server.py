@@ -1838,13 +1838,16 @@ async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 def _backfill_thumbs_job(payload):
-    for m in payload:
+    from concurrent.futures import ThreadPoolExecutor
+    def one(m):
         try:
             ext = m["storage_path"].rsplit(".", 1)[-1].lower()
             generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
                                      m["storage_path"], ext)
         except Exception as e:
             logger.error(f"Backfill thumb failed for {m.get('id')}: {e}")
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        list(ex.map(one, payload))
 
 @api_router.post("/admin/backfill-ai")
 async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 300):
@@ -1862,12 +1865,15 @@ async def admin_ai_missing(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 def _backfill_ai_job(payload):
-    for m in payload:
+    from concurrent.futures import ThreadPoolExecutor
+    def one(m):
         try:
             ext = m["storage_path"].rsplit(".", 1)[-1].lower()
             analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
         except Exception as e:
             logger.error(f"Backfill AI failed for {m.get('id')}: {e}")
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(one, payload))
 
 @api_router.get("/admin/generic-titles-count")
 async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
@@ -1891,7 +1897,8 @@ async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict =
     return {"ok": True, "queued": len(payload)}
 
 def _backfill_titles_job(payload):
-    for m in payload:
+    from concurrent.futures import ThreadPoolExecutor
+    def one(m):
         try:
             ext = m["storage_path"].rsplit(".", 1)[-1].lower()
             # analyze_media_ai only overwrites the title when it's still generic,
@@ -1899,6 +1906,8 @@ def _backfill_titles_job(payload):
             analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
         except Exception as e:
             logger.error(f"Backfill title failed for {m.get('id')}: {e}")
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(one, payload))
 
 # ---------------------------------------------------------------------------
 # Duplicate file cleanup: content-hash scan, review, manual delete

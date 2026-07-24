@@ -88,6 +88,7 @@ function Content() {
   const [aiBackfilling, setAiBackfilling] = useState(false);
   const [genericTitles, setGenericTitles] = useState(0);
   const [titleBackfilling, setTitleBackfilling] = useState(false);
+  const [jobTotals, setJobTotals] = useState({ thumbs: 0, ai: 0, titles: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,54 +111,72 @@ function Content() {
     setBackfilling(true);
     try {
       const { data } = await api.post("/admin/backfill-thumbnails");
-      if (data.queued === 0) { toast.info("All media already have thumbnails ✓"); }
+      if (data.queued === 0) { toast.info("All media already have thumbnails ✓"); setBackfilling(false); }
       else {
-        toast.success(`Generating thumbnails for ${data.queued} item(s)…`);
-        setTimeout(() => { loadMissing(); load(); }, 6000);
+        toast.success(`Generating thumbnails for ${data.queued} item(s)… this runs in the background.`);
+        setJobTotals((t) => ({ ...t, thumbs: data.queued }));
+        pollUntilDone("/admin/thumbnails-missing", setMissing, setBackfilling, "Thumbnails");
       }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
-    } finally { setBackfilling(false); }
+      setBackfilling(false);
+    }
   };
 
-  const pollUntilDone = (endpoint, setter) => {
+  const pollUntilDone = (endpoint, setter, setProcessing, label) => {
     let polls = 0;
+    let last = null;
+    let stagnant = 0;
     const iv = setInterval(async () => {
       polls += 1;
       try {
         const { data: r } = await api.get(endpoint);
         setter(r.missing);
-        if (r.missing === 0 || polls > 40) { clearInterval(iv); load(); }
-      } catch { clearInterval(iv); }
-    }, 4000);
+        if (last !== null && r.missing >= last) stagnant += 1; else stagnant = 0;
+        last = r.missing;
+        // done when nothing left, or the count has stopped moving for a while
+        // (e.g. a couple of unprocessable files), or we hit the safety cap.
+        if (r.missing === 0 || stagnant >= 6 || polls > 100) {
+          clearInterval(iv);
+          setProcessing(false);
+          load();
+          if (r.missing === 0) toast.success(`${label} complete ✓`);
+          else toast.info(`${label}: ${r.missing} item(s) couldn't be processed (skipped).`);
+        }
+      } catch { clearInterval(iv); setProcessing(false); }
+    }, 3000);
   };
 
   const backfillAi = async () => {
     setAiBackfilling(true);
     try {
       const { data } = await api.post("/admin/backfill-ai");
-      if (data.queued === 0) { toast.info("Everything's already AI-analyzed ✓"); }
+      if (data.queued === 0) { toast.info("Everything's already AI-analyzed ✓"); setAiBackfilling(false); }
       else {
         toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
-        pollUntilDone("/admin/ai-missing", setAiMissing);
+        setJobTotals((t) => ({ ...t, ai: data.queued }));
+        pollUntilDone("/admin/ai-missing", setAiMissing, setAiBackfilling, "AI tagging");
       }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
-    } finally { setAiBackfilling(false); }
+      setAiBackfilling(false);
+    }
   };
 
   const backfillTitles = async () => {
     setTitleBackfilling(true);
     try {
       const { data } = await api.post("/admin/backfill-titles");
-      if (data.queued === 0) { toast.info("No generic filenames found — all titled ✓"); }
+      if (data.queued === 0) { toast.info("No generic filenames found — all titled ✓"); setTitleBackfilling(false); }
       else {
         toast.success(`Generating AI names for ${data.queued} file(s)… runs in the background.`);
-        pollUntilDone("/admin/generic-titles-count", setGenericTitles);
+        setJobTotals((t) => ({ ...t, titles: data.queued }));
+        pollUntilDone("/admin/generic-titles-count", setGenericTitles, setTitleBackfilling, "AI names");
       }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
-    } finally { setTitleBackfilling(false); }
+      setTitleBackfilling(false);
+    }
   };
 
   const act = async (id, fn) => {
@@ -174,6 +193,13 @@ function Content() {
 
   return (
     <div>
+      <BackfillProgress
+        jobs={[
+          { key: "ai", active: aiBackfilling, total: jobTotals.ai, remaining: aiMissing, label: "AI tagging", color: "#7c3aed" },
+          { key: "titles", active: titleBackfilling, total: jobTotals.titles, remaining: genericTitles, label: "AI names", color: "#0ea5e9" },
+          { key: "thumbs", active: backfilling, total: jobTotals.thumbs, remaining: missing, label: "Thumbnails", color: "#e50000" },
+        ].filter((j) => j.active)}
+      />
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={15} />
@@ -192,7 +218,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#e50000] text-[#e50000] hover:bg-[#e50000] hover:text-white transition-colors disabled:opacity-50"
         >
           {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
-          Generate Thumbnails{missing > 0 ? ` (${missing})` : ""}
+          {backfilling ? `Processing…${missing > 0 ? ` (${missing} left)` : ""}` : `Generate Thumbnails${missing > 0 ? ` (${missing})` : ""}`}
         </button>
         <button
           data-testid="generate-ai-btn"
@@ -202,7 +228,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-          Generate AI Tags{aiMissing > 0 ? ` (${aiMissing})` : ""}
+          {aiBackfilling ? `Analyzing…${aiMissing > 0 ? ` (${aiMissing} left)` : ""}` : `Generate AI Tags${aiMissing > 0 ? ` (${aiMissing})` : ""}`}
         </button>
         <button
           data-testid="generate-ai-names-btn"
@@ -212,7 +238,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0ea5e9] text-[#7dd3fc] hover:bg-[#0ea5e9] hover:text-white transition-colors disabled:opacity-50"
         >
           {titleBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Type size={13} />}
-          Generate AI Names{genericTitles > 0 ? ` (${genericTitles})` : ""}
+          {titleBackfilling ? `Naming…${genericTitles > 0 ? ` (${genericTitles} left)` : ""}` : `Generate AI Names${genericTitles > 0 ? ` (${genericTitles})` : ""}`}
         </button>
       </div>
 
@@ -478,6 +504,38 @@ function Members({ isAdmin, currentUserId }) {
           {users.length === 0 && <p className="text-[#555] font-mono text-sm py-10 text-center">No members found.</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+
+function BackfillProgress({ jobs }) {
+  if (!jobs || jobs.length === 0) return null;
+  return (
+    <div data-testid="backfill-progress-panel" className="fixed bottom-6 right-6 z-[80] w-[320px] max-w-[calc(100vw-2rem)] bg-[#242526] border border-[#393A3D] rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.5)] p-4 animate-in slide-in-from-bottom-4 fade-in duration-300">
+      <div className="flex items-center gap-2 mb-3">
+        <Loader2 size={15} className="animate-spin text-[#4599FF]" />
+        <span className="text-[#E4E6EB] font-semibold text-sm">Processing in background…</span>
+      </div>
+      <div className="space-y-3">
+        {jobs.map((j) => {
+          const total = Math.max(j.total || 0, 1);
+          const done = Math.max(0, Math.min(total, total - (j.remaining || 0)));
+          const pct = Math.round((done / total) * 100);
+          return (
+            <div key={j.key} data-testid={`backfill-progress-${j.key}`}>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="text-[#E4E6EB] font-medium">{j.label}</span>
+                <span className="text-[#B0B3B8] font-mono">{done}/{j.total || 0} · {pct}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-[#18191A] overflow-hidden">
+                <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: j.color }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[#8A8D91] text-[11px] mt-3 leading-relaxed">You can leave this page — it keeps running on the server.</p>
     </div>
   );
 }
