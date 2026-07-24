@@ -155,6 +155,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Verified E2E in preview: reset 4 real images → clicked Generate AI Tags → popup showed "AI tagging 0/4 · 0%", button read "Analyzing… (4 left)", all 4 processed in ~16s, popup auto-closed, counts → 0, grid refreshed. Also confirmed thumbnails + AI counts drop correctly.
 - NOTE: these are code changes in preview; the user must REDEPLOY to see them on the live site (kinkvault.online).
 
+### 2026-07-24 — Backfill jobs: accurate server-side progress (fixes false "skipped")
+- Problem: the previous fix inferred completion from a global "missing count" via client polling with a stagnation guess — a large/slow batch that didn't shrink fast enough was wrongly declared done with "N couldn't be processed (skipped)."
+- Fix (`server.py`): real job tracking. New `backfill_jobs` collection + `_create_backfill_job`, `_run_backfill` (ThreadPoolExecutor, atomic `$inc` of processed/failed per item, sets status=done), workers `_thumb_worker`/`_ai_worker`, and `GET /admin/backfill-status/{job_id}`. AI/title success = the doc's `ai_analyzed` flips true; thumb success = a thumb path was produced. The 3 POST endpoints now return a `job_id`.
+- Fix (`Admin.jsx`): `startJob`+`pollJob` poll the job doc every 2s → exact `processed/total` progress + a truthful finish toast ("X done · Y skipped (couldn't be read)"). A file is only ever "skipped" when it genuinely fails — never from guessing. Buttons show live `(processed/total)`; progress popup shows the bar + a "N skipped" note.
+- Verified E2E via curl: 3 real images + 1 deliberately-broken doc → status went processed 1→2→4, failed=1, status done; UI panel shows live progress.
+
 
 
 

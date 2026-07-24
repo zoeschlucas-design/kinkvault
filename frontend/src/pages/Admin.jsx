@@ -88,7 +88,7 @@ function Content() {
   const [aiBackfilling, setAiBackfilling] = useState(false);
   const [genericTitles, setGenericTitles] = useState(0);
   const [titleBackfilling, setTitleBackfilling] = useState(false);
-  const [jobTotals, setJobTotals] = useState({ thumbs: 0, ai: 0, titles: 0 });
+  const [jobProgress, setJobProgress] = useState({ thumbs: null, ai: null, titles: null }); // {total, processed, failed}
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,77 +107,53 @@ function Content() {
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   useEffect(() => { loadMissing(); }, [loadMissing]);
 
-  const backfill = async () => {
-    setBackfilling(true);
-    try {
-      const { data } = await api.post("/admin/backfill-thumbnails");
-      if (data.queued === 0) { toast.info("All media already have thumbnails ✓"); setBackfilling(false); }
-      else {
-        toast.success(`Generating thumbnails for ${data.queued} item(s)… this runs in the background.`);
-        setJobTotals((t) => ({ ...t, thumbs: data.queued }));
-        pollUntilDone("/admin/thumbnails-missing", setMissing, setBackfilling, "Thumbnails");
-      }
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-      setBackfilling(false);
-    }
-  };
-
-  const pollUntilDone = (endpoint, setter, setProcessing, label) => {
-    let polls = 0;
-    let last = null;
-    let stagnant = 0;
+  // Poll the server-side job doc for accurate live progress (no guessing).
+  const pollJob = (jobId, kind, setActive, label) => {
     const iv = setInterval(async () => {
-      polls += 1;
       try {
-        const { data: r } = await api.get(endpoint);
-        setter(r.missing);
-        if (last !== null && r.missing >= last) stagnant += 1; else stagnant = 0;
-        last = r.missing;
-        // done when nothing left, or the count has stopped moving for a while
-        // (e.g. a couple of unprocessable files), or we hit the safety cap.
-        if (r.missing === 0 || stagnant >= 6 || polls > 100) {
+        const { data } = await api.get(`/admin/backfill-status/${jobId}`);
+        setJobProgress((p) => ({ ...p, [kind]: { total: data.total, processed: data.processed, failed: data.failed } }));
+        if (data.status === "done") {
           clearInterval(iv);
-          setProcessing(false);
+          setActive(false);
+          loadMissing();
           load();
-          if (r.missing === 0) toast.success(`${label} complete ✓`);
-          else toast.info(`${label}: ${r.missing} item(s) couldn't be processed (skipped).`);
+          const ok = data.processed - data.failed;
+          if (data.failed > 0) {
+            toast.info(`${label}: ${ok} done · ${data.failed} skipped (couldn't be read — corrupt file or unsupported format).`);
+          } else {
+            toast.success(`${label} complete ✓ — ${ok} processed`);
+          }
+          setTimeout(() => setJobProgress((p) => ({ ...p, [kind]: null })), 2500);
         }
-      } catch { clearInterval(iv); setProcessing(false); }
-    }, 3000);
+      } catch { clearInterval(iv); setActive(false); }
+    }, 2000);
   };
 
-  const backfillAi = async () => {
-    setAiBackfilling(true);
+  const startJob = async (endpoint, kind, setActive, label, noneMsg) => {
+    setActive(true);
+    setJobProgress((p) => ({ ...p, [kind]: { total: 0, processed: 0, failed: 0 } }));
     try {
-      const { data } = await api.post("/admin/backfill-ai");
-      if (data.queued === 0) { toast.info("Everything's already AI-analyzed ✓"); setAiBackfilling(false); }
-      else {
-        toast.success(`AI analyzing ${data.queued} item(s)… this runs in the background.`);
-        setJobTotals((t) => ({ ...t, ai: data.queued }));
-        pollUntilDone("/admin/ai-missing", setAiMissing, setAiBackfilling, "AI tagging");
+      const { data } = await api.post(endpoint);
+      if (data.queued === 0) {
+        toast.info(noneMsg);
+        setActive(false);
+        setJobProgress((p) => ({ ...p, [kind]: null }));
+        return;
       }
+      toast.success(`${label}: processing ${data.queued} item(s) in the background…`);
+      setJobProgress((p) => ({ ...p, [kind]: { total: data.queued, processed: 0, failed: 0 } }));
+      pollJob(data.job_id, kind, setActive, label);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
-      setAiBackfilling(false);
+      setActive(false);
+      setJobProgress((p) => ({ ...p, [kind]: null }));
     }
   };
 
-  const backfillTitles = async () => {
-    setTitleBackfilling(true);
-    try {
-      const { data } = await api.post("/admin/backfill-titles");
-      if (data.queued === 0) { toast.info("No generic filenames found — all titled ✓"); setTitleBackfilling(false); }
-      else {
-        toast.success(`Generating AI names for ${data.queued} file(s)… runs in the background.`);
-        setJobTotals((t) => ({ ...t, titles: data.queued }));
-        pollUntilDone("/admin/generic-titles-count", setGenericTitles, setTitleBackfilling, "AI names");
-      }
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-      setTitleBackfilling(false);
-    }
-  };
+  const backfill = () => startJob("/admin/backfill-thumbnails", "thumbs", setBackfilling, "Thumbnails", "All media already have thumbnails ✓");
+  const backfillAi = () => startJob("/admin/backfill-ai", "ai", setAiBackfilling, "AI tagging", "Everything's already AI-analyzed ✓");
+  const backfillTitles = () => startJob("/admin/backfill-titles", "titles", setTitleBackfilling, "AI names", "No generic filenames found — all titled ✓");
 
   const act = async (id, fn) => {
     try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
@@ -195,9 +171,9 @@ function Content() {
     <div>
       <BackfillProgress
         jobs={[
-          { key: "ai", active: aiBackfilling, total: jobTotals.ai, remaining: aiMissing, label: "AI tagging", color: "#7c3aed" },
-          { key: "titles", active: titleBackfilling, total: jobTotals.titles, remaining: genericTitles, label: "AI names", color: "#0ea5e9" },
-          { key: "thumbs", active: backfilling, total: jobTotals.thumbs, remaining: missing, label: "Thumbnails", color: "#e50000" },
+          { key: "ai", active: aiBackfilling, prog: jobProgress.ai, label: "AI tagging", color: "#7c3aed" },
+          { key: "titles", active: titleBackfilling, prog: jobProgress.titles, label: "AI names", color: "#0ea5e9" },
+          { key: "thumbs", active: backfilling, prog: jobProgress.thumbs, label: "Thumbnails", color: "#e50000" },
         ].filter((j) => j.active)}
       />
       <div className="flex flex-wrap items-center gap-3 mb-5">
@@ -218,7 +194,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#e50000] text-[#e50000] hover:bg-[#e50000] hover:text-white transition-colors disabled:opacity-50"
         >
           {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
-          {backfilling ? `Processing…${missing > 0 ? ` (${missing} left)` : ""}` : `Generate Thumbnails${missing > 0 ? ` (${missing})` : ""}`}
+          {backfilling ? `Processing…${jobProgress.thumbs ? ` (${jobProgress.thumbs.processed}/${jobProgress.thumbs.total})` : ""}` : `Generate Thumbnails${missing > 0 ? ` (${missing})` : ""}`}
         </button>
         <button
           data-testid="generate-ai-btn"
@@ -228,7 +204,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-          {aiBackfilling ? `Analyzing…${aiMissing > 0 ? ` (${aiMissing} left)` : ""}` : `Generate AI Tags${aiMissing > 0 ? ` (${aiMissing})` : ""}`}
+          {aiBackfilling ? `Analyzing…${jobProgress.ai ? ` (${jobProgress.ai.processed}/${jobProgress.ai.total})` : ""}` : `Generate AI Tags${aiMissing > 0 ? ` (${aiMissing})` : ""}`}
         </button>
         <button
           data-testid="generate-ai-names-btn"
@@ -238,7 +214,7 @@ function Content() {
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0ea5e9] text-[#7dd3fc] hover:bg-[#0ea5e9] hover:text-white transition-colors disabled:opacity-50"
         >
           {titleBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Type size={13} />}
-          {titleBackfilling ? `Naming…${genericTitles > 0 ? ` (${genericTitles} left)` : ""}` : `Generate AI Names${genericTitles > 0 ? ` (${genericTitles})` : ""}`}
+          {titleBackfilling ? `Naming…${jobProgress.titles ? ` (${jobProgress.titles.processed}/${jobProgress.titles.total})` : ""}` : `Generate AI Names${genericTitles > 0 ? ` (${genericTitles})` : ""}`}
         </button>
       </div>
 
@@ -519,14 +495,18 @@ function BackfillProgress({ jobs }) {
       </div>
       <div className="space-y-3">
         {jobs.map((j) => {
-          const total = Math.max(j.total || 0, 1);
-          const done = Math.max(0, Math.min(total, total - (j.remaining || 0)));
+          const p = j.prog || { total: 0, processed: 0, failed: 0 };
+          const total = Math.max(p.total || 0, 1);
+          const done = Math.max(0, Math.min(total, p.processed || 0));
           const pct = Math.round((done / total) * 100);
           return (
             <div key={j.key} data-testid={`backfill-progress-${j.key}`}>
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="text-[#E4E6EB] font-medium">{j.label}</span>
-                <span className="text-[#B0B3B8] font-mono">{done}/{j.total || 0} · {pct}%</span>
+                <span className="text-[#B0B3B8] font-mono">
+                  {p.processed || 0}/{p.total || 0} · {pct}%
+                  {p.failed > 0 ? <span className="text-[#F1A817]"> · {p.failed} skipped</span> : null}
+                </span>
               </div>
               <div className="h-2 rounded-full bg-[#18191A] overflow-hidden">
                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: j.color }} />

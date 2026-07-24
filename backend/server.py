@@ -1822,6 +1822,61 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
     res = await db.media.update_many({"author_id": user_id}, {"$set": {"is_deleted": True}})
     return {"ok": True, "removed": res.modified_count}
 
+def _create_backfill_job(kind: str, total: int) -> str:
+    job_id = uuid.uuid4().hex
+    sync_db().backfill_jobs.insert_one({
+        "job_id": job_id, "kind": kind, "total": total, "processed": 0, "failed": 0,
+        "status": "running" if total > 0 else "done",
+        "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc),
+    })
+    return job_id
+
+def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 4):
+    """Run `worker(item)->bool` over payload in parallel, tracking live progress in
+    the backfill_jobs doc so the client shows real progress (no guessing)."""
+    from concurrent.futures import ThreadPoolExecutor
+    sync = sync_db()
+    def one(m):
+        ok = False
+        try:
+            ok = bool(worker(m))
+        except Exception as e:
+            logger.error(f"Backfill item failed {m.get('id')}: {e}")
+        sync.backfill_jobs.update_one(
+            {"job_id": job_id},
+            {"$inc": {"processed": 1, "failed": 0 if ok else 1},
+             "$set": {"updated_at": datetime.now(timezone.utc)}},
+        )
+    try:
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            list(ex.map(one, payload))
+    finally:
+        sync.backfill_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": "done", "updated_at": datetime.now(timezone.utc)}},
+        )
+
+def _thumb_worker(m):
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    return bool(generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
+                                         m["storage_path"], ext))
+
+def _ai_worker(m):
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
+    doc = sync_db().media.find_one({"_id": ObjectId(m["id"])}, {"ai_analyzed": 1})
+    return bool(doc and doc.get("ai_analyzed"))
+
+@api_router.get("/admin/backfill-status/{job_id}")
+async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff)):
+    j = await db.backfill_jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    for k in ("created_at", "updated_at"):
+        if isinstance(j.get(k), datetime):
+            j[k] = j[k].isoformat()
+    return j
+
 @api_router.post("/admin/backfill-thumbnails")
 async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500):
     items = await db.media.find(
@@ -1829,25 +1884,15 @@ async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict =
     ).limit(limit).to_list(limit)
     payload = [{"id": str(m["_id"]), "author_id": m["author_id"],
                 "storage_path": m["storage_path"], "media_type": m.get("media_type", "image")} for m in items]
-    background_tasks.add_task(_backfill_thumbs_job, payload)
-    return {"ok": True, "queued": len(payload)}
+    job_id = _create_backfill_job("thumbnails", len(payload))
+    if payload:
+        background_tasks.add_task(_run_backfill, job_id, payload, _thumb_worker, 5)
+    return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 @api_router.get("/admin/thumbnails-missing")
 async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
     count = await db.media.count_documents({"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}})
     return {"missing": count}
-
-def _backfill_thumbs_job(payload):
-    from concurrent.futures import ThreadPoolExecutor
-    def one(m):
-        try:
-            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-            generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
-                                     m["storage_path"], ext)
-        except Exception as e:
-            logger.error(f"Backfill thumb failed for {m.get('id')}: {e}")
-    with ThreadPoolExecutor(max_workers=5) as ex:
-        list(ex.map(one, payload))
 
 @api_router.post("/admin/backfill-ai")
 async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 300):
@@ -1856,24 +1901,15 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
     ).limit(limit).to_list(limit)
     payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
                 "media_type": m.get("media_type", "image")} for m in items]
-    background_tasks.add_task(_backfill_ai_job, payload)
-    return {"ok": True, "queued": len(payload)}
+    job_id = _create_backfill_job("ai", len(payload))
+    if payload:
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 4)
+    return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 @api_router.get("/admin/ai-missing")
 async def admin_ai_missing(staff: dict = Depends(require_staff)):
     count = await db.media.count_documents({"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}})
     return {"missing": count}
-
-def _backfill_ai_job(payload):
-    from concurrent.futures import ThreadPoolExecutor
-    def one(m):
-        try:
-            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-            analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
-        except Exception as e:
-            logger.error(f"Backfill AI failed for {m.get('id')}: {e}")
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        list(ex.map(one, payload))
 
 @api_router.get("/admin/generic-titles-count")
 async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
@@ -1893,21 +1929,10 @@ async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict =
     payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
                 "media_type": m.get("media_type", "image")}
                for m in docs if _is_generic_title(m.get("title", ""))][:limit]
-    background_tasks.add_task(_backfill_titles_job, payload)
-    return {"ok": True, "queued": len(payload)}
-
-def _backfill_titles_job(payload):
-    from concurrent.futures import ThreadPoolExecutor
-    def one(m):
-        try:
-            ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-            # analyze_media_ai only overwrites the title when it's still generic,
-            # so real user titles are never clobbered.
-            analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
-        except Exception as e:
-            logger.error(f"Backfill title failed for {m.get('id')}: {e}")
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        list(ex.map(one, payload))
+    job_id = _create_backfill_job("titles", len(payload))
+    if payload:
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 4)
+    return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 # ---------------------------------------------------------------------------
 # Duplicate file cleanup: content-hash scan, review, manual delete
