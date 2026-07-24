@@ -174,6 +174,9 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Overnight Mode**: a `Moon` toggle (`overnight-toggle`) in the Content toolbar. When ON, the POST adds `?pace=1`; endpoints run the job single-threaded (`max_workers=1`) with a per-item delay (AI/titles 2.0s, thumbs 1.0s) and tag the job `mode:"overnight"`, pacing calls to completely avoid throttling on huge batches. Verified: `mode=overnight`, sequential processing, correct skipped capture.
 - Backend: `_create_backfill_job(kind,total,mode)`, `_run_backfill(..., pace_seconds)`; payloads now carry `title` for the skipped list. Frontend: `startJob` honours the toggle; `pollJob` stores `skippedItems[kind]`.
 
+### 2026-07-24 — Inline comments on the feed (DONE, verified in preview)
+- `PostCard.jsx`: the "Comment" button now expands an inline comment section under the card instead of navigating away. Loads `/media/{id}/comments` on first open, shows a rounded composer (avatar + input + send) for logged-in users, a "Log in to comment" prompt otherwise, and the comment list (avatar, @username link, text, relative time) with delete for the author/staff. Posting updates the card's `comments_count` live; a locked post surfaces a "Comments are locked" toast (403). Uses existing endpoints — no backend change. Verified E2E: expanded, posted, comment rendered instantly, count updated, button highlights active.
+
 
 
 

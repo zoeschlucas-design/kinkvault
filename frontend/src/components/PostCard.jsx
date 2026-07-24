@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX } from "lucide-react";
+import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Send, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 function timeAgo(iso) {
@@ -20,6 +20,10 @@ export default function PostCard({ item: initial }) {
   const nav = useNavigate();
   const [item, setItem] = useState(initial);
   const [muted, setMuted] = useState(true);
+  const [showComments, setShowComments] = useState(false);
+  const [comments, setComments] = useState(null); // null = not loaded yet
+  const [commentText, setCommentText] = useState("");
+  const [posting, setPosting] = useState(false);
   const containerRef = useRef(null);
   const videoRef = useRef(null);
   const isVideo = item.media_type === "video";
@@ -55,6 +59,39 @@ export default function PostCard({ item: initial }) {
     const url = `${window.location.origin}/media/${item.id}`;
     if (navigator.share) navigator.share({ title: item.title, url }).catch(() => {});
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
+  };
+
+  const toggleComments = async () => {
+    const next = !showComments;
+    setShowComments(next);
+    if (next && comments === null) {
+      try { const { data } = await api.get(`/media/${item.id}/comments`); setComments(data); }
+      catch { setComments([]); }
+    }
+  };
+
+  const postComment = async (e) => {
+    e.preventDefault();
+    if (!user) return nav("/login");
+    const t = commentText.trim();
+    if (!t) return;
+    setPosting(true);
+    try {
+      const { data } = await api.post(`/media/${item.id}/comments`, { text: t });
+      setComments((c) => [data, ...(c || [])]);
+      setItem((m) => ({ ...m, comments_count: (m.comments_count || 0) + 1 }));
+      setCommentText("");
+    } catch (err) {
+      toast.error(err.response?.status === 403 ? "Comments are locked on this post" : "Couldn't post comment");
+    } finally { setPosting(false); }
+  };
+
+  const deleteComment = async (cid) => {
+    try {
+      await api.delete(`/comments/${cid}`);
+      setComments((c) => (c || []).filter((x) => x.id !== cid));
+      setItem((m) => ({ ...m, comments_count: Math.max(0, (m.comments_count || 0) - 1) }));
+    } catch { /* noop */ }
   };
 
   const name = item.author_username;
@@ -147,13 +184,67 @@ export default function PostCard({ item: initial }) {
         <button data-testid={`post-like-${item.id}`} onClick={like} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm ${item.liked ? "text-[#E60023]" : "text-[#B0B3B8]"}`}>
           <Heart size={19} fill={item.liked ? "#E60023" : "none"} /> Like
         </button>
-        <button data-testid={`post-comment-${item.id}`} onClick={() => nav(`/media/${item.id}`)} className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm text-[#B0B3B8]">
+        <button data-testid={`post-comment-${item.id}`} onClick={toggleComments} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm ${showComments ? "text-[#4599FF]" : "text-[#B0B3B8]"}`}>
           <MessageCircle size={19} /> Comment
         </button>
         <button data-testid={`post-share-${item.id}`} onClick={share} className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm text-[#B0B3B8]">
           <Share2 size={19} /> Share
         </button>
       </div>
+
+      {showComments && (
+        <div className="border-t border-[#393A3D] px-3 sm:px-4 py-3" data-testid={`comments-section-${item.id}`}>
+          {user ? (
+            <form onSubmit={postComment} className="flex items-center gap-2 mb-3">
+              {user.avatar_url ? (
+                <img src={avatarSrc(user.avatar_url)} alt="" className="w-8 h-8 rounded-full object-cover bg-[#3A3B3C] shrink-0" />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-[#1877F2] flex items-center justify-center text-white text-sm font-semibold shrink-0">{user.username?.[0]?.toUpperCase()}</div>
+              )}
+              <input
+                data-testid={`comment-input-${item.id}`}
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Write a comment…"
+                className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-2 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]"
+              />
+              <button data-testid={`comment-submit-${item.id}`} disabled={posting || !commentText.trim()} className="w-9 h-9 rounded-full bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">
+                {posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+              </button>
+            </form>
+          ) : (
+            <button onClick={() => nav("/login")} className="text-sm text-[#4599FF] hover:underline mb-3">Log in to join the conversation</button>
+          )}
+
+          {comments === null ? (
+            <div className="flex justify-center py-3"><Loader2 className="animate-spin text-[#1877F2]" size={18} /></div>
+          ) : comments.length === 0 ? (
+            <p className="text-[#8A8D91] text-sm py-1">No comments yet — be the first.</p>
+          ) : (
+            <div className="space-y-3">
+              {comments.map((c) => (
+                <div key={c.id} className="flex items-start gap-2 group" data-testid={`comment-${c.id}`}>
+                  {c.avatar_url ? (
+                    <img src={avatarSrc(c.avatar_url)} alt="" className="w-8 h-8 rounded-full object-cover bg-[#3A3B3C] shrink-0" />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB] text-sm font-semibold shrink-0">{c.username?.[0]?.toUpperCase()}</div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="bg-[#3A3B3C] rounded-2xl px-3 py-2 inline-block max-w-full">
+                      <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#E4E6EB] hover:underline">@{c.username}</Link>
+                      <p className="text-sm text-[#E4E6EB] break-words whitespace-pre-wrap">{c.text}</p>
+                    </div>
+                    <span className="text-[11px] text-[#8A8D91] ml-3">{timeAgo(c.created_at)}</span>
+                  </div>
+                  {user && (user.id === c.user_id || user.role === "admin" || user.role === "moderator") && (
+                    <button data-testid={`comment-delete-${c.id}`} onClick={() => deleteComment(c.id)} className="opacity-0 group-hover:opacity-100 text-[#8A8D91] hover:text-[#E60023] transition-all p-1 shrink-0"><Trash2 size={13} /></button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }
