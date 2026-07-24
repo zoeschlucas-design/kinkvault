@@ -169,6 +169,11 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Verified: happy-path job still processes correctly (0→1→2→done). Retry logic engages only under real throttling.
 - Guidance for user: click once for all files; any that still show "skipped" after retries can be re-run with another click. REDEPLOY needed for production.
 
+### 2026-07-24 — Skipped List + Overnight Mode (both DONE, verified in preview)
+- **Skipped List**: `_run_backfill` now records each failed item `{id, title, media_type}` into the job doc's `skipped` array (returned by `/admin/backfill-status`). Admin UI: after a job with failures, a "⚠ <kind>: N skipped — view" bar appears; clicking opens a modal (`skipped-modal`) listing each file with type + id + an "Open" link to its media page so corrupt uploads can be found/re-uploaded. Verified: 2 broken docs surfaced correctly in the modal.
+- **Overnight Mode**: a `Moon` toggle (`overnight-toggle`) in the Content toolbar. When ON, the POST adds `?pace=1`; endpoints run the job single-threaded (`max_workers=1`) with a per-item delay (AI/titles 2.0s, thumbs 1.0s) and tag the job `mode:"overnight"`, pacing calls to completely avoid throttling on huge batches. Verified: `mode=overnight`, sequential processing, correct skipped capture.
+- Backend: `_create_backfill_job(kind,total,mode)`, `_run_backfill(..., pace_seconds)`; payloads now carry `title` for the skipped list. Frontend: `startJob` honours the toggle; `pollJob` stores `skippedItems[kind]`.
+
 
 
 

@@ -5,8 +5,11 @@ import { useAuth } from "../context/AuthContext";
 import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
+  AlertTriangle, ExternalLink, Moon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Switch } from "../components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
@@ -89,6 +92,9 @@ function Content() {
   const [genericTitles, setGenericTitles] = useState(0);
   const [titleBackfilling, setTitleBackfilling] = useState(false);
   const [jobProgress, setJobProgress] = useState({ thumbs: null, ai: null, titles: null }); // {total, processed, failed}
+  const [overnight, setOvernight] = useState(false);
+  const [skippedItems, setSkippedItems] = useState({}); // {kind: [{id,title,media_type}]}
+  const [skipModal, setSkipModal] = useState(null); // kind whose skipped list is open
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,8 +130,10 @@ function Content() {
           load();
           const ok = data.processed - data.failed;
           if (data.failed > 0) {
-            toast.info(`${label}: ${ok} done · ${data.failed} skipped (couldn't be read — corrupt file or unsupported format).`);
+            setSkippedItems((s) => ({ ...s, [kind]: data.skipped || [] }));
+            toast.info(`${label}: ${ok} done · ${data.failed} skipped — click "View skipped" to see which.`);
           } else {
+            setSkippedItems((s) => ({ ...s, [kind]: [] }));
             toast.success(`${label} complete ✓ — ${ok} processed`);
           }
           setTimeout(() => setJobProgress((p) => ({ ...p, [kind]: null })), 2500);
@@ -140,16 +148,18 @@ function Content() {
 
   const startJob = async (endpoint, kind, setActive, label, noneMsg) => {
     setActive(true);
+    setSkippedItems((s) => ({ ...s, [kind]: [] }));
     setJobProgress((p) => ({ ...p, [kind]: { total: 0, processed: 0, failed: 0 } }));
     try {
-      const { data } = await api.post(endpoint);
+      const url = overnight ? `${endpoint}?pace=1` : endpoint;
+      const { data } = await api.post(url);
       if (data.queued === 0) {
         toast.info(noneMsg);
         setActive(false);
         setJobProgress((p) => ({ ...p, [kind]: null }));
         return;
       }
-      toast.success(`${label}: processing ${data.queued} item(s) in the background…`);
+      toast.success(`${label}: processing ${data.queued} item(s) in the background${overnight ? " (overnight mode — slow & steady)" : ""}…`);
       setJobProgress((p) => ({ ...p, [kind]: { total: data.queued, processed: 0, failed: 0 } }));
       pollJob(data.job_id, kind, setActive, label);
     } catch (err) {
@@ -174,6 +184,7 @@ function Content() {
   const remove = (m) => { if (!window.confirm("Remove this content?")) return; act(m.id, async () => { await api.delete(`/media/${m.id}`); setMedia((x) => x.filter((i) => i.id !== m.id)); toast.success("Removed"); }); };
 
   const FILTERS = [["all", "All"], ["image", "Photos"], ["video", "Videos"], ["featured", "Featured"], ["hidden", "Hidden"]];
+  const KIND_LABELS = { ai: "AI tags", titles: "AI names", thumbs: "Thumbnails" };
 
   return (
     <div>
@@ -194,6 +205,15 @@ function Content() {
             <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>{l}</button>
           ))}
         </div>
+        <label
+          data-testid="overnight-toggle-label"
+          title="Process slowly, one file at a time with pacing, to completely avoid Cloudflare/rate-limit throttling. Best for very large batches (leave it running)."
+          className="flex items-center gap-2 px-3 py-2 border border-[#333] text-[10px] font-mono uppercase tracking-wider text-[#a0a0a0] cursor-pointer select-none rounded-none"
+        >
+          <Moon size={13} className={overnight ? "text-[#0ea5e9]" : "text-[#555]"} />
+          Overnight
+          <Switch data-testid="overnight-toggle" checked={overnight} onCheckedChange={setOvernight} />
+        </label>
         <button
           data-testid="generate-thumbnails-btn"
           onClick={backfill}
@@ -225,6 +245,48 @@ function Content() {
           {titleBackfilling ? `Naming…${jobProgress.titles ? ` (${jobProgress.titles.processed}/${jobProgress.titles.total})` : ""}` : `Generate AI Names${genericTitles > 0 ? ` (${genericTitles})` : ""}`}
         </button>
       </div>
+
+      {["ai", "titles", "thumbs"].some((k) => skippedItems[k]?.length) && (
+        <div className="flex flex-wrap items-center gap-3 mb-5 -mt-1" data-testid="skipped-bar">
+          {["ai", "titles", "thumbs"].filter((k) => skippedItems[k]?.length).map((k) => (
+            <button
+              key={k}
+              data-testid={`view-skipped-${k}`}
+              onClick={() => setSkipModal(k)}
+              className="flex items-center gap-2 px-3 py-2 border border-[#F1A817] text-[#F1A817] hover:bg-[#F1A817]/10 transition-colors text-[10px] font-mono uppercase tracking-wider"
+            >
+              <AlertTriangle size={13} /> {KIND_LABELS[k]}: {skippedItems[k].length} skipped — view
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={!!skipModal} onOpenChange={(o) => !o && setSkipModal(null)}>
+        <DialogContent className="bg-[#242526] border-[#393A3D] text-[#E4E6EB] max-w-lg" data-testid="skipped-modal">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle size={18} className="text-[#F1A817]" /> Skipped files{skipModal ? ` — ${KIND_LABELS[skipModal]}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-[#B0B3B8] text-sm">
+            These files couldn't be processed — usually a corrupt upload or a format that can't be read.
+            Open one to review or re-upload it. Re-running the job will retry them automatically.
+          </p>
+          <div className="max-h-[52vh] overflow-y-auto custom-scrollbar divide-y divide-[#393A3D] -mx-1 px-1">
+            {(skippedItems[skipModal] || []).map((it) => (
+              <div key={it.id} className="flex items-center justify-between gap-3 py-2.5" data-testid={`skipped-item-${it.id}`}>
+                <div className="min-w-0">
+                  <p className="text-sm text-[#E4E6EB] truncate">{it.title || "Untitled"}</p>
+                  <p className="text-[11px] text-[#8A8D91] font-mono truncate">{it.media_type} · {it.id}</p>
+                </div>
+                <Link to={`/media/${it.id}`} target="_blank" rel="noreferrer" className="shrink-0 flex items-center gap-1 text-[#4599FF] text-xs hover:underline">
+                  <ExternalLink size={13} /> Open
+                </Link>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {loading ? (
         <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#e50000]" size={28} /></div>

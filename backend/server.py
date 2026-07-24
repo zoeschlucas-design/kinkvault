@@ -1822,19 +1822,24 @@ async def admin_purge_user_media(user_id: str, admin: dict = Depends(require_adm
     res = await db.media.update_many({"author_id": user_id}, {"$set": {"is_deleted": True}})
     return {"ok": True, "removed": res.modified_count}
 
-def _create_backfill_job(kind: str, total: int) -> str:
+def _create_backfill_job(kind: str, total: int, mode: str = "fast") -> str:
     job_id = uuid.uuid4().hex
     sync_db().backfill_jobs.insert_one({
         "job_id": job_id, "kind": kind, "total": total, "processed": 0, "failed": 0,
+        "skipped": [], "mode": mode,
         "status": "running" if total > 0 else "done",
         "created_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc),
     })
     return job_id
 
-def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 4):
-    """Run `worker(item)->bool` over payload in parallel, tracking live progress in
-    the backfill_jobs doc so the client shows real progress (no guessing)."""
+def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0):
+    """Run `worker(item)->bool` over payload, tracking live progress + the list of
+    skipped (failed) items in the backfill_jobs doc.
+    - Fast mode: parallel via ThreadPoolExecutor.
+    - Overnight/paced mode (pace_seconds>0 or max_workers<=1): strictly sequential with a
+      delay between items to stay well under the LLM proxy's rate limit."""
     from concurrent.futures import ThreadPoolExecutor
+    import time as _t
     sync = sync_db()
     def one(m):
         ok = False
@@ -1842,14 +1847,21 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 4):
             ok = bool(worker(m))
         except Exception as e:
             logger.error(f"Backfill item failed {m.get('id')}: {e}")
-        sync.backfill_jobs.update_one(
-            {"job_id": job_id},
-            {"$inc": {"processed": 1, "failed": 0 if ok else 1},
-             "$set": {"updated_at": datetime.now(timezone.utc)}},
-        )
+        upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1},
+               "$set": {"updated_at": datetime.now(timezone.utc)}}
+        if not ok:
+            upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
+                                        "media_type": m.get("media_type", "image")}}
+        sync.backfill_jobs.update_one({"job_id": job_id}, upd)
     try:
-        with ThreadPoolExecutor(max_workers=max_workers) as ex:
-            list(ex.map(one, payload))
+        if pace_seconds > 0 or max_workers <= 1:
+            for m in payload:
+                one(m)
+                if pace_seconds > 0:
+                    _t.sleep(pace_seconds)
+        else:
+            with ThreadPoolExecutor(max_workers=max_workers) as ex:
+                list(ex.map(one, payload))
     finally:
         sync.backfill_jobs.update_one(
             {"job_id": job_id},
@@ -1878,15 +1890,16 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     return j
 
 @api_router.post("/admin/backfill-thumbnails")
-async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500):
+async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500, pace: bool = False):
     items = await db.media.find(
         {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}
     ).limit(limit).to_list(limit)
-    payload = [{"id": str(m["_id"]), "author_id": m["author_id"],
+    payload = [{"id": str(m["_id"]), "author_id": m["author_id"], "title": m.get("title"),
                 "storage_path": m["storage_path"], "media_type": m.get("media_type", "image")} for m in items]
-    job_id = _create_backfill_job("thumbnails", len(payload))
+    job_id = _create_backfill_job("thumbnails", len(payload), "overnight" if pace else "fast")
     if payload:
-        background_tasks.add_task(_run_backfill, job_id, payload, _thumb_worker, 5)
+        workers = 1 if pace else 5
+        background_tasks.add_task(_run_backfill, job_id, payload, _thumb_worker, workers, 1.0 if pace else 0.0)
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 @api_router.get("/admin/thumbnails-missing")
@@ -1895,15 +1908,16 @@ async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 @api_router.post("/admin/backfill-ai")
-async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000):
+async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000, pace: bool = False):
     items = await db.media.find(
         {"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}}
     ).limit(limit).to_list(limit)
-    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
                 "media_type": m.get("media_type", "image")} for m in items]
-    job_id = _create_backfill_job("ai", len(payload))
+    job_id = _create_backfill_job("ai", len(payload), "overnight" if pace else "fast")
     if payload:
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 3)
+        workers = 1 if pace else 3
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0)
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 @api_router.get("/admin/ai-missing")
@@ -1920,18 +1934,19 @@ async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 @api_router.post("/admin/backfill-titles")
-async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000):
+async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000, pace: bool = False):
     """Generate AI titles for media whose current title looks generic / system-given
     (IMG_1234, VID_0001, DSC..., 'Imported media', mostly-numeric, hex/uuid, etc.)."""
     docs = await db.media.find(
         {"is_deleted": {"$ne": True}}, {"title": 1, "storage_path": 1, "media_type": 1}
     ).limit(5000).to_list(5000)
-    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"],
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
                 "media_type": m.get("media_type", "image")}
                for m in docs if _is_generic_title(m.get("title", ""))][:limit]
-    job_id = _create_backfill_job("titles", len(payload))
+    job_id = _create_backfill_job("titles", len(payload), "overnight" if pace else "fast")
     if payload:
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, 3)
+        workers = 1 if pace else 3
+        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0)
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 # ---------------------------------------------------------------------------
