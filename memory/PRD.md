@@ -177,6 +177,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 ### 2026-07-24 — Inline comments on the feed (DONE, verified in preview)
 - `PostCard.jsx`: the "Comment" button now expands an inline comment section under the card instead of navigating away. Loads `/media/{id}/comments` on first open, shows a rounded composer (avatar + input + send) for logged-in users, a "Log in to comment" prompt otherwise, and the comment list (avatar, @username link, text, relative time) with delete for the author/staff. Posting updates the card's `comments_count` live; a locked post surfaces a "Comments are locked" toast (403). Uses existing endpoints — no backend change. Verified E2E: expanded, posted, comment rendered instantly, count updated, button highlights active.
 
+### 2026-07-24 — Comment replies + likes (DONE, verified in preview)
+- Backend (`server.py`): comments gained `parent_id` (one-level threads — a reply-to-a-reply auto-attaches to the top-level parent) and a `likes` array. `CommentReq` accepts optional `parent_id`. `GET /media/{id}/comments` now returns `parent_id`, `likes_count`, `liked` (per current viewer via `optional_user`). New `POST /comments/{id}/like` toggles a like. Verified via curl: top comment + nested reply (correct parent_id) + like toggle (liked/likes_count).
+- Frontend: new shared `components/CommentThread.jsx` — loads + builds the tree, top-level composer, per-comment Heart (like) + Reply (inline reply composer) + delete (author/staff). Top-level comments sort by likes desc then newest; replies chronological. Now used by BOTH the feed `PostCard` (inline) and `MediaDetail` (replacing its old crimson comment block), so replies/likes work everywhere. Verified E2E on the detail page: liked comment shows red heart + count, reply nests under parent, reply composer opens.
+
 
 
 

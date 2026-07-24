@@ -553,6 +553,7 @@ class LoginReq(BaseModel):
 
 class CommentReq(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
+    parent_id: Optional[str] = None
 
 class ProfileUpdateReq(BaseModel):
     display_name: Optional[str] = None
@@ -1637,14 +1638,19 @@ async def track_view(media_id: str, req: ViewReq, request: Request):
 
 
 @api_router.get("/media/{media_id}/comments")
-async def get_comments(media_id: str):
-    rows = await db.comments.find({"media_id": media_id}).sort([("created_at", -1)]).to_list(500)
+async def get_comments(media_id: str, request: Request):
+    cu = await optional_user(request)
+    uid = str(cu["_id"]) if cu else None
+    rows = await db.comments.find({"media_id": media_id}).sort([("created_at", -1)]).to_list(1000)
     return [{
         "id": str(r["_id"]),
         "text": r["text"],
         "user_id": r["user_id"],
         "username": r.get("username"),
         "avatar_url": r.get("avatar_url"),
+        "parent_id": r.get("parent_id"),
+        "likes_count": len(r.get("likes", [])),
+        "liked": bool(uid and uid in r.get("likes", [])),
         "created_at": r.get("created_at"),
     } for r in rows]
 
@@ -1655,18 +1661,45 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
         raise HTTPException(status_code=404, detail="Not found")
     if media.get("comments_locked") and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Comments are locked on this post")
+    parent_id = None
+    if req.parent_id:
+        parent = await db.comments.find_one({"_id": ObjectId(req.parent_id), "media_id": media_id})
+        if not parent:
+            raise HTTPException(status_code=404, detail="Parent comment not found")
+        # only one level of nesting: a reply to a reply attaches to the top-level thread
+        parent_id = parent.get("parent_id") or req.parent_id
     doc = {
         "media_id": media_id,
         "user_id": str(user["_id"]),
         "username": user["username"],
         "avatar_url": user.get("avatar_url"),
         "text": req.text.strip(),
+        "parent_id": parent_id,
+        "likes": [],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     res = await db.comments.insert_one(doc)
     await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"comments_count": 1}})
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
-            "username": doc["username"], "avatar_url": doc["avatar_url"], "created_at": doc["created_at"]}
+            "username": doc["username"], "avatar_url": doc["avatar_url"],
+            "parent_id": parent_id, "likes_count": 0, "liked": False, "created_at": doc["created_at"]}
+
+@api_router.post("/comments/{comment_id}/like")
+async def like_comment(comment_id: str, user: dict = Depends(get_current_user)):
+    c = await db.comments.find_one({"_id": ObjectId(comment_id)})
+    if not c:
+        raise HTTPException(status_code=404, detail="Not found")
+    uid = str(user["_id"])
+    likes = c.get("likes", [])
+    if uid in likes:
+        await db.comments.update_one({"_id": c["_id"]}, {"$pull": {"likes": uid}})
+        liked = False
+        count = len(likes) - 1
+    else:
+        await db.comments.update_one({"_id": c["_id"]}, {"$addToSet": {"likes": uid}})
+        liked = True
+        count = len(likes) + 1
+    return {"liked": liked, "likes_count": max(0, count)}
 
 @api_router.delete("/comments/{comment_id}")
 async def delete_comment(comment_id: str, user: dict = Depends(get_current_user)):

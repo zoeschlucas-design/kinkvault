@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
+import CommentThread from "../components/CommentThread";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,9 +12,6 @@ export default function MediaDetail() {
   const nav = useNavigate();
   const { user } = useAuth();
   const [media, setMedia] = useState(null);
-  const [comments, setComments] = useState([]);
-  const [text, setText] = useState("");
-  const [posting, setPosting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [eTitle, setETitle] = useState("");
   const [eDesc, setEDesc] = useState("");
@@ -24,40 +22,12 @@ export default function MediaDetail() {
 
   useEffect(() => {
     api.get(`/media/${id}`).then(({ data }) => setMedia(data)).catch(() => nav("/"));
-    api.get(`/media/${id}/comments`).then(({ data }) => setComments(data)).catch(() => {});
   }, [id, nav]);
 
   const like = async () => {
     if (!user) return nav("/login");
     const { data } = await api.post(`/media/${id}/like`);
     setMedia((m) => ({ ...m, liked: data.liked, likes_count: data.likes_count }));
-  };
-
-  const submitComment = async (e) => {
-    e.preventDefault();
-    if (!user) return nav("/login");
-    if (!text.trim()) return;
-    setPosting(true);
-    try {
-      const { data } = await api.post(`/media/${id}/comments`, { text });
-      setComments((c) => [data, ...c]);
-      setText("");
-      setMedia((m) => ({ ...m, comments_count: m.comments_count + 1 }));
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-    } finally {
-      setPosting(false);
-    }
-  };
-
-  const delComment = async (cid) => {
-    try {
-      await api.delete(`/comments/${cid}`);
-      setComments((c) => c.filter((x) => x.id !== cid));
-      setMedia((m) => ({ ...m, comments_count: Math.max(0, m.comments_count - 1) }));
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail));
-    }
   };
 
   const del = async () => {
@@ -239,36 +209,11 @@ export default function MediaDetail() {
 
           <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#222]" />
 
-          {media.comments_locked ? (
-            <div data-testid="comments-locked" className="flex items-center gap-2 text-[#a0a0a0] font-mono text-xs border border-[#222] bg-[#0a0a0a] px-4 py-3 mb-5"><Lock size={14} /> Comments are locked on this post.</div>
-          ) : (
-            <form onSubmit={submitComment} className="mb-5">
-              <div className="flex gap-2">
-                <input data-testid="comment-input" value={text} onChange={(e) => setText(e.target.value)} placeholder={user ? "Add a comment…" : "Login to comment"} disabled={!user} className="flex-1 bg-[#111] border border-[#222] text-white text-sm px-4 py-2.5 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none disabled:opacity-50" />
-                <button data-testid="comment-submit" disabled={posting || !user} className="bg-[#e50000] text-white px-4 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50">{posting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}</button>
-              </div>
-            </form>
-          )}
-
-          <div className="space-y-4" data-testid="comments-list">
-            {comments.map((c) => (
-              <div key={c.id} className="flex gap-3 group">
-                {c.avatar_url ? (
-                  <img src={avatarSrc(c.avatar_url)} alt={c.username} className="w-8 h-8 object-cover border border-[#222] shrink-0" />
-                ) : (
-                  <div className="w-8 h-8 bg-[#1a1a1a] border border-[#222] flex items-center justify-center font-heading text-[#a0a0a0] text-xs shrink-0">{c.username?.[0]?.toUpperCase()}</div>
-                )}
-                <div className="flex-1">
-                  <Link to={`/u/${c.username}`} className="font-mono text-[11px] text-white hover:text-[#e50000] transition-colors">@{c.username}</Link>
-                  <p className="text-[#cdcdcd] text-sm">{c.text}</p>
-                </div>
-                {user && (isStaff || c.user_id === user.id) && (
-                  <button data-testid={`comment-delete-${c.id}`} onClick={() => delComment(c.id)} className="opacity-0 group-hover:opacity-100 text-[#555] hover:text-[#e50000] transition-all p-1"><Trash2 size={13} /></button>
-                )}
-              </div>
-            ))}
-            {comments.length === 0 && <p className="text-[#555] text-sm font-mono">No comments yet.</p>}
-          </div>
+          <CommentThread
+            mediaId={id}
+            locked={media.comments_locked}
+            onCountChange={(d) => setMedia((m) => ({ ...m, comments_count: Math.max(0, (m.comments_count || 0) + d) }))}
+          />
         </div>
       </div>
     </div>
