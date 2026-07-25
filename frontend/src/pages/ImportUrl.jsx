@@ -50,7 +50,7 @@ export default function ImportUrl() {
       let norm = [];
       if (mode === "url") {
         if (!url.trim()) { toast.error("Paste a URL to scan"); return; }
-        const { data } = await api.post("/scrape/preview", { url, limit: 30, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
+        const { data } = await api.post("/scrape/preview", { url, limit: 200, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: `u${it.index}`, title: it.title || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: it.duration, sub: it.uploader, raw: it }));
       } else if (mode === "page") {
@@ -65,10 +65,21 @@ export default function ImportUrl() {
         norm = data.items.map((it) => ({ key: it.file_id, title: it.name || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: null, sub: fmtSize(it.size), raw: it }));
       }
       setItems(norm);
-      if (norm.length === 1) setSelected(new Set([norm[0].key]));
-      else if (norm.length <= 20) setSelected(new Set(norm.map((i) => i.key))); // small batch: preselect all
-      else setSelected(new Set()); // large folder: start empty to avoid accidental huge imports
-      toast.success(`Found ${norm.length} item${norm.length === 1 ? "" : "s"}`);
+      if (mode === "url") {
+        // channel / playlist / model page → auto-select every video for one-tap mass import
+        setSelected(new Set(norm.map((i) => i.key)));
+        if (norm.length > 1) toast.success(`Playlist detected — all ${norm.length} videos selected. Tap Import to grab them all.`);
+        else toast.success(`Found ${norm.length} item`);
+      } else if (norm.length === 1) {
+        setSelected(new Set([norm[0].key]));
+        toast.success("Found 1 item");
+      } else if (norm.length <= 20) {
+        setSelected(new Set(norm.map((i) => i.key))); // small batch: preselect all
+        toast.success(`Found ${norm.length} items`);
+      } else {
+        setSelected(new Set()); // large folder: start empty to avoid accidental huge imports
+        toast.success(`Found ${norm.length} items — select the ones you want`);
+      }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Scan failed");
     } finally {
@@ -83,6 +94,7 @@ export default function ImportUrl() {
   const doImport = async () => {
     const chosen = items.filter((i) => selected.has(i.key)).map((i) => i.raw);
     if (chosen.length === 0) return toast.error("Select at least one item");
+    if (chosen.length > 50 && !window.confirm(`Import all ${chosen.length} items? Large batches download in the background and can take a while.`)) return;
     setImporting(true);
     try {
       let data;
@@ -123,7 +135,7 @@ export default function ImportUrl() {
 
       {mode === "url" ? (
         <>
-          <p className="text-[#a0a0a0] text-sm mb-3 max-w-2xl">Paste a link to a video, or to a channel / model / playlist / tag page. Pick what you want — it's auto-tagged on import.</p>
+          <p className="text-[#a0a0a0] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#cdcdcd]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
           <div className="flex flex-wrap items-center gap-1.5 mb-6" data-testid="import-url-supported">
             <Globe size={12} className="text-[#555]" />
             {POPULAR.map((s) => (<span key={s} className="font-mono text-[9px] uppercase tracking-wider text-[#666] border border-[#1a1a1a] bg-[#0d0d0d] px-2 py-0.5">{s}</span>))}

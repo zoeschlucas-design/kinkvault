@@ -1016,13 +1016,13 @@ class ScrapeImportReq(BaseModel):
 
 @api_router.post("/scrape/preview")
 async def scrape_preview(req: ScrapePreviewReq, user: dict = Depends(get_current_user)):
-    res = await run_in_threadpool(scraper.preview, req.url, req.cookies, min(req.limit, 50),
+    res = await run_in_threadpool(scraper.preview, req.url, req.cookies, min(req.limit, 300),
                                   req.username, req.password)
     return res
 
 @api_router.post("/scrape/import")
 async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
-    items = [i.model_dump() for i in req.items][:30]
+    items = [i.model_dump() for i in req.items][:200]
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
     background_tasks.add_task(_scrape_import_job, items, req.cookies, req.tags or "",

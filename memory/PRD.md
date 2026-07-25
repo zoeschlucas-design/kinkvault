@@ -217,6 +217,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Frontend `ImportUrl.jsx` (url mode only): collapsible "Sign in to the site" panel (testids `import-url-login-toggle`, `import-url-site-user`, `import-url-site-pass`) — credentials used only for the request, never stored. Shows "Site login attached" when filled.
 - Verified: preview with the new fields returns 200 on a public video (creds ignored gracefully); UI panel renders, no console errors. NOT verifiable here: actual login to a real members-only site (site-specific; yt-dlp only supports login for a subset of sites — clearly stated in the UI). Works in production without the heavy browser (lightweight).
 
+### 2026-07-25 — Bulk Playlist Grab (DONE, verified)
+- Paste a channel / playlist / model / tag URL on Import → From URL and every video is auto-selected for one-tap mass import.
+- Backend: `/scrape/preview` limit cap raised 50→300; `/scrape/import` item cap raised 30→200.
+- Frontend `ImportUrl.jsx`: url-mode preview now fetches up to 200; on results it **auto-selects ALL** items (channel/playlist) instead of the old empty-on-large guard; shows a "Playlist detected — all N videos selected" toast; `doImport` asks for confirmation when >50 items are selected (large background batch). Description updated to advertise the feature.
+- Verified: public YouTube playlist → 20 videos fetched, grid rendered with thumbnails, all 20 auto-selected ("20/20 selected", "IMPORT 20"). No functional console errors.
+
 
 
 
