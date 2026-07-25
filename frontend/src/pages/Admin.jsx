@@ -183,6 +183,27 @@ function Content() {
   const lock = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/lock-comments`, { value: !m.comments_locked }); patch(m.id, { comments_locked: !m.comments_locked }); toast.success(!m.comments_locked ? "Comments locked" : "Comments unlocked"); });
   const remove = (m) => { if (!window.confirm("Remove this content?")) return; act(m.id, async () => { await api.delete(`/media/${m.id}`); setMedia((x) => x.filter((i) => i.id !== m.id)); toast.success("Removed"); }); };
 
+  const [purgingSkipped, setPurgingSkipped] = useState(false);
+  const deleteAllSkipped = async (kind) => {
+    const ids = (skippedItems[kind] || []).map((it) => it.id);
+    if (ids.length === 0) return;
+    if (!window.confirm(`Permanently remove all ${ids.length} skipped/corrupt file${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
+    setPurgingSkipped(true);
+    try {
+      const { data } = await api.post("/admin/delete-media", { ids });
+      const gone = new Set(ids);
+      setMedia((x) => x.filter((i) => !gone.has(i.id)));
+      setSkippedItems((s) => ({ ...s, [kind]: [] }));
+      setSkipModal(null);
+      toast.success(`Removed ${data.deleted} skipped file${data.deleted === 1 ? "" : "s"}`);
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't remove files");
+    } finally {
+      setPurgingSkipped(false);
+    }
+  };
+
   const FILTERS = [["all", "All"], ["image", "Photos"], ["video", "Videos"], ["featured", "Featured"], ["hidden", "Hidden"]];
   const KIND_LABELS = { ai: "AI tags", titles: "AI names", thumbs: "Thumbnails" };
 
@@ -285,6 +306,19 @@ function Content() {
               </div>
             ))}
           </div>
+          {(skippedItems[skipModal] || []).length > 0 && (
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#393A3D]">
+              <span className="text-[11px] text-[#8A8D91]">{(skippedItems[skipModal] || []).length} file{(skippedItems[skipModal] || []).length === 1 ? "" : "s"} couldn't be processed</span>
+              <button
+                data-testid="delete-all-skipped-btn"
+                onClick={() => deleteAllSkipped(skipModal)}
+                disabled={purgingSkipped}
+                className="flex items-center gap-2 bg-[#E60023] hover:bg-[#ff1a3d] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-md transition-colors"
+              >
+                {purgingSkipped ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Remove all skipped files
+              </button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 

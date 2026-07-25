@@ -1649,6 +1649,23 @@ async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
     return {"ok": True}
 
+class BulkIdsReq(BaseModel):
+    ids: List[str]
+
+@api_router.post("/admin/delete-media")
+async def admin_bulk_delete(req: BulkIdsReq, staff: dict = Depends(require_staff)):
+    """Soft-delete many media items at once (used by the skipped-list cleanup)."""
+    oids = []
+    for i in (req.ids or []):
+        try:
+            oids.append(ObjectId(i))
+        except Exception:
+            pass
+    if not oids:
+        return {"ok": True, "deleted": 0}
+    res = await db.media.update_many({"_id": {"$in": oids}}, {"$set": {"is_deleted": True}})
+    return {"ok": True, "deleted": res.modified_count}
+
 @api_router.post("/media/{media_id}/reanalyze")
 async def reanalyze_media(media_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Re-run AI auto-tagging on a single media item. Owner or staff only."""
@@ -1937,6 +1954,105 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
         out.append(s)
     return out
 
+
+@api_router.get("/recommendations")
+async def recommendations(request: Request, limit: int = 10):
+    """A personalized 'Recommended for you' row for the home feed.
+    Uses the viewer's likes + engaged watches to build a taste profile;
+    falls back to popular public media for guests / cold-start."""
+    from collections import Counter
+    cu = await optional_user(request)
+    base = {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}}
+
+    taste_tags, taste_cats = Counter(), Counter()
+    liked_ids, self_id = set(), None
+    if cu:
+        self_id = str(cu["_id"])
+        liked = await db.likes.find({"user_id": self_id}).limit(300).to_list(300)
+        liked_ids = {l["media_id"] for l in liked}
+        watched = await db.watch_events.find({"viewer_id": self_id, "dwell_ms": {"$gte": 3000}}).sort("updated_at", -1).limit(200).to_list(200)
+        oids = []
+        for x in {*liked_ids, *(w["media_id"] for w in watched)}:
+            try:
+                oids.append(ObjectId(x))
+            except Exception:
+                pass
+        if oids:
+            for tm in await db.media.find({"_id": {"$in": oids}}, {"tags": 1, "category": 1}).to_list(500):
+                for t in (tm.get("tags") or []):
+                    taste_tags[t] += 1
+                if tm.get("category"):
+                    taste_cats[tm["category"]] += 1
+
+    taste_tag_set = {t for t, _ in taste_tags.most_common(40)}
+    taste_cat_set = {c for c, _ in taste_cats.most_common(8)}
+
+    if taste_tag_set or taste_cat_set:
+        q = {**base, "$or": [{"tags": {"$in": list(taste_tag_set)}}, {"category": {"$in": list(taste_cat_set)}}]}
+        candidates = await db.media.find(q).sort([("likes_count", -1), ("views", -1)]).limit(200).to_list(200)
+    else:
+        candidates = await db.media.find(base).sort([("likes_count", -1), ("views", -1)]).limit(limit * 3).to_list(limit * 3)
+
+    def score(m):
+        s = 0.0
+        mtags = set(m.get("tags", []) or [])
+        s += 2.0 * len(mtags.intersection(taste_tag_set))
+        if m.get("category") in taste_cat_set:
+            s += 1.5
+        s += min(m.get("likes_count", 0), 30) * 0.05 + min(m.get("views", 0), 200) * 0.005
+        return s
+
+    out = []
+    seen = set()
+    for m in sorted(candidates, key=score, reverse=True):
+        mid = str(m["_id"])
+        if mid in seen or mid in liked_ids:
+            continue
+        if self_id and m.get("author_id") == self_id:
+            continue
+        seen.add(mid)
+        s = serialize_media(m, liked=mid in liked_ids)
+        s["url"] = media_url(m["storage_path"])
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
+@api_router.get("/users/suggested")
+async def suggested_users(request: Request, limit: int = 5):
+    """'People to follow' — active creators the viewer isn't following yet,
+    ranked by follower count then post count."""
+    cu = await optional_user(request)
+    following, self_id = set(), None
+    if cu:
+        self_id = str(cu["_id"])
+        fol = await db.follows.find({"follower_id": self_id}).to_list(5000)
+        following = {f["following_id"] for f in fol}
+
+    # authors that have public media
+    author_ids = await db.media.distinct("author_id", {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}})
+    cand = [a for a in author_ids if a and a != self_id and a not in following]
+    out = []
+    for aid in cand:
+        try:
+            u = await db.users.find_one({"_id": ObjectId(aid)})
+        except Exception:
+            u = None
+        if not u or u.get("banned"):
+            continue
+        followers = await db.follows.count_documents({"following_id": aid})
+        posts = await db.media.count_documents({"author_id": aid, "is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}})
+        out.append({
+            "id": aid,
+            "username": u.get("username"),
+            "display_name": u.get("display_name") or u.get("username"),
+            "avatar_url": u.get("avatar_url"),
+            "followers": followers,
+            "posts": posts,
+        })
+    out.sort(key=lambda x: (x["followers"], x["posts"]), reverse=True)
+    return out[:limit]
 
 # ---------------------------------------------------------------------------
 # Profiles & follow

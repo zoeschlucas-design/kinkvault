@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight } from "lucide-react";
+import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight, Award } from "lucide-react";
 import { toast } from "sonner";
 
 function timeAgo(iso) {
@@ -28,11 +28,16 @@ function renderText(text) {
   );
 }
 
-function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply }) {
+function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop }) {
   return (
     <div className={`flex items-start gap-2 group ${isReply ? "mt-2" : ""}`} data-testid={`comment-${c.id}`}>
       <Avatar src={c.avatar_url} name={c.username} size={isReply ? 28 : 32} />
       <div className="flex-1 min-w-0">
+        {isTop && (
+          <div data-testid={`comment-top-badge-${c.id}`} className="inline-flex items-center gap-1 mb-1 px-2 py-0.5 rounded-full bg-[#E60023]/15 text-[#FF5C7A] text-[10px] font-bold uppercase tracking-wider">
+            <Award size={11} /> Top comment
+          </div>
+        )}
         <div className="bg-[#3A3B3C] rounded-2xl px-3 py-2 inline-block max-w-full">
           <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#E4E6EB] hover:underline">@{c.username}</Link>
           <p className="text-sm text-[#E4E6EB] break-words whitespace-pre-wrap">{renderText(c.text)}</p>
@@ -76,7 +81,9 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
     const byParent = {};
     list.filter((c) => c.parent_id).forEach((c) => { (byParent[c.parent_id] ||= []).push(c); });
     Object.values(byParent).forEach((arr) => arr.sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
-    return { tops, byParent };
+    // the single most-liked top-level comment (needs at least 2 likes to stand out)
+    const topId = tops.length > 1 && tops[0].likes_count >= 2 ? tops[0].id : null;
+    return { tops, byParent, topId };
   }, [comments]);
 
   const post = async (e, parentId = null, value, done) => {
@@ -137,7 +144,7 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
         <div className="space-y-4">
           {tree.tops.map((c) => (
             <div key={c.id}>
-              <CommentRow c={c} canDelete={canDelete(c)} onLike={like} onReply={setReplyTo} onDelete={del} />
+              <CommentRow c={c} canDelete={canDelete(c)} onLike={like} onReply={setReplyTo} onDelete={del} isTop={c.id === tree.topId} />
               {/* replies */}
               {(tree.byParent[c.id] || []).length > 0 && (
                 <div className="ml-8 pl-3 border-l border-[#393A3D] mt-1">

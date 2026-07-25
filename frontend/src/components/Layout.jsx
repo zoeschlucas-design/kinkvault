@@ -6,7 +6,7 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -134,6 +134,48 @@ function MobileBottomNav({ unread }) {
   );
 }
 
+function SuggestedPeople() {
+  const { user } = useAuth();
+  const [people, setPeople] = useState([]);
+  const [followed, setFollowed] = useState({}); // id -> bool
+  const [busy, setBusy] = useState({});
+  useEffect(() => {
+    api.get("/users/suggested", { params: { limit: 5 } }).then(({ data }) => setPeople(data || [])).catch(() => {});
+  }, []);
+  const follow = async (p) => {
+    if (!user) { window.location.href = "/login"; return; }
+    setBusy((b) => ({ ...b, [p.id]: true }));
+    try {
+      await api.post(`/users/${p.id}/follow`);
+      setFollowed((f) => ({ ...f, [p.id]: true }));
+    } catch { /* noop */ }
+    finally { setBusy((b) => ({ ...b, [p.id]: false })); }
+  };
+  const visible = people.filter((p) => !followed[p.id]);
+  if (visible.length === 0) return null;
+  return (
+    <div className="bg-[#242526] border border-[#393A3D] rounded-xl p-4" data-testid="rail-suggested-people">
+      <h3 className="text-[#E4E6EB] font-semibold text-[15px] mb-3 flex items-center gap-2"><Users size={17} className="text-[#1877F2]" /> People to follow</h3>
+      <div className="flex flex-col gap-3">
+        {visible.map((p) => (
+          <div key={p.id} className="flex items-center gap-2" data-testid={`suggested-user-${p.id}`}>
+            <Link to={`/u/${p.username}`} className="shrink-0">
+              <Avatar src={p.avatar_url} name={p.username} size={38} />
+            </Link>
+            <Link to={`/u/${p.username}`} className="flex-1 min-w-0">
+              <p className="text-[13px] font-semibold text-[#E4E6EB] truncate hover:underline">{p.display_name}</p>
+              <p className="text-[11px] text-[#8A8D91] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
+            </Link>
+            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
+              <UserPlus size={13} /> Follow
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function RightRail() {
   const [tags, setTags] = useState([]);
   useEffect(() => {
@@ -141,6 +183,7 @@ export function RightRail() {
   }, []);
   return (
     <div className="flex flex-col gap-4 py-4">
+      <SuggestedPeople />
       <div className="bg-[#242526] border border-[#393A3D] rounded-xl p-4">
         <h3 className="text-[#E4E6EB] font-semibold text-[15px] mb-3 flex items-center gap-2"><Flame size={17} className="text-[#E60023]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">

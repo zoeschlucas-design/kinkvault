@@ -4,9 +4,37 @@ import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
 import { RightRail } from "../components/Layout";
-import { Loader2, ImagePlus, Link2, Sparkles } from "lucide-react";
+import { Loader2, ImagePlus, Link2, Sparkles, Film } from "lucide-react";
 
 const PAGE = 8;
+
+function RecommendedRow() {
+  const [recs, setRecs] = useState([]);
+  useEffect(() => {
+    api.get("/recommendations", { params: { limit: 12 } }).then(({ data }) => setRecs(data || [])).catch(() => {});
+  }, []);
+  if (recs.length === 0) return null;
+  return (
+    <div data-testid="feed-recommendations" className="bg-[#242526] border border-[#393A3D] rounded-xl p-3 sm:p-4 mb-4">
+      <h3 className="text-[#E4E6EB] font-semibold text-[15px] mb-3 flex items-center gap-2">
+        <Sparkles size={17} className="text-[#1877F2]" /> Recommended for you
+      </h3>
+      <div className="flex gap-3 overflow-x-auto pb-1 custom-scrollbar -mx-1 px-1">
+        {recs.map((m) => (
+          <Link key={m.id} to={`/media/${m.id}`} data-testid={`rec-item-${m.id}`} className="group shrink-0 w-[130px]">
+            <div className="relative w-[130px] h-[170px] rounded-lg overflow-hidden bg-[#18191A] border border-[#393A3D]">
+              <img src={m.thumb_url || m.url} alt={m.title || ""} loading="lazy" className="w-full h-full object-cover transition-transform group-hover:scale-105" />
+              {m.media_type === "video" && (
+                <div className="absolute top-1.5 left-1.5 bg-black/70 rounded px-1 py-0.5 flex items-center gap-1"><Film size={10} className="text-white" /></div>
+              )}
+            </div>
+            <p className="text-[12px] text-[#E4E6EB] mt-1.5 line-clamp-2 leading-tight group-hover:text-white">{m.title || "Untitled"}</p>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Composer() {
   const { user } = useAuth();
@@ -101,6 +129,7 @@ export default function Feed() {
     <div className="flex justify-center gap-6 px-2 sm:px-4 py-4">
       <div className="w-full max-w-[600px]" data-testid="feed-column">
         <Composer />
+        <RecommendedRow />
         {loading ? (
           <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#1877F2]" size={30} /></div>
         ) : items.length === 0 ? (

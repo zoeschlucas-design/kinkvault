@@ -126,23 +126,25 @@ export default function ImportUrl() {
             {POPULAR.map((s) => (<span key={s} className="font-mono text-[9px] uppercase tracking-wider text-[#666] border border-[#1a1a1a] bg-[#0d0d0d] px-2 py-0.5">{s}</span>))}
           </div>
         </>
+      ) : mode === "page" ? (
+        <p className="text-[#a0a0a0] text-sm mb-6 max-w-2xl">Paste any web page URL. We'll scan its HTML and list <b>every image & video</b> we find on it — pick what you want and it's auto-tagged on import. For login-only pages, add your cookies below.</p>
       ) : (
         <p className="text-[#a0a0a0] text-sm mb-6 max-w-2xl">Paste a Google Drive <b>folder</b> link. The folder must be shared as <span className="font-mono text-[#cdcdcd]">"Anyone with the link"</span>. We'll pull every photo & video (including subfolders) — pick what you want and it's auto-tagged on import.</p>
       )}
 
       <form onSubmit={scan} className="space-y-3 mb-6">
         <div className="flex gap-2">
-          {mode === "url" ? (
-            <input data-testid="import-url-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…  (a video, channel, playlist)" className="flex-1 bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-sm" />
-          ) : (
+          {mode === "drive" ? (
             <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-sm" />
+          ) : (
+            <input data-testid="import-url-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#111] border border-[#222] text-white px-4 py-3 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-sm" />
           )}
           <button data-testid="import-url-scan-btn" disabled={scanning} className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-6 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50 flex items-center gap-2">
             {scanning ? <Loader2 className="animate-spin" size={16} /> : <Search size={16} />} Scan
           </button>
         </div>
 
-        {mode === "url" && (
+        {(mode === "url" || mode === "page") && (
           <>
             <button type="button" onClick={() => setShowConnect((s) => !s)} data-testid="import-url-connect-toggle" className="flex items-center gap-1.5 text-[#a0a0a0] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
               <ChevronDown size={13} className={`transition-transform ${showConnect ? "rotate-180" : ""}`} />
@@ -208,8 +210,8 @@ export default function ImportUrl() {
 
       {!scanning && items.length === 0 && (
         <div className="border border-dashed border-[#222] py-20 text-center" data-testid="import-url-empty">
-          {mode === "url" ? <Link2 className="text-[#222] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#222] mx-auto mb-3" size={40} />}
-          <p className="text-[#555] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : "Paste a public Drive folder link above"}</p>
+          {mode === "url" ? <Link2 className="text-[#222] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#222] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#222] mx-auto mb-3" size={40} />}
+          <p className="text-[#555] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
         </div>
       )}
     </div>
