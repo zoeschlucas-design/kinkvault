@@ -1023,6 +1023,86 @@ async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks,
                               str(user["_id"]), user["username"], bool(req.private))
     return {"ok": True, "queued": len(items)}
 
+class PageScanReq(BaseModel):
+    url: str
+    cookies: Optional[str] = None
+
+class PageImportReq(BaseModel):
+    urls: List[str]
+    cookies: Optional[str] = None
+    tags: Optional[str] = ""
+    private: bool = False
+    source_url: Optional[str] = None
+
+@api_router.post("/scrape/scan")
+async def scrape_scan_page(req: PageScanReq, user: dict = Depends(get_current_user)):
+    """List every image + video on an arbitrary web page (server-side fetch)."""
+    return await run_in_threadpool(scraper.scan_page, req.url, req.cookies, 120)
+
+@api_router.post("/scrape/import-urls")
+async def scrape_import_urls(req: PageImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    urls = [u for u in req.urls if u][:120]
+    if not urls:
+        raise HTTPException(status_code=400, detail="No items selected")
+    background_tasks.add_task(_page_import_job, urls, req.cookies, req.tags or "",
+                              str(user["_id"]), user["username"], bool(req.private), req.source_url)
+    return {"ok": True, "queued": len(urls)}
+
+def _page_import_job(urls, cookies, tags, user_id, username, private, source_url):
+    import shutil
+    sync = sync_db()
+    tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+    for u in urls:
+        tmpdir = tempfile.mkdtemp(prefix="pageimp_")
+        try:
+            dl = scraper.download_url(u, cookies, tmpdir)
+            local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
+            size = os.path.getsize(local_path)
+            content_type = MIME.get(ext, "video/mp4" if mtype == "video" else "image/jpeg")
+            storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+            with open(local_path, "rb") as fobj:
+                result = put_object_stream(storage_path, fobj, content_type, size)
+            doc = {
+                "title": (u.split("?")[0].rsplit("/", 1)[-1] or "Imported media")[:200],
+                "description": "",
+                "media_type": mtype,
+                "storage_path": result["path"],
+                "content_type": content_type,
+                "tags": list(tag_list),
+                "author_id": user_id,
+                "author_username": username,
+                "likes_count": 0,
+                "comments_count": 0,
+                "views": 0,
+                "is_deleted": False,
+                "is_private": bool(private),
+                "source": "page_import",
+                "source_url": source_url or u,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            res = sync.media.insert_one(doc)
+            mid = str(res.inserted_id)
+            if mtype == "video":
+                try:
+                    process_video_media(mid, user_id, result["path"], ext)
+                except Exception as e:
+                    logger.error(f"Page import video processing failed for {mid}: {e}")
+            else:
+                try:
+                    generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+                except Exception as e:
+                    logger.error(f"Page import thumb failed for {mid}: {e}")
+                try:
+                    analyze_media_ai(mid, result["path"], mtype, ext)
+                except Exception as e:
+                    logger.error(f"Page import AI failed for {mid}: {e}")
+            logger.info(f"Page import OK: {mid} ({mtype}) from {u}")
+        except Exception as e:
+            logger.error(f"Page import failed for {u}: {e}")
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def _scrape_import_job(items, cookies, tags, user_id, username, private=False):
     import shutil
     sync = sync_db()

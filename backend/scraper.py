@@ -6,6 +6,7 @@ the caller can stream them into object storage. A single video URL yields one
 item; a channel / model / playlist / tag page yields many. Age-restricted or
 login-gated content can be accessed by passing the user's cookies.txt."""
 import os
+import uuid
 import re
 import tempfile
 import logging
@@ -211,3 +212,131 @@ def download_media(item: dict, cookies_text=None, dest_dir=None) -> dict:
                 os.remove(cookiefile)
             except OSError:
                 pass
+
+
+# --- Generic HTML page scanner: list all images/videos on a page, and direct download ---
+import re as _re_scan
+from urllib.parse import urljoin as _urljoin, urlparse as _urlparse
+
+_SCAN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+_IMG_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif")
+_VID_EXT = (".mp4", ".webm", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".flv", ".ts")
+_CT_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp",
+           "image/avif": "avif", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
+           "video/x-msvideo": "avi", "video/x-ms-wmv": "wmv", "image/bmp": "bmp"}
+
+
+def _scan_cookies(cookies_text):
+    d = {}
+    if not cookies_text or not cookies_text.strip():
+        return d
+    t = cookies_text.strip()
+    if "\t" in t or t.lower().startswith("# netscape"):
+        for line in t.splitlines():
+            if line.startswith("#") or not line.strip():
+                continue
+            p = line.split("\t")
+            if len(p) >= 7:
+                d[p[5]] = p[6]
+    else:
+        for pair in t.split(";"):
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                d[k.strip()] = v.strip()
+    return d
+
+
+def scan_page(url, cookies_text=None, limit=100):
+    """Fetch an HTML page and return every image/video URL found on it."""
+    import requests
+    from bs4 import BeautifulSoup
+    headers = {"User-Agent": _SCAN_UA, "Accept": "text/html,application/xhtml+xml,*/*", "Referer": url}
+    try:
+        r = requests.get(url, headers=headers, cookies=_scan_cookies(cookies_text), timeout=25, allow_redirects=True)
+        r.raise_for_status()
+    except Exception as ex:
+        return {"status": "error", "reason": f"Couldn't load the page ({ex}). If it needs a login, add your cookies.", "items": []}
+    soup = BeautifulSoup(r.text, "html.parser")
+    found = {}
+
+    def add(u, typ):
+        if not u:
+            return
+        u = u.strip()
+        if not u or u.startswith("data:"):
+            return
+        absu = _urljoin(url, u)
+        if not absu.startswith("http"):
+            return
+        low = absu.lower().split("?")[0]
+        if low.endswith(".svg"):
+            return
+        if any(x in absu.lower() for x in ("sprite", "favicon", "/emoji", "spacer", "1x1", "pixel.gif")):
+            return
+        found.setdefault(absu, typ)
+
+    for img in soup.find_all("img"):
+        add(img.get("src") or img.get("data-src") or img.get("data-original") or img.get("data-lazy-src"), "image")
+        if img.get("srcset"):
+            cands = [s.strip().split(" ")[0] for s in img["srcset"].split(",") if s.strip()]
+            if cands:
+                add(cands[-1], "image")
+    for v in soup.find_all("video"):
+        add(v.get("src"), "video")
+        add(v.get("poster"), "image")
+        for src in v.find_all("source"):
+            add(src.get("src"), "video")
+    for s in soup.find_all("source"):
+        ss = s.get("src") or s.get("srcset")
+        if ss:
+            cand = ss.split(",")[-1].strip().split(" ")[0]
+            t = "video" if (s.get("type", "").startswith("video") or cand.lower().split("?")[0].endswith(_VID_EXT)) else "image"
+            add(cand, t)
+    for a in soup.find_all("a", href=True):
+        low = a["href"].lower().split("?")[0]
+        if low.endswith(_IMG_EXT):
+            add(a["href"], "image")
+        elif low.endswith(_VID_EXT):
+            add(a["href"], "video")
+    for m in soup.find_all("meta"):
+        prop = (m.get("property") or m.get("name") or "").lower()
+        if prop in ("og:image", "twitter:image", "og:image:secure_url"):
+            add(m.get("content"), "image")
+        if prop in ("og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream"):
+            add(m.get("content"), "video")
+
+    items = []
+    for u, typ in found.items():
+        low = u.lower().split("?")[0]
+        if low.endswith(_VID_EXT):
+            typ = "video"
+        elif low.endswith(_IMG_EXT):
+            typ = "image"
+        name = _urlparse(u).path.rsplit("/", 1)[-1] or u
+        items.append({"url": u, "type": typ, "thumb": u if typ == "image" else None, "name": name[:80]})
+        if len(items) >= limit:
+            break
+    title = (soup.title.string.strip() if soup.title and soup.title.string else _urlparse(url).netloc)
+    return {"status": "ok" if items else "no_data",
+            "reason": "" if items else "No images or videos found on this page.",
+            "count": len(items), "page_title": title, "items": items}
+
+
+def download_url(url, cookies_text, tmpdir):
+    """Download a single direct media URL into tmpdir. Returns {path, ext, media_type}."""
+    import requests
+    headers = {"User-Agent": _SCAN_UA, "Referer": url}
+    with requests.get(url, headers=headers, cookies=_scan_cookies(cookies_text), timeout=90, stream=True, allow_redirects=True) as r:
+        r.raise_for_status()
+        name = _urlparse(url).path.rsplit("/", 1)[-1]
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if not ext or len(ext) > 5 or not ext.isalnum():
+            ct = r.headers.get("content-type", "").split(";")[0].strip().lower()
+            ext = _CT_EXT.get(ct, "jpg")
+        mtype = "video" if ext in [e.lstrip(".") for e in _VID_EXT] else "image"
+        out = os.path.join(tmpdir, f"{uuid.uuid4().hex}.{ext}")
+        with open(out, "wb") as f:
+            for chunk in r.iter_content(chunk_size=1024 * 256):
+                if chunk:
+                    f.write(chunk)
+    return {"path": out, "ext": ext, "media_type": mtype}

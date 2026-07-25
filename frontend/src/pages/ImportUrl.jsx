@@ -23,7 +23,7 @@ export default function ImportUrl() {
   const nav = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const [mode, setMode] = useState(searchParams.get("mode") === "drive" ? "drive" : "url"); // "url" | "drive"
+  const [mode, setMode] = useState(searchParams.get("mode") === "drive" ? "drive" : "url"); // "url" | "drive" | "page"
   const [url, setUrl] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
@@ -50,6 +50,11 @@ export default function ImportUrl() {
         const { data } = await api.post("/scrape/preview", { url, limit: 30, cookies: cookies || null });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: `u${it.index}`, title: it.title || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: it.duration, sub: it.uploader, raw: it }));
+      } else if (mode === "page") {
+        if (!url.trim()) { toast.error("Paste a page URL to scan"); return; }
+        const { data } = await api.post("/scrape/scan", { url, cookies: cookies || null });
+        if (data.status !== "ok") { toast.error(data.reason || "No media found on this page"); return; }
+        norm = data.items.map((it, i) => ({ key: `p${i}`, title: it.name || "media", thumb: it.thumb, type: it.type, dur: null, sub: null, raw: it }));
       } else {
         if (!driveUrl.trim()) { toast.error("Paste a Google Drive folder link"); return; }
         const { data } = await api.post("/drive/preview", { url: driveUrl });
@@ -80,6 +85,8 @@ export default function ImportUrl() {
       let data;
       if (mode === "url") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport }));
+      } else if (mode === "page") {
+        ({ data } = await api.post("/scrape/import-urls", { urls: chosen.map((c) => c.url), tags, cookies: cookies || null, private: privateImport, source_url: url }));
       } else {
         ({ data } = await api.post("/drive/import", { items: chosen, tags, private: privateImport }));
       }
@@ -105,6 +112,9 @@ export default function ImportUrl() {
         </button>
         <button data-testid="import-mode-drive" onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>
           <HardDrive size={14} /> Google Drive folder
+        </button>
+        <button data-testid="import-mode-page" onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}>
+          <Globe size={14} /> Scan page
         </button>
       </div>
 
