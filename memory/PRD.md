@@ -186,6 +186,10 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Notification bell** (`components/NotificationBell.jsx` in header): bell + red unread badge (polls unread-count every 20s), dropdown listing notifications with actor avatar + a coloured type icon (heart/comment/follow/message), unread highlight, "Mark all read", and click-to-navigate (post→/media, follow→/u/, message→/chat) that marks the item read. Verified E2E: badge "3", dropdown listed all 3 with correct icons.
 - **"More like this"** (backend `GET /media/{id}/related`): scores candidates by shared tags (×3) + same category (×2) + title/desc/caption keyword overlap + a small likes/views tiebreaker; falls back to popular public media if sparse; excludes private/hidden/deleted/self. Frontend: a masonry "More like this" grid at the bottom of `MediaDetail` using `MediaCard`. Verified E2E: returns 12 ranked items, grid renders.
 
+### 2026-07-25 — Personalized recs + @mentions (both DONE, verified in preview)
+- **Personalized recommendations**: `GET /media/{id}/related` now takes the viewer (`optional_user`) and builds a taste profile from their likes (`db.likes`) + engaged watches (`db.watch_events`, dwell ≥ 3s) → tag/category Counters. Score adds a secondary personalization boost (viewer taste tags ×1.5, taste category +1) on top of the content-similarity to the current post. Verified: 200 for a logged-in viewer.
+- **@mentions**: `add_comment` parses `@username` tokens (`re`), looks up existing users, and sends each a `mention` notification ("mentioned you in a comment") — skipping self, the post author and parent-comment author (already notified). Frontend `CommentThread.renderText` linkifies `@username` → `/u/username` (blue link); `NotificationBell` has an AtSign/purple icon for `mention`. Verified E2E: mentioning @admin created a mention notification and rendered a clickable @admin link in the comment.
+
 
 
 

@@ -1686,6 +1686,16 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
     if req.parent_id:
         await create_notification(parent["user_id"], "reply", user, media_id=media_id,
                                   comment_id=str(res.inserted_id), text="replied to your comment")
+    # @mentions — notify tagged users (skip self, author and parent author already notified)
+    notified = {str(user["_id"]), media.get("author_id")}
+    if req.parent_id:
+        notified.add(parent["user_id"])
+    for uname in set(re.findall(r"@([a-zA-Z0-9_]{3,24})", req.text)):
+        mu = await db.users.find_one({"username": uname.lower()})
+        if mu and str(mu["_id"]) not in notified:
+            notified.add(str(mu["_id"]))
+            await create_notification(str(mu["_id"]), "mention", user, media_id=media_id,
+                                      comment_id=str(res.inserted_id), text="mentioned you in a comment")
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
             "username": doc["username"], "avatar_url": doc["avatar_url"],
             "parent_id": parent_id, "likes_count": 0, "liked": False, "created_at": doc["created_at"]}
@@ -1776,16 +1786,40 @@ def _keywords(m: dict) -> set:
     return set(re.findall(r"[a-z]{4,}", blob.lower()))
 
 @api_router.get("/media/{media_id}/related")
-async def related_media(media_id: str, limit: int = 12):
+async def related_media(media_id: str, request: Request, limit: int = 12):
     try:
         src = await db.media.find_one({"_id": ObjectId(media_id)})
     except Exception:
         raise HTTPException(status_code=404, detail="Not found")
     if not src:
         raise HTTPException(status_code=404, detail="Not found")
+    from collections import Counter
     tags = src.get("tags", []) or []
     cat = src.get("category")
     src_words = _keywords(src)
+
+    # personalization: build a taste profile from the viewer's likes + engaged watches
+    taste_tags, taste_cats = Counter(), Counter()
+    cu = await optional_user(request)
+    if cu:
+        uid = str(cu["_id"])
+        liked = await db.likes.find({"user_id": uid}).limit(200).to_list(200)
+        watched = await db.watch_events.find({"viewer_id": uid, "dwell_ms": {"$gte": 3000}}).sort("updated_at", -1).limit(200).to_list(200)
+        oids = []
+        for x in {*(l["media_id"] for l in liked), *(w["media_id"] for w in watched)}:
+            try:
+                oids.append(ObjectId(x))
+            except Exception:
+                pass
+        if oids:
+            for tm in await db.media.find({"_id": {"$in": oids}}, {"tags": 1, "category": 1}).to_list(400):
+                for t in (tm.get("tags") or []):
+                    taste_tags[t] += 1
+                if tm.get("category"):
+                    taste_cats[tm["category"]] += 1
+    taste_tag_set = {t for t, _ in taste_tags.most_common(40)}
+    taste_cat_set = {c for c, _ in taste_cats.most_common(8)}
+
     base = {"_id": {"$ne": src["_id"]}, "is_deleted": {"$ne": True},
             "is_private": {"$ne": True}, "hidden": {"$ne": True}}
     ors = []
@@ -1803,10 +1837,16 @@ async def related_media(media_id: str, limit: int = 12):
                 seen.add(str(e["_id"]))
     def score(m):
         s = 0.0
-        s += 3 * len(set(m.get("tags", []) or []).intersection(tags))
+        mtags = set(m.get("tags", []) or [])
+        # content similarity to THIS post (primary)
+        s += 3 * len(mtags.intersection(tags))
         if cat and m.get("category") == cat:
             s += 2
         s += len(_keywords(m).intersection(src_words))
+        # personalization: match the viewer's taste (secondary)
+        s += 1.5 * len(mtags.intersection(taste_tag_set))
+        if m.get("category") in taste_cat_set:
+            s += 1
         s += min(m.get("likes_count", 0), 20) * 0.1 + min(m.get("views", 0), 100) * 0.01
         return s
     candidates.sort(key=score, reverse=True)

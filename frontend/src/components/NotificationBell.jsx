@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Bell, Heart, MessageCircle, UserPlus, MessageSquare, CheckCheck, Loader2 } from "lucide-react";
+import { Bell, Heart, MessageCircle, UserPlus, MessageSquare, AtSign, CheckCheck, Loader2 } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 function timeAgo(iso) {
@@ -22,6 +22,7 @@ const ICON = {
   reply: { Icon: MessageCircle, color: "#4599FF" },
   follow: { Icon: UserPlus, color: "#31A24C" },
   message: { Icon: MessageSquare, color: "#1877F2" },
+  mention: { Icon: AtSign, color: "#A855F7" },
 };
 
 export default function NotificationBell() {

@@ -20,6 +20,14 @@ function Avatar({ src, name, size = 32 }) {
   return <div style={{ width: size, height: size }} className="rounded-full bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
 }
 
+function renderText(text) {
+  return String(text).split(/(@[a-zA-Z0-9_]{3,24})/g).map((p, i) =>
+    p[0] === "@"
+      ? <Link key={i} to={`/u/${p.slice(1).toLowerCase()}`} className="text-[#4599FF] hover:underline font-medium">{p}</Link>
+      : <span key={i}>{p}</span>
+  );
+}
+
 function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply }) {
   return (
     <div className={`flex items-start gap-2 group ${isReply ? "mt-2" : ""}`} data-testid={`comment-${c.id}`}>
@@ -27,7 +35,7 @@ function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply }) {
       <div className="flex-1 min-w-0">
         <div className="bg-[#3A3B3C] rounded-2xl px-3 py-2 inline-block max-w-full">
           <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#E4E6EB] hover:underline">@{c.username}</Link>
-          <p className="text-sm text-[#E4E6EB] break-words whitespace-pre-wrap">{c.text}</p>
+          <p className="text-sm text-[#E4E6EB] break-words whitespace-pre-wrap">{renderText(c.text)}</p>
         </div>
         <div className="flex items-center gap-4 mt-0.5 ml-3 text-[11px] font-semibold">
           <button data-testid={`comment-like-${c.id}`} onClick={() => onLike(c)} className={`flex items-center gap-1 transition-colors ${c.liked ? "text-[#E60023]" : "text-[#8A8D91] hover:text-[#E4E6EB]"}`}>
