@@ -4,6 +4,7 @@ import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
+import MediaCard from "../components/MediaCard";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
 import { toast } from "sonner";
 
@@ -19,9 +20,12 @@ export default function MediaDetail() {
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
+  const [related, setRelated] = useState([]);
 
   useEffect(() => {
     api.get(`/media/${id}`).then(({ data }) => setMedia(data)).catch(() => nav("/"));
+    api.get(`/media/${id}/related`, { params: { limit: 12 } }).then(({ data }) => setRelated(data)).catch(() => setRelated([]));
+    window.scrollTo(0, 0);
   }, [id, nav]);
 
   const like = async () => {
@@ -216,6 +220,20 @@ export default function MediaDetail() {
           />
         </div>
       </div>
+
+      {related.length > 0 && (
+        <section className="mt-12" data-testid="related-section">
+          <h2 className="font-heading uppercase text-2xl tracking-tight text-white mb-1">More like this</h2>
+          <p className="text-[#8A8D91] font-mono text-[11px] uppercase tracking-wider mb-5">Recommended from shared tags, category &amp; content</p>
+          <div className="columns-2 sm:columns-3 lg:columns-4 gap-3 [column-fill:_balance]">
+            {related.map((m) => (
+              <div key={m.id} className="mb-3 break-inside-avoid" data-testid={`related-item-${m.id}`}>
+                <MediaCard item={m} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, { avatarSrc } from "../lib/api";
 import SearchBox from "./SearchBox";
+import NotificationBell from "./NotificationBell";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
   Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu,
@@ -199,6 +200,8 @@ function Header({ unread }) {
       {/* right: account */}
       <div className="flex items-center gap-2 flex-1 justify-end min-w-0">
         {user ? (
+          <>
+          <NotificationBell />
           <DropdownMenu>
             <DropdownMenuTrigger data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#1877F2]">
               <Avatar src={user.avatar_url} name={user.username} size={40} testid="account-avatar" />
@@ -222,6 +225,7 @@ function Header({ unread }) {
               <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-[#3A3B3C] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </>
         ) : (
           <>
             <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-md text-[#E4E6EB] font-semibold hover:bg-[#3A3B3C] transition-colors text-sm">Log in</Link>

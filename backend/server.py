@@ -1599,6 +1599,8 @@ async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):
         await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"likes_count": 1}})
         liked = True
     m = await db.media.find_one({"_id": ObjectId(media_id)})
+    if liked and m:
+        await create_notification(m.get("author_id"), "like", user, media_id=media_id, text="liked your post")
     return {"liked": liked, "likes_count": m.get("likes_count", 0)}
 
 class ViewReq(BaseModel):
@@ -1680,6 +1682,10 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
     }
     res = await db.comments.insert_one(doc)
     await db.media.update_one({"_id": ObjectId(media_id)}, {"$inc": {"comments_count": 1}})
+    await create_notification(media.get("author_id"), "comment", user, media_id=media_id, text="commented on your post")
+    if req.parent_id:
+        await create_notification(parent["user_id"], "reply", user, media_id=media_id,
+                                  comment_id=str(res.inserted_id), text="replied to your comment")
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
             "username": doc["username"], "avatar_url": doc["avatar_url"],
             "parent_id": parent_id, "likes_count": 0, "liked": False, "created_at": doc["created_at"]}
@@ -1699,6 +1705,8 @@ async def like_comment(comment_id: str, user: dict = Depends(get_current_user)):
         await db.comments.update_one({"_id": c["_id"]}, {"$addToSet": {"likes": uid}})
         liked = True
         count = len(likes) + 1
+        await create_notification(c["user_id"], "comment_like", user,
+                                  media_id=c.get("media_id"), comment_id=comment_id, text="liked your comment")
     return {"liked": liked, "likes_count": max(0, count)}
 
 @api_router.delete("/comments/{comment_id}")
@@ -1711,6 +1719,104 @@ async def delete_comment(comment_id: str, user: dict = Depends(get_current_user)
     await db.comments.delete_one({"_id": c["_id"]})
     await db.media.update_one({"_id": ObjectId(c["media_id"])}, {"$inc": {"comments_count": -1}})
     return {"ok": True}
+
+# ---------------------------------------------------------------------------
+# Notifications
+# ---------------------------------------------------------------------------
+async def create_notification(recipient_id, ntype: str, actor: dict, media_id=None, comment_id=None, text=""):
+    """Create a notification for `recipient_id` about an action by `actor`.
+    No-op when the actor would be notifying themselves."""
+    if not recipient_id or recipient_id == str(actor["_id"]):
+        return
+    await db.notifications.insert_one({
+        "user_id": recipient_id,
+        "type": ntype,
+        "actor_id": str(actor["_id"]),
+        "actor_username": actor.get("username"),
+        "actor_avatar": actor.get("avatar_url"),
+        "media_id": media_id,
+        "comment_id": comment_id,
+        "text": text,
+        "read": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+
+def _serialize_notification(r: dict) -> dict:
+    return {
+        "id": str(r["_id"]), "type": r.get("type"), "actor_id": r.get("actor_id"),
+        "actor_username": r.get("actor_username"), "actor_avatar": r.get("actor_avatar"),
+        "media_id": r.get("media_id"), "comment_id": r.get("comment_id"),
+        "text": r.get("text", ""), "read": r.get("read", False), "created_at": r.get("created_at"),
+    }
+
+@api_router.get("/notifications")
+async def list_notifications(user: dict = Depends(get_current_user), limit: int = 40):
+    rows = await db.notifications.find({"user_id": str(user["_id"])}).sort([("created_at", -1)]).limit(limit).to_list(limit)
+    return [_serialize_notification(r) for r in rows]
+
+@api_router.get("/notifications/unread-count")
+async def notifications_unread_count(user: dict = Depends(get_current_user)):
+    return {"count": await db.notifications.count_documents({"user_id": str(user["_id"]), "read": False})}
+
+@api_router.post("/notifications/read-all")
+async def notifications_read_all(user: dict = Depends(get_current_user)):
+    await db.notifications.update_many({"user_id": str(user["_id"]), "read": False}, {"$set": {"read": True}})
+    return {"ok": True}
+
+@api_router.post("/notifications/{nid}/read")
+async def notifications_read_one(nid: str, user: dict = Depends(get_current_user)):
+    await db.notifications.update_one({"_id": ObjectId(nid), "user_id": str(user["_id"])}, {"$set": {"read": True}})
+    return {"ok": True}
+
+# ---------------------------------------------------------------------------
+# Related media ("More like this")
+# ---------------------------------------------------------------------------
+def _keywords(m: dict) -> set:
+    blob = f"{m.get('title','')} {m.get('description','')} {m.get('ai_caption','')}"
+    return set(re.findall(r"[a-z]{4,}", blob.lower()))
+
+@api_router.get("/media/{media_id}/related")
+async def related_media(media_id: str, limit: int = 12):
+    try:
+        src = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not src:
+        raise HTTPException(status_code=404, detail="Not found")
+    tags = src.get("tags", []) or []
+    cat = src.get("category")
+    src_words = _keywords(src)
+    base = {"_id": {"$ne": src["_id"]}, "is_deleted": {"$ne": True},
+            "is_private": {"$ne": True}, "hidden": {"$ne": True}}
+    ors = []
+    if tags:
+        ors.append({"tags": {"$in": tags}})
+    if cat:
+        ors.append({"category": cat})
+    candidates = await db.media.find({**base, "$or": ors}).limit(150).to_list(150) if ors else []
+    if len(candidates) < limit:
+        seen = {str(c["_id"]) for c in candidates}
+        extra = await db.media.find(base).sort([("likes_count", -1), ("views", -1)]).limit(limit * 4).to_list(limit * 4)
+        for e in extra:
+            if str(e["_id"]) not in seen:
+                candidates.append(e)
+                seen.add(str(e["_id"]))
+    def score(m):
+        s = 0.0
+        s += 3 * len(set(m.get("tags", []) or []).intersection(tags))
+        if cat and m.get("category") == cat:
+            s += 2
+        s += len(_keywords(m).intersection(src_words))
+        s += min(m.get("likes_count", 0), 20) * 0.1 + min(m.get("views", 0), 100) * 0.01
+        return s
+    candidates.sort(key=score, reverse=True)
+    out = []
+    for m in candidates[:limit]:
+        s = serialize_media(m)
+        s["url"] = media_url(m["storage_path"])
+        out.append(s)
+    return out
+
 
 # ---------------------------------------------------------------------------
 # Profiles & follow
@@ -1744,6 +1850,7 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
         await db.follows.insert_one({"follower_id": str(user["_id"]), "following_id": user_id,
                                      "created_at": datetime.now(timezone.utc).isoformat()})
         following = True
+        await create_notification(user_id, "follow", user, text="started following you")
     followers = await db.follows.count_documents({"following_id": user_id})
     return {"following": following, "followers": followers}
 
@@ -2226,6 +2333,12 @@ async def _post_message(conv: dict, user: dict, text: str, attachment: Optional[
                                       {"$set": {"last_message_at": now, "last_message_preview": preview}})
     await db.conv_reads.update_one({"conversation_id": str(conv["_id"]), "user_id": str(user["_id"])},
                                    {"$set": {"last_read_at": now}}, upsert=True)
+    for mid in conv.get("member_ids", []):
+        if mid != str(user["_id"]):
+            # keep a single unread "message" notification per sender per recipient
+            await db.notifications.delete_many({"user_id": mid, "type": "message",
+                                                "actor_id": str(user["_id"]), "read": False})
+            await create_notification(mid, "message", user, text="sent you a message")
     return serialize_message(doc)
 
 @api_router.post("/conversations/{conv_id}/messages")
@@ -2421,6 +2534,9 @@ async def startup():
     await db.conversations.create_index([("last_message_at", -1)])
     await db.messages.create_index([("conversation_id", 1), ("created_at", 1)])
     await db.chat_files.create_index("storage_path")
+    await db.notifications.create_index([("user_id", 1), ("read", 1)])
+    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    await db.comments.create_index([("media_id", 1), ("parent_id", 1)])
     await seed_admin()
     try:
         init_storage()
