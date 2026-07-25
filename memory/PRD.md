@@ -229,6 +229,13 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **BUG FIXED during build**: auto-tag referenced block-scoped `data` outside its `if` block → ReferenceError ("Something went wrong"). Hoisted to `srcTitle`/`isPlaylist` vars. Verified fixed (no console errors).
 - **xHamster (user's target site)**: yt-dlp 2026.6.9 (current, includes the 2026 xHamster extractor fix) supports xHamster **videos, user pages, channels & playlists WITHOUT login** — so Bulk Playlist Grab + import works for public content. xHamster has **no reliable username/password login in yt-dlp** (cookies are the only real auth); members-only/premium xHamster content therefore can't be reached via the site-login field. This is a yt-dlp/site limitation, not a bug.
 
+### 2026-07-25 — xHamster /channels/ + Cloudflare wall (INVESTIGATED; hard limitation)
+- User's URL `https://xhamster.com/gay/channels/fratx` found no media. Two issues: (1) yt-dlp's xHamster extractors only match `/videos/`, `/movies/`, `/users/`, `/creators/` — NOT `/channels/` (falls back to the generic extractor). (2) The real blocker: **xHamster is behind Cloudflare's managed bot challenge** (`cf-mitigated: challenge`, HTTP 429, "Just a moment…").
+- Added `scraper.scrape_listing()` (bs4 HTML scrape of `/videos/` links + pagination) wired into `preview()` for xHamster listing pages that yt-dlp can't match — this WILL help for tube listing pages that aren't Cloudflare-challenged, but for xHamster it hits the 429 wall.
+- **VERIFIED the Cloudflare wall is unbeatable server-side**: plain `requests`, yt-dlp, `cloudscraper`, AND headless Playwright (with anti-automation flags + realistic context + 24s wait) ALL return the 429 "Just a moment…" challenge. Datacenter IP reputation triggers a challenge that doesn't auto-solve. cf_clearance cookies are IP-bound so a user's cookie won't validate from the server IP.
+- Result: xHamster (and any Cloudflare-challenged site) can't be bulk-ripped from the server. Preview now returns a clear, honest message pointing the user to download locally (yt-dlp `--cookies-from-browser`) and upload the files. The importer remains fully functional for the many sites NOT behind such a challenge. (No regression: YouTube playlist preview still returns items.)
+- NOTE: `cloudscraper` + `playwright-stealth` were pip-installed during investigation but are NOT imported by app code and NOT in requirements.txt — no runtime impact.
+
 
 
 

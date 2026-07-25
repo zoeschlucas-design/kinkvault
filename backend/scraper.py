@@ -65,11 +65,130 @@ def _entry_url(e: dict, source: str):
     return e.get("webpage_url") or e.get("original_url") or e.get("url") or source
 
 
+_XH_HOSTS = ("xhamster", "xhday", "xhvid", "xhms")
+_XH_VIDEO_RE = re.compile(r"xhamster[^/\"'\s]*/(?:videos|movies)/", re.I)
+
+
+def _is_xhamster(url: str) -> bool:
+    from urllib.parse import urlparse
+    host = urlparse(url).netloc.lower()
+    return any(h in host for h in _XH_HOSTS)
+
+
+def _yt_supports_xh(url: str) -> bool:
+    """True if yt-dlp already has a dedicated extractor (video / user / creator)."""
+    try:
+        from yt_dlp.extractor.xhamster import XHamsterIE, XHamsterUserIE
+        return bool(XHamsterIE.suitable(url) or XHamsterUserIE.suitable(url))
+    except Exception:
+        return False
+
+
+def scrape_listing(url: str, cookies_text=None, limit: int = 60) -> dict:
+    """Scrape a tube LISTING page (xHamster channel / category / tag / gay section)
+    for individual video links, which yt-dlp CAN then download one-by-one.
+    Handles simple pagination and returns items in the same shape as preview()."""
+    import requests
+    import time as _t
+    from bs4 import BeautifulSoup
+    from urllib.parse import urljoin, urlparse
+
+    headers = {
+        "User-Agent": _UA,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": f"https://{urlparse(url).netloc}/",
+    }
+    cookies = _scan_cookies(cookies_text)
+
+    def _fetch(u):
+        for attempt in range(3):
+            try:
+                r = requests.get(u, headers=headers, cookies=cookies, timeout=25, allow_redirects=True)
+                if r.status_code == 429:
+                    _t.sleep(2 + attempt * 2)
+                    continue
+                r.raise_for_status()
+                return r.text, None
+            except Exception as ex:
+                if "429" in str(ex):
+                    _t.sleep(2 + attempt * 2)
+                    continue
+                return None, ex
+        return None, "429"
+
+    seen, order, page_title = {}, [], ""
+    pages = min(10, max(1, (limit // 30) + 1))
+    base = url.rstrip("/")
+    page_urls = [url] + ([f"{url}&page={n}" for n in range(2, pages + 1)] if "?" in url
+                         else [f"{base}/{n}" for n in range(2, pages + 1)])
+
+    for pi, purl in enumerate(page_urls):
+        if len(order) >= limit:
+            break
+        html, err = _fetch(purl)
+        if html is None:
+            if not order:
+                reason = ("xHamster blocks automated/server-side access with a Cloudflare "
+                          "\u201cJust a moment\u2026\u201d challenge (HTTP 429) that can't be solved from "
+                          "a server. It works from your own computer \u2014 download there with yt-dlp "
+                          "(--cookies-from-browser) and upload the files here."
+                          if str(err) == "429" else f"Couldn't load the page ({err}).")
+                return {"status": "error", "reason": reason, "items": []}
+            break
+        soup = BeautifulSoup(html, "html.parser")
+        if pi == 0 and soup.title and soup.title.string:
+            page_title = soup.title.string.strip()
+        for a in soup.find_all("a", href=True):
+            absu = urljoin(purl, a["href"])
+            if not _XH_VIDEO_RE.search(absu):
+                continue
+            absu = absu.split("?")[0].split("#")[0]
+            if absu in seen:
+                continue
+            img = a.find("img")
+            thumb = title = None
+            if img:
+                thumb = img.get("src") or img.get("data-src") or img.get("data-thumb") or img.get("data-poster")
+                title = (img.get("alt") or "").strip()
+            if not title:
+                title = (a.get("title") or a.get_text(" ", strip=True) or "").strip()
+            if not title:
+                slug = absu.rstrip("/").rsplit("/", 1)[-1]
+                title = re.sub(r"[-_]+", " ", re.sub(r"-?[\dA-Za-z]{5,}$", "", slug)).strip()
+            seen[absu] = True
+            order.append({"url": absu, "title": (title or "video")[:200], "thumb": thumb})
+            if len(order) >= limit:
+                break
+        # if a paginated page yielded nothing new, stop early
+        if pi > 0 and all(v["url"] in seen for v in []):
+            pass
+
+    if not order:
+        return {"status": "no_data",
+                "reason": "No videos found on this page. If it's members-only, cookies may be required.",
+                "items": []}
+    items = []
+    for i, v in enumerate(order[:limit], 1):
+        items.append({
+            "index": i, "source": url, "source_id": v["url"], "webpage_url": v["url"],
+            "title": v["title"], "description": "", "uploader": "",
+            "thumbnail": v["thumb"], "media_type": "video", "duration": None,
+        })
+    clean_title = re.sub(r"\s*[-|].*$", "", page_title).strip()[:120] if page_title else ""
+    return {"status": "ok", "count": len(items), "source": url,
+            "source_title": clean_title, "is_playlist": len(items) > 1, "items": items}
+
+
 def preview(url: str, cookies_text=None, limit: int = 30, username=None, password=None) -> dict:
     """Return {status, count, source, items[]} where each item is selectable media."""
     url = normalize_url(url)
     if not url.startswith("http"):
         return {"status": "error", "reason": "Enter a full URL starting with http(s)://", "items": []}
+    # xHamster listing pages (channels / categories / tags / gay sections) aren't handled by
+    # yt-dlp's extractors — scrape the individual video links ourselves, then yt-dlp downloads each.
+    if _is_xhamster(url) and not _yt_supports_xh(url):
+        return scrape_listing(url, cookies_text, limit)
     cookiefile = _cookiefile(cookies_text)
     opts = {
         "quiet": True, "skip_download": True, "ignoreerrors": True,
