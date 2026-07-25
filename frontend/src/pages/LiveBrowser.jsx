@@ -4,15 +4,15 @@ import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   Loader2, ArrowLeft, ArrowRight, RotateCw, Globe, Image as ImageIcon, Film,
-  Check, Download, EyeOff, Eye, X, MousePointerClick, Power,
+  Check, Download, EyeOff, Eye, X, MousePointerClick, Power, Keyboard,
 } from "lucide-react";
 import { toast } from "sonner";
 
 const VW = 1280, VH = 800;
-const SPECIAL = {
-  Enter: "Enter", Backspace: "Backspace", Tab: "Tab", Delete: "Delete",
-  ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
-  Home: "Home", End: "End", Escape: "Escape", PageUp: "PageUp", PageDown: "PageDown",
+// keys that don't produce an `input`/`beforeinput` event, so we forward them via keydown
+const NAV = {
+  Tab: "Tab", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
+  Home: "Home", End: "End", Escape: "Escape", PageUp: "PageUp", PageDown: "PageDown", Delete: "Delete",
 };
 
 export default function LiveBrowser() {
@@ -27,6 +27,8 @@ export default function LiveBrowser() {
   const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
   const imgRef = useRef(null);
+  const kbdRef = useRef(null);
+  const lastRef = useRef("");
   const pollRef = useRef(null);
   const inflight = useRef(false);
 
@@ -103,11 +105,18 @@ export default function LiveBrowser() {
 
   const onScreenClick = async (e) => {
     if (!imgRef.current) return;
+    // focus the capture field FIRST (inside the user gesture) so the mobile keyboard opens
+    if (kbdRef.current) { try { kbdRef.current.focus({ preventScroll: true }); } catch { /* noop */ } }
     setFocused(true);
     const r = imgRef.current.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * VW;
     const y = ((e.clientY - r.top) / r.height) * VH;
     await send("/browser/click", { x: Math.max(0, Math.min(VW, x)), y: Math.max(0, Math.min(VH, y)) });
+  };
+
+  const openKeyboard = () => {
+    if (kbdRef.current) { try { kbdRef.current.focus({ preventScroll: true }); } catch { /* noop */ } }
+    setFocused(true);
   };
 
   const onWheel = (() => {
@@ -120,23 +129,56 @@ export default function LiveBrowser() {
     };
   })();
 
-  // keyboard forwarding
+  // keyboard forwarding via a hidden capture field (works with hardware AND mobile soft keyboards).
+  // We diff the field's value on every `input` event so predictive/IME keyboards work too.
   useEffect(() => {
-    if (!focused || !sid) return;
-    const onKey = (e) => {
-      // let browser shortcuts (copy/paste devtools) pass when meta/ctrl held
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (SPECIAL[e.key]) {
-        e.preventDefault();
-        send("/browser/key", { key: SPECIAL[e.key] });
-      } else if (e.key.length === 1) {
-        e.preventDefault();
-        api.post("/browser/type", { session_id: sid, text: e.key }).catch(() => {});
+    const el = kbdRef.current;
+    if (!el || !sid) return;
+    lastRef.current = el.value || "";
+
+    const forwardDiff = () => {
+      const nv = el.value;
+      const ov = lastRef.current;
+      if (nv === ov) return;
+      let p = 0;
+      const m = Math.min(nv.length, ov.length);
+      while (p < m && nv[p] === ov[p]) p++;
+      const del = ov.length - p;      // chars removed after the common prefix
+      const ins = nv.slice(p);        // chars added after the common prefix
+      lastRef.current = nv;
+      for (let i = 0; i < del; i++) send("/browser/key", { key: "Backspace" });
+      if (ins) {
+        const parts = ins.split("\n");
+        parts.forEach((seg, idx) => {
+          if (seg) api.post("/browser/type", { session_id: sid, text: seg }).catch(() => {});
+          if (idx < parts.length - 1) send("/browser/key", { key: "Enter" });
+        });
       }
+      // keep the buffer from growing without bound
+      if (nv.length > 400) { el.value = ""; lastRef.current = ""; }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [focused, sid, send]);
+
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (NAV[e.key]) { e.preventDefault(); send("/browser/key", { key: NAV[e.key] }); }
+      // Enter on a desktop hardware keyboard sometimes doesn't create a newline before input fires
+      if (e.key === "Enter") { e.preventDefault(); send("/browser/key", { key: "Enter" }); }
+      if (e.key === "Backspace" && el.value.length === 0) { e.preventDefault(); send("/browser/key", { key: "Backspace" }); }
+    };
+    const onFocus = () => setFocused(true);
+    const onBlur = () => setFocused(false);
+
+    el.addEventListener("input", forwardDiff);
+    el.addEventListener("keydown", onKeyDown);
+    el.addEventListener("focus", onFocus);
+    el.addEventListener("blur", onBlur);
+    return () => {
+      el.removeEventListener("input", forwardDiff);
+      el.removeEventListener("keydown", onKeyDown);
+      el.removeEventListener("focus", onFocus);
+      el.removeEventListener("blur", onBlur);
+    };
+  }, [sid, send]);
 
   // ---- grab media ----
   const grab = async () => {
@@ -190,8 +232,11 @@ export default function LiveBrowser() {
           <input data-testid="live-browser-address" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Search Google or type a URL" className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-2 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]" />
           <button data-testid="live-browser-go" disabled={busy} className="shrink-0 bg-[#3A3B3C] hover:bg-[#4E4F50] text-[#E4E6EB] text-sm font-semibold px-4 py-2 rounded-full transition-colors">{busy ? <Loader2 size={15} className="animate-spin" /> : "Go"}</button>
         </form>
+        <button data-testid="live-browser-keyboard" onClick={openKeyboard} title="Open keyboard to type into the page" className={`shrink-0 flex items-center gap-2 border text-sm font-semibold px-3 py-2 rounded-full transition-colors ${focused ? "border-[#1877F2] text-[#1877F2] bg-[#1877F2]/10" : "border-[#393A3D] text-[#E4E6EB] hover:bg-[#3A3B3C]"}`}>
+          <Keyboard size={16} /> <span className="hidden sm:inline">Keyboard</span>
+        </button>
         <button data-testid="live-browser-grab" onClick={grab} disabled={grabbing || !sid} className="shrink-0 flex items-center gap-2 bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-full transition-colors">
-          {grabbing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Grab media
+          {grabbing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} <span className="hidden sm:inline">Grab media</span>
         </button>
       </div>
 
@@ -200,9 +245,23 @@ export default function LiveBrowser() {
         className={`relative bg-black border-x border-b border-[#393A3D] rounded-b-xl overflow-hidden ${focused ? "ring-2 ring-[#1877F2]" : ""}`}
         style={{ aspectRatio: `${VW} / ${VH}` }}
         onWheel={onWheel}
-        onMouseLeave={() => setFocused(false)}
         tabIndex={0}
       >
+        {/* hidden capture field: focusing it (on tap or via Keyboard button) opens the mobile keyboard;
+            we forward its keystrokes to the remote page. pointer-events:none so taps still hit the image. */}
+        <textarea
+          ref={kbdRef}
+          data-testid="live-browser-keyinput"
+          autoCapitalize="off"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          inputMode="text"
+          aria-label="Keyboard input for the live page"
+          className="absolute top-0 left-0 w-full h-full resize-none border-0 bg-transparent text-transparent caret-transparent"
+          style={{ opacity: 0, pointerEvents: "none", fontSize: 16 }}
+          onChange={() => {}}
+        />
         {starting || !frame ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8A8D91]">
             <Loader2 className="animate-spin text-[#1877F2] mb-3" size={34} />
@@ -221,7 +280,7 @@ export default function LiveBrowser() {
             />
             {!focused && (
               <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/70 text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 pointer-events-none">
-                <MousePointerClick size={13} /> Click the page to interact & type
+                <MousePointerClick size={13} /> Tap the page to click & type
               </div>
             )}
           </>
