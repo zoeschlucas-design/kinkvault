@@ -12,19 +12,49 @@ import time
 import uuid
 import logging
 import os
+import sys
+import subprocess
+import tempfile
 
-# Playwright browsers are pre-installed at /pw-browsers in this pod; supervisor
-# doesn't forward PLAYWRIGHT_BROWSERS_PATH, so set it before importing playwright.
-if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH") and os.path.isdir("/pw-browsers"):
-    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "/pw-browsers"
+
+def _resolve_browsers_path():
+    """Pick a browsers dir. Preview provisions /pw-browsers; production has no such
+    mount and the deploy build never runs `playwright install`, so fall back to a
+    writable dir where we can install Chromium at runtime."""
+    p = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if p:
+        return p
+    if os.path.isdir("/pw-browsers"):
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "/pw-browsers"
+        return "/pw-browsers"
+    for cand in ("/app/backend/.playwright", os.path.join(tempfile.gettempdir(), "pw-browsers")):
+        try:
+            os.makedirs(cand, exist_ok=True)
+            testf = os.path.join(cand, ".w")
+            with open(testf, "w") as f:
+                f.write("1")
+            os.remove(testf)
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = cand
+            return cand
+        except Exception:
+            continue
+    return None
+
+
+_BROWSERS_PATH = _resolve_browsers_path()
 
 from playwright.async_api import async_playwright
 
 logger = logging.getLogger(__name__)
 
 VIEWPORT = {"width": 1280, "height": 800}
-IDLE_TIMEOUT = 15 * 60          # close sessions idle > 15 min
-MAX_SESSIONS = 6                # cap concurrent live browsers
+IDLE_TIMEOUT = 8 * 60           # close sessions idle > 8 min (lighter on prod)
+MAX_SESSIONS = 3                # cap concurrent live browsers (memory-friendly)
+_LAUNCH_ARGS = [
+    "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
+    "--disable-blink-features=AutomationControlled", "--disable-extensions",
+    "--disable-background-networking", "--mute-audio", "--no-first-run",
+]
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 
@@ -32,6 +62,42 @@ _pw = None
 _browser = None
 _sessions = {}                  # session_id -> dict(context, page, lock, owner, last)
 _launch_lock = asyncio.Lock()
+_install_done = False
+
+
+def _install_browser():
+    """Download a browser binary at runtime (production self-heal). Prefer the
+    lightweight headless shell; fall back to full chromium. Best-effort."""
+    for target in ("chromium-headless-shell", "chromium"):
+        try:
+            logger.info(f"Installing Playwright browser '{target}' into {_BROWSERS_PATH} …")
+            subprocess.run([sys.executable, "-m", "playwright", "install", target],
+                           check=True, timeout=900,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            logger.info(f"Playwright '{target}' installed")
+            return True
+        except Exception as e:
+            logger.error(f"playwright install {target} failed: {e}")
+    return False
+
+
+def prewarm():
+    """Called at app startup (in a background thread) so the first user doesn't
+    wait for the download. Installs the browser only if it can't launch already."""
+    global _install_done
+    if _install_done:
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True, args=_LAUNCH_ARGS)
+            b.close()
+        _install_done = True
+        logger.info("Remote browser prewarm OK (Chromium already available)")
+    except Exception as e:
+        logger.warning(f"Chromium not launchable ({e}); attempting runtime install…")
+        if _install_browser():
+            _install_done = True
 
 
 async def _ensure_browser():
@@ -39,12 +105,18 @@ async def _ensure_browser():
     async with _launch_lock:
         if _browser is not None and _browser.is_connected():
             return _browser
-        _pw = await async_playwright().start()
-        _browser = await _pw.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
-                  "--disable-blink-features=AutomationControlled"],
-        )
+        if _pw is None:
+            _pw = await async_playwright().start()
+        try:
+            _browser = await _pw.chromium.launch(headless=True, args=_LAUNCH_ARGS)
+        except Exception as e:
+            msg = str(e)
+            if "Executable doesn't exist" in msg or "playwright install" in msg.lower():
+                logger.warning("Chromium binary missing; installing at runtime…")
+                await asyncio.get_event_loop().run_in_executor(None, _install_browser)
+                _browser = await _pw.chromium.launch(headless=True, args=_LAUNCH_ARGS)
+            else:
+                raise
         logger.info("Remote browser Chromium launched")
         return _browser
 

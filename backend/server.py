@@ -1148,8 +1148,11 @@ async def browser_start(req: BrowserStartReq, user: dict = Depends(get_current_u
     try:
         sid = await remote_browser.start_session(str(user["_id"]), req.url or "https://www.google.com")
     except Exception as ex:
-        logger.error(f"browser start failed: {ex}")
-        raise HTTPException(status_code=500, detail="Could not start the browser session")
+        logger.error(f"browser start failed: {ex}", exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail="The live browser is still warming up on this server (installing its engine). Give it up to a minute and tap Retry.",
+        )
     frame = await remote_browser.screenshot(sid)
     return {"session_id": sid, **frame}
 
@@ -2906,6 +2909,14 @@ async def startup():
         logger.info("Storage initialized")
     except Exception as e:
         logger.error(f"Storage init failed: {e}")
+    # Ensure the Live Browser's Chromium is present (self-heals on production where
+    # the deploy image ships without the binary). Runs in a background thread so it
+    # never blocks startup or the first request.
+    try:
+        import threading
+        threading.Thread(target=remote_browser.prewarm, daemon=True).start()
+    except Exception as e:
+        logger.error(f"remote browser prewarm scheduling failed: {e}")
 
 app.include_router(api_router)
 app.add_middleware(

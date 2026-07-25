@@ -24,6 +24,7 @@ export default function LiveBrowser() {
   const [curUrl, setCurUrl] = useState("");
   const [addr, setAddr] = useState("");
   const [starting, setStarting] = useState(true);
+  const [startErr, setStartErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
   const imgRef = useRef(null);
@@ -47,24 +48,33 @@ export default function LiveBrowser() {
   };
 
   // ---- session lifecycle ----
-  useEffect(() => {
-    let alive = true;
+  const startSession = useCallback(() => {
+    let cancelled = false;
     setStarting(true);
+    setStartErr("");
     api.post("/browser/start", { url: "https://www.google.com" })
       .then(({ data }) => {
-        if (!alive) { if (data.session_id) api.post("/browser/stop", { session_id: data.session_id }); return; }
+        if (cancelled) { if (data.session_id) api.post("/browser/stop", { session_id: data.session_id }); return; }
         sidRef.current = data.session_id;
         setSid(data.session_id);
         applyFrame(data);
       })
-      .catch((e) => toast.error(formatApiError(e.response?.data?.detail) || "Couldn't start the browser"))
-      .finally(() => alive && setStarting(false));
+      .catch((e) => {
+        const msg = formatApiError(e.response?.data?.detail) || "Couldn't start the browser";
+        setStartErr(msg);
+      })
+      .finally(() => { if (!cancelled) setStarting(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    const cancel = startSession();
     return () => {
-      alive = false;
+      cancel && cancel();
       if (pollRef.current) clearInterval(pollRef.current);
       if (sidRef.current) api.post("/browser/stop", { session_id: sidRef.current }).catch(() => {});
     };
-  }, []);
+  }, [startSession]);
 
   // ---- live frame polling ----
   useEffect(() => {
@@ -262,10 +272,20 @@ export default function LiveBrowser() {
           style={{ opacity: 0, pointerEvents: "none", fontSize: 16 }}
           onChange={() => {}}
         />
-        {starting || !frame ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8A8D91]">
+        {starting || (!frame && !startErr) ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8A8D91] px-6 text-center">
             <Loader2 className="animate-spin text-[#1877F2] mb-3" size={34} />
             <p className="text-sm">{starting ? "Booting a fresh browser…" : "Loading…"}</p>
+            <p className="text-xs text-[#6b6e73] mt-1">First launch after a deploy can take up to a minute.</p>
+          </div>
+        ) : startErr ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6" data-testid="live-browser-error">
+            <Power className="text-[#E60023] mb-3" size={34} />
+            <p className="text-[#E4E6EB] font-semibold mb-1">The live browser isn't ready yet</p>
+            <p className="text-[#B0B3B8] text-sm max-w-md mb-4">{startErr}</p>
+            <button data-testid="live-browser-retry" onClick={startSession} className="flex items-center gap-2 bg-[#1877F2] hover:bg-[#166FE5] text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-colors">
+              <RotateCw size={15} /> Retry
+            </button>
           </div>
         ) : (
           <>
