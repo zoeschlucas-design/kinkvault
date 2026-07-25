@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -38,6 +38,36 @@ export default function ImportUrl() {
   const [items, setItems] = useState([]);      // normalized render items {key,title,thumb,type,dur,sub,raw}
   const [selected, setSelected] = useState(new Set());
   const [importing, setImporting] = useState(false);
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [jobId, setJobId] = useState(null);
+  const [job, setJob] = useState(null);
+
+  // resume an in-progress import on mount
+  useEffect(() => {
+    api.get("/import-jobs", { params: { limit: 5 } })
+      .then(({ data }) => {
+        const running = (data || []).find((j) => j.status === "running");
+        if (running) { setJob(running); setJobId(running.id); }
+      })
+      .catch(() => {});
+  }, []);
+
+  // poll the active import job
+  useEffect(() => {
+    if (!jobId) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const { data } = await api.get(`/import-jobs/${jobId}`);
+        if (stop) return;
+        setJob(data);
+        if (data.status === "completed") return;
+      } catch { /* ignore transient */ }
+      if (!stop) setTimeout(tick, 1500);
+    };
+    tick();
+    return () => { stop = true; };
+  }, [jobId]);
 
   const reset = () => { setItems([]); setSelected(new Set()); };
   const switchMode = (m) => { setMode(m); reset(); };
@@ -48,11 +78,14 @@ export default function ImportUrl() {
     reset();
     try {
       let norm = [];
+      let srcTitle = "", isPlaylist = false;
       if (mode === "url") {
         if (!url.trim()) { toast.error("Paste a URL to scan"); return; }
         const { data } = await api.post("/scrape/preview", { url, limit: 200, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: `u${it.index}`, title: it.title || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: it.duration, sub: it.uploader, raw: it }));
+        srcTitle = (data.source_title || "").replace(/,/g, " ").trim();
+        isPlaylist = !!data.is_playlist;
       } else if (mode === "page") {
         if (!url.trim()) { toast.error("Paste a page URL to scan"); return; }
         const { data } = await api.post("/scrape/scan", { url, cookies: cookies || null });
@@ -68,7 +101,14 @@ export default function ImportUrl() {
       if (mode === "url") {
         // channel / playlist / model page → auto-select every video for one-tap mass import
         setSelected(new Set(norm.map((i) => i.key)));
-        if (norm.length > 1) toast.success(`Playlist detected — all ${norm.length} videos selected. Tap Import to grab them all.`);
+        // auto-tag every video in the batch with the playlist / channel name
+        if (isPlaylist && srcTitle) {
+          setSourceTitle(srcTitle);
+          if (!tags.trim()) setTags(srcTitle);
+        } else {
+          setSourceTitle("");
+        }
+        if (norm.length > 1) toast.success(`Playlist detected — all ${norm.length} videos selected${srcTitle ? `, auto-tagged "${srcTitle}"` : ""}.`);
         else toast.success(`Found ${norm.length} item`);
       } else if (norm.length === 1) {
         setSelected(new Set([norm[0].key]));
@@ -106,7 +146,14 @@ export default function ImportUrl() {
         ({ data } = await api.post("/drive/import", { items: chosen, tags, private: privateImport }));
       }
       toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
-      setTimeout(() => nav(privateImport && user ? `/u/${user.username}` : "/explore"), 1200);
+      if (mode === "url" && data.job_id) {
+        // keep the user here to watch live progress
+        setJob(null);
+        setJobId(data.job_id);
+        setItems([]); setSelected(new Set());
+      } else {
+        setTimeout(() => nav(privateImport && user ? `/u/${user.username}` : "/explore"), 1200);
+      }
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Import failed");
     } finally {
@@ -195,6 +242,47 @@ export default function ImportUrl() {
           </>
         )}
       </form>
+
+      {job && (
+        <div className="border border-[#222] bg-[#0a0a0a] mb-6" data-testid="import-progress-panel">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1a1a1a]">
+            <div className="flex items-center gap-2">
+              {job.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" /> : <Loader2 size={18} className="animate-spin text-[#e50000]" />}
+              <span className="font-heading uppercase tracking-widest text-xs text-white">
+                {job.status === "completed" ? "Import finished" : "Importing…"}
+              </span>
+              <span className="font-mono text-[11px] text-[#a0a0a0]" data-testid="import-progress-count">
+                {job.done + job.failed} / {job.total} done{job.failed ? ` · ${job.failed} failed` : ""}
+              </span>
+            </div>
+            <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#555] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
+          </div>
+          <div className="px-4 pt-3">
+            <div className="h-1.5 bg-[#1a1a1a] rounded-full overflow-hidden">
+              <div className="h-full bg-[#e50000] transition-all duration-500" style={{ width: `${job.total ? Math.round(((job.done + job.failed) / job.total) * 100) : 0}%` }} />
+            </div>
+          </div>
+          <div className="max-h-64 overflow-y-auto p-3 space-y-1" data-testid="import-progress-list">
+            {job.items.map((it, i) => (
+              <div key={i} className="flex items-center gap-2 text-xs" data-testid={`import-progress-item-${i}`}>
+                {it.status === "done" ? <CheckCircle2 size={14} className="text-[#3fb950] shrink-0" />
+                  : it.status === "failed" ? <XCircle size={14} className="text-[#e50000] shrink-0" />
+                  : it.status === "downloading" ? <Loader2 size={14} className="animate-spin text-[#f0a020] shrink-0" />
+                  : <Clock size={14} className="text-[#555] shrink-0" />}
+                <span className={`truncate ${it.status === "done" ? "text-[#cdcdcd]" : it.status === "failed" ? "text-[#e57373]" : it.status === "downloading" ? "text-white" : "text-[#777]"}`}>{it.title}</span>
+                {it.status === "failed" && it.error && <span className="text-[#e57373]/60 font-mono text-[9px] truncate ml-auto shrink-0 max-w-[40%]" title={it.error}>{it.error}</span>}
+              </div>
+            ))}
+          </div>
+          {job.status === "completed" && user && (
+            <div className="px-4 py-3 border-t border-[#1a1a1a]">
+              <button onClick={() => nav(job.private ? `/u/${user.username}` : "/explore")} data-testid="import-progress-view" className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:bg-[#ff1a1a] transition-colors flex items-center gap-2">
+                <Check size={14} /> View imported {job.private ? "drafts" : "media"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {scanning && (
         <div className="flex flex-col items-center justify-center py-24 text-[#555]" data-testid="import-url-loading">

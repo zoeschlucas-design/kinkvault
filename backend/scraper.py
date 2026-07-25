@@ -120,7 +120,10 @@ def preview(url: str, cookies_text=None, limit: int = 30, username=None, passwor
                 pass
     if not items:
         return {"status": "no_data", "reason": "No media found (the page may be protected — try adding cookies).", "items": []}
-    return {"status": "ok", "count": len(items), "source": url, "items": items}
+    return {"status": "ok", "count": len(items), "source": url,
+            "source_title": (info.get("title") or "").strip()[:120] if isinstance(info, dict) else "",
+            "is_playlist": len(items) > 1,
+            "items": items}
 
 
 def _friendly_error(msg: str) -> str:

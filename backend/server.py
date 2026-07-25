@@ -1025,10 +1025,56 @@ async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks,
     items = [i.model_dump() for i in req.items][:200]
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "user_id": str(user["_id"]),
+        "source": "url_import",
+        "playlist_title": (req.tags or "").strip()[:120],
+        "total": len(items),
+        "done": 0,
+        "failed": 0,
+        "status": "running",
+        "private": bool(req.private),
+        "items": [{"title": (it.get("title") or "Untitled")[:200], "status": "queued",
+                   "media_id": None, "error": None} for it in items],
+        "created_at": now,
+        "updated_at": now,
+    }
+    res = await db.import_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
     background_tasks.add_task(_scrape_import_job, items, req.cookies, req.tags or "",
-                              str(user["_id"]), user["username"], bool(req.private),
-                              req.username, req.password)
-    return {"ok": True, "queued": len(items)}
+                             str(user["_id"]), user["username"], bool(req.private),
+                             req.username, req.password, job_id)
+    return {"ok": True, "queued": len(items), "job_id": job_id}
+
+def _serialize_job(j):
+    return {
+        "id": str(j["_id"]),
+        "source": j.get("source"),
+        "total": j.get("total", 0),
+        "done": j.get("done", 0),
+        "failed": j.get("failed", 0),
+        "status": j.get("status"),
+        "private": j.get("private", False),
+        "items": j.get("items", []),
+        "created_at": j.get("created_at"),
+        "updated_at": j.get("updated_at"),
+    }
+
+@api_router.get("/import-jobs/{job_id}")
+async def get_import_job(job_id: str, user: dict = Depends(get_current_user)):
+    try:
+        j = await db.import_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j or j.get("user_id") != str(user["_id"]):
+        raise HTTPException(status_code=404, detail="Import job not found")
+    return _serialize_job(j)
+
+@api_router.get("/import-jobs")
+async def list_import_jobs(user: dict = Depends(get_current_user), limit: int = 5):
+    cur = db.import_jobs.find({"user_id": str(user["_id"])}).sort("created_at", -1).limit(min(limit, 20))
+    return [_serialize_job(j) async for j in cur]
 
 class PageScanReq(BaseModel):
     url: str
@@ -1239,12 +1285,38 @@ async def browser_stop(req: BrowserSidReq, user: dict = Depends(get_current_user
     return {"ok": True}
 
 
-def _scrape_import_job(items, cookies, tags, user_id, username, private=False, site_user=None, site_pass=None):
+def _scrape_import_job(items, cookies, tags, user_id, username, private=False, site_user=None, site_pass=None, job_id=None):
     import shutil
     sync = sync_db()
     tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
-    for it in items:
+    job_oid = None
+    if job_id:
+        try:
+            job_oid = ObjectId(job_id)
+        except Exception:
+            job_oid = None
+
+    def _job_set(fields):
+        if job_oid:
+            fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+            sync.import_jobs.update_one({"_id": job_oid}, {"$set": fields})
+
+    def _job_item(i, status, media_id=None, error=None, inc=None):
+        if not job_oid:
+            return
+        upd = {"$set": {f"items.{i}.status": status,
+                        "updated_at": datetime.now(timezone.utc).isoformat()}}
+        if media_id is not None:
+            upd["$set"][f"items.{i}.media_id"] = media_id
+        if error is not None:
+            upd["$set"][f"items.{i}.error"] = error[:200]
+        if inc:
+            upd["$inc"] = inc
+        sync.import_jobs.update_one({"_id": job_oid}, upd)
+
+    for i, it in enumerate(items):
         tmpdir = tempfile.mkdtemp(prefix="urlimp_")
+        _job_item(i, "downloading")
         try:
             dl = scraper.download_media(it, cookies, tmpdir, site_user, site_pass)
             local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
@@ -1283,10 +1355,13 @@ def _scrape_import_job(items, cookies, tags, user_id, username, private=False, s
             except Exception as e:
                 logger.error(f"URL import AI failed for {mid}: {e}")
             logger.info(f"URL import OK: {mid} ({mtype}) from {it.get('webpage_url') or it.get('source')}")
+            _job_item(i, "done", media_id=mid, inc={"done": 1})
         except Exception as e:
             logger.error(f"URL import failed for item {it.get('source_id')}: {e}")
+            _job_item(i, "failed", error=str(e), inc={"failed": 1})
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+    _job_set({"status": "completed"})
 
 
 # ---------------------------------------------------------------------------

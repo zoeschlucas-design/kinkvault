@@ -223,6 +223,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Frontend `ImportUrl.jsx`: url-mode preview now fetches up to 200; on results it **auto-selects ALL** items (channel/playlist) instead of the old empty-on-large guard; shows a "Playlist detected — all N videos selected" toast; `doImport` asks for confirmation when >50 items are selected (large background batch). Description updated to advertise the feature.
 - Verified: public YouTube playlist → 20 videos fetched, grid rendered with thumbnails, all 20 auto-selected ("20/20 selected", "IMPORT 20"). No functional console errors.
 
+### 2026-07-25 — Import Progress panel + Auto-Tag by Playlist + xHamster notes (DONE, verified)
+- **Live import progress**: `/scrape/import` now creates an `import_jobs` doc and returns `job_id`. `_scrape_import_job` updates per-item status (queued→downloading→done/failed) + done/failed counters in Mongo via sync db. New endpoints `GET /import-jobs/{job_id}` (owner-checked) and `GET /import-jobs?limit=`. Frontend `ImportUrl.jsx` shows a live panel (testids `import-progress-panel`, `-count`, `-list`, `-item-{i}`, `-dismiss`, `-view`) that polls every 1.5s with overall bar + per-file status icons; resumes any running job on mount. Verified: job transitioned queued→downloading→completed via API, and the panel rendered live in the UI.
+- **Auto-Tag by Playlist**: `scraper.preview` returns `source_title` (playlist/channel name) + `is_playlist`. Frontend prefills the tags input with the playlist name when a playlist is detected (editable), so every video in the batch inherits it. Verified: scanning a playlist prefilled tags = "Top Trending Videos of the Week".
+- **BUG FIXED during build**: auto-tag referenced block-scoped `data` outside its `if` block → ReferenceError ("Something went wrong"). Hoisted to `srcTitle`/`isPlaylist` vars. Verified fixed (no console errors).
+- **xHamster (user's target site)**: yt-dlp 2026.6.9 (current, includes the 2026 xHamster extractor fix) supports xHamster **videos, user pages, channels & playlists WITHOUT login** — so Bulk Playlist Grab + import works for public content. xHamster has **no reliable username/password login in yt-dlp** (cookies are the only real auth); members-only/premium xHamster content therefore can't be reached via the site-login field. This is a yt-dlp/site limitation, not a bug.
+
 
 
 
