@@ -9,7 +9,7 @@ BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL") or "https://passion-archive-
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "admin@kinkvault.com"
-ADMIN_PASSWORD = "AdminKink2026!"
+ADMIN_PASSWORD = os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")
 
 PNG_BYTES = bytes.fromhex(
     "89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C489"

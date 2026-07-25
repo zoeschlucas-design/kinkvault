@@ -14,7 +14,7 @@ import requests
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL").rstrip("/")
 API = f"{BASE_URL}/api"
 
-ADMIN = {"email": "admin@kinkvault.com", "password": "AdminKink2026!"}
+ADMIN = {"email": "admin@kinkvault.com", "password": os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")}
 
 SINGLE_VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 # small stable public playlist (Google Developers - short) — using YouTube playlist

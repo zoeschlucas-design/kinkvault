@@ -12,7 +12,7 @@ import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://passion-archive-2.preview.emergentagent.com").rstrip("/")
 ADMIN_EMAIL = "admin@kinkvault.com"
-ADMIN_PASSWORD = "AdminKink2026!"
+ADMIN_PASSWORD = os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")
 
 
 @pytest.fixture(scope="module")
@@ -31,7 +31,7 @@ def second_user_client():
     """Register or login a second user (needed for follow / 2-like tests)."""
     s = requests.Session()
     email = "tester2@kinkvault.com"
-    password = "TestUser2026!"
+    password = os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!")
     # try login
     r = s.post(f"{BASE_URL}/api/auth/login", json={"email": email, "password": password})
     if r.status_code != 200:

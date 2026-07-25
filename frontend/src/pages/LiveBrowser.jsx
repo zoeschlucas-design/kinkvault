@@ -75,7 +75,7 @@ export default function LiveBrowser() {
       try {
         const { data } = await api.post("/browser/frame", { session_id: sid });
         applyFrame(data);
-      } catch { /* noop */ }
+      } catch { /* transient screenshot timeout — the next poll (900ms) recovers; intentionally quiet */ }
       finally { inflight.current = false; }
     }, 900);
     return () => clearInterval(pollRef.current);

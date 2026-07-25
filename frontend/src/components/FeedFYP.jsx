@@ -62,7 +62,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
     try {
       const { data } = await api.post(`/media/${item.id}/like`);
       setItems((prev) => prev.map((m, i) => (i === idx ? { ...m, liked: data.liked, likes_count: data.likes_count } : m)));
-    } catch { /* noop */ }
+    } catch (e) { console.error("like failed", e); }
   };
 
   const follow = async (item, idx) => {
@@ -70,7 +70,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
     try {
       const { data } = await api.post(`/users/${item.author_id}/follow`);
       setItems((prev) => prev.map((m, i) => (m.author_id === item.author_id ? { ...m, author_followed: data.following } : m)));
-    } catch { /* noop */ }
+    } catch (e) { console.error("follow failed", e); }
   };
 
   const onViewed = (idx) => {

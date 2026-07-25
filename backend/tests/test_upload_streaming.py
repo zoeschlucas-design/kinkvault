@@ -26,7 +26,7 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL",
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "admin@kinkvault.com"
-ADMIN_PASSWORD = "AdminKink2026!"
+ADMIN_PASSWORD = os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")
 
 # 4x4 red PNG (validated, decodes cleanly through Pillow including thumbnail())
 PNG_BYTES = bytes.fromhex(

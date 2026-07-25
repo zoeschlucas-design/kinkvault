@@ -9,8 +9,8 @@ from PIL import Image
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL",
     "https://passion-archive-2.preview.emergentagent.com").rstrip("/")
-ADMIN = ("admin@kinkvault.com", "AdminKink2026!")
-TUSER = ("testuser@kinkvault.com", "TestUser2026!")
+ADMIN = ("admin@kinkvault.com", os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!"))
+TUSER = ("testuser@kinkvault.com", os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!"))
 
 
 def _login(email, password):
@@ -48,7 +48,7 @@ def third_user():
     """Register a 3rd user we'll use to test non-member access control."""
     suffix = uuid.uuid4().hex[:8]
     email = f"chatouter_{suffix}@kinkvault.com"
-    password = "ChatOuter2026!"
+    password = os.getenv("KV_CHATOUTER_PASSWORD", "ChatOuter2026!")
     username = f"chatouter_{suffix}"
     r = _register(email, password, username)
     # 200/201 fresh, 400 if already exists (unlikely with uuid)

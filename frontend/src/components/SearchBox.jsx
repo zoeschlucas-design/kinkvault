@@ -82,7 +82,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
             <div className="py-1 border-t border-[#1a1a1a]">
               <div className="px-4 py-1 font-mono text-[9px] uppercase tracking-widest text-[#555]">Files</div>
               {suggest.titles.map((t, i) => (
-                <button key={i} data-testid={`suggest-title-${i}`} onMouseDown={() => go(`/explore?q=${encodeURIComponent(t)}`)} className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-[#1a0000] transition-colors text-[#cdcdcd] text-sm hover:text-white">
+                <button key={`${t}-${i}`} data-testid={`suggest-title-${i}`} onMouseDown={() => go(`/explore?q=${encodeURIComponent(t)}`)} className="w-full flex items-center gap-2 px-4 py-2 text-left hover:bg-[#1a0000] transition-colors text-[#cdcdcd] text-sm hover:text-white">
                   <Search size={13} className="text-[#555]" /> <span className="truncate">{t}</span>
                 </button>
               ))}

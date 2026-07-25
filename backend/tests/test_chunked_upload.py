@@ -28,9 +28,9 @@ BASE_URL = _load_backend_url()
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "admin@kinkvault.com"
-ADMIN_PASSWORD = "AdminKink2026!"
+ADMIN_PASSWORD = os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")
 CREATOR_EMAIL = "creator@kinkvault.com"
-CREATOR_PASSWORD = "Creator2026!"
+CREATOR_PASSWORD = os.getenv("KV_CREATOR_PASSWORD", "Creator2026!")
 
 CHUNK_SIZE = 1 * 1024 * 1024  # 1MB per chunk for regular tests
 

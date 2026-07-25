@@ -130,7 +130,7 @@ function Thread({ convId, me, onActivity }) {
           scrollToBottom();
           api.post(`/conversations/${convId}/read`).then(onActivity).catch(() => {});
         }
-      } catch {}
+      } catch (e) { console.error("chat poll failed", e); }
     };
     const t = setInterval(poll, 3000);
     return () => clearInterval(t);

@@ -24,8 +24,8 @@ def _load_backend_url():
 BASE_URL = _load_backend_url()
 API = f"{BASE_URL}/api"
 
-ADMIN = {"email": "admin@kinkvault.com", "password": "AdminKink2026!"}
-USER = {"email": "testuser@kinkvault.com", "password": "TestUser2026!"}
+ADMIN = {"email": "admin@kinkvault.com", "password": os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")}
+USER = {"email": "testuser@kinkvault.com", "password": os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!")}
 
 
 def _login(email, password):

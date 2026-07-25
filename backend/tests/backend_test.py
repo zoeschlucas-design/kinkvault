@@ -9,9 +9,9 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://passion-archive-2.pr
 API = f"{BASE_URL}/api"
 
 ADMIN_EMAIL = "admin@kinkvault.com"
-ADMIN_PASSWORD = "AdminKink2026!"
+ADMIN_PASSWORD = os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")
 TEST_USER_EMAIL = "testuser@kinkvault.com"
-TEST_USER_PASSWORD = "TestUser2026!"
+TEST_USER_PASSWORD = os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!")
 
 # 1x1 PNG
 PNG_BYTES = bytes.fromhex(
@@ -47,7 +47,7 @@ def user_token(user_creds):
         uname = "testuser" + uuid.uuid4().hex[:6]
         rr = s.post(f"{API}/auth/register", json={
             "email": f"TEST_{uname}@kinkvault.com",
-            "password": "TestUser2026!",
+            "password": os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!"),
             "username": uname,
         })
         assert rr.status_code == 200, rr.text

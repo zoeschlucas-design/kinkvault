@@ -7,8 +7,8 @@ import requests
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/") or \
     open("/app/frontend/.env").read().split("REACT_APP_BACKEND_URL=")[1].splitlines()[0].strip()
 
-ADMIN = {"email": "admin@kinkvault.com", "password": "AdminKink2026!"}
-TESTER2 = {"email": "tester2@kinkvault.com", "password": "TestUser2026!"}
+ADMIN = {"email": "admin@kinkvault.com", "password": os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")}
+TESTER2 = {"email": "tester2@kinkvault.com", "password": os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!")}
 
 
 def _login(s, creds):

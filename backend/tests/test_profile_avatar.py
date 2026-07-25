@@ -13,8 +13,8 @@ if not BASE_URL:
             if line.startswith('REACT_APP_BACKEND_URL='):
                 BASE_URL = line.split('=', 1)[1].strip().rstrip('/')
 
-ADMIN = {"email": "admin@kinkvault.com", "password": "AdminKink2026!"}
-USER = {"email": "testuser@kinkvault.com", "password": "TestUser2026!"}
+ADMIN = {"email": "admin@kinkvault.com", "password": os.getenv("KV_ADMIN_PASSWORD", "AdminKink2026!")}
+USER = {"email": "testuser@kinkvault.com", "password": os.getenv("KV_TESTUSER_PASSWORD", "TestUser2026!")}
 
 
 def _login(creds):

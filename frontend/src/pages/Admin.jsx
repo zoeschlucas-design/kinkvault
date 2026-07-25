@@ -426,7 +426,7 @@ function Duplicates() {
     const ids = [...selected];
     let ok = 0;
     for (const id of ids) {
-      try { await api.delete(`/media/${id}`); ok += 1; } catch { /* skip */ }
+      try { await api.delete(`/media/${id}`); ok += 1; } catch (e) { console.error(`bulk delete failed for ${id}`, e); }
     }
     // drop deleted items; keep only groups that still have >1
     setGroups((gs) => gs
