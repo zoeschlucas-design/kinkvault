@@ -249,14 +249,20 @@ def _scan_cookies(cookies_text):
 def scan_page(url, cookies_text=None, limit=100):
     """Fetch an HTML page and return every image/video URL found on it."""
     import requests
-    from bs4 import BeautifulSoup
     headers = {"User-Agent": _SCAN_UA, "Accept": "text/html,application/xhtml+xml,*/*", "Referer": url}
     try:
         r = requests.get(url, headers=headers, cookies=_scan_cookies(cookies_text), timeout=25, allow_redirects=True)
         r.raise_for_status()
     except Exception as ex:
         return {"status": "error", "reason": f"Couldn't load the page ({ex}). If it needs a login, add your cookies.", "items": []}
-    soup = BeautifulSoup(r.text, "html.parser")
+    return parse_media_from_html(r.text, url, limit)
+
+
+def parse_media_from_html(html, base_url, limit=200):
+    """Extract every image/video URL from a block of HTML (used by the page
+    scanner AND the live remote browser). base_url resolves relative links."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html or "", "html.parser")
     found = {}
 
     def add(u, typ):
@@ -265,7 +271,7 @@ def scan_page(url, cookies_text=None, limit=100):
         u = u.strip()
         if not u or u.startswith("data:"):
             return
-        absu = _urljoin(url, u)
+        absu = _urljoin(base_url, u)
         if not absu.startswith("http"):
             return
         low = absu.lower().split("?")[0]
@@ -316,7 +322,7 @@ def scan_page(url, cookies_text=None, limit=100):
         items.append({"url": u, "type": typ, "thumb": u if typ == "image" else None, "name": name[:80]})
         if len(items) >= limit:
             break
-    title = (soup.title.string.strip() if soup.title and soup.title.string else _urlparse(url).netloc)
+    title = (soup.title.string.strip() if soup.title and soup.title.string else _urlparse(base_url).netloc)
     return {"status": "ok" if items else "no_data",
             "reason": "" if items else "No images or videos found on this page.",
             "count": len(items), "page_title": title, "items": items}

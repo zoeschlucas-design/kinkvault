@@ -10,6 +10,7 @@ import Explore from "@/pages/Explore";
 import MediaDetail from "@/pages/MediaDetail";
 import Upload from "@/pages/Upload";
 import ImportUrl from "@/pages/ImportUrl";
+import LiveBrowser from "@/pages/LiveBrowser";
 import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
@@ -26,6 +27,7 @@ function Shell() {
         <Route path="/u/:username" element={<Profile />} />
         <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
         <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
+        <Route path="/browser" element={<ProtectedRoute><LiveBrowser /></ProtectedRoute>} />
         <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />

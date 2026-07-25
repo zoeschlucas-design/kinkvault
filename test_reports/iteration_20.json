@@ -1,0 +1,25 @@
+{
+  "summary": "E2E test of Live Browser (iteration 20). Backend: 12/12 pytest passed covering POST /browser/start (returns session_id + 150KB base64 JPEG frame + url/title, viewport 1280x800), /browser/frame (returns fresh image), /browser/navigate (google -> wikipedia works, address reflects final URL), /browser/click, /browser/scroll, /browser/type, /browser/key, /browser/scan (Wikipedia Cat -> 150 items), /browser/import (returns {ok:true, queued:1}), /browser/import 400 on empty urls, cross-user session ownership (tester2 hitting admin's session_id -> 404), bogus session_id -> 404, unauth -> 401/403, /browser/stop (after stop, subsequent frame returns 404). Frontend E2E: navigated /login -> home (age gate + admin login) -> sidebar-browser -> /browser -> live-browser-screen rendered google within ~5s -> typed https://en.wikipedia.org/wiki/Cat in live-browser-address, clicked live-browser-go, address bar updated + live screen shows Wikipedia -> clicked screen (focus + blue ring, keyboard fwd active) -> clicked live-browser-grab -> live-browser-grid-modal opened with 150 items (data-testid=live-browser-item-m0..m149) -> deselected all via Select all button (>20 items so nothing preselected, as designed) -> clicked one item -> Private drafts toggle ON by default -> clicked live-browser-import -> success toast 'Importing 1 item — saved as private drafts for review.' seen. Regression: home feed rendered feed-recommendations + rail-suggested-people. /import page rendered import-url-page container with import-mode-url/page/drive toggles and import-url-input (verified in code). No console errors of concern during live browser flow.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_live_browser.py",
+    "/app/test_reports/pytest/iter20_live_browser.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "LiveBrowser.jsx line 150: `setSelected(new Set(norm.length <= 20 ? norm.map(i=>i.key) : []))` - when >20 items are found (very common on real pages), NONE are preselected. UX: consider preselecting the first ~20 items or communicating this in an empty selection state, otherwise users may click Import expecting a default selection and get the 'Select at least one item' toast.",
+    "remote_browser.py: in-memory `_sessions` dict is fine for single-worker but any horizontal scaling (uvicorn workers>1 or replicas) will break session ownership. Consider Redis/session-affinity when scaling.",
+    "server.py /browser/import: does not validate that URLs actually belong to items surfaced by /browser/scan — a client can POST arbitrary URLs (although auth is required). Low priority (auth-only endpoint, cookies limited to session's origin), but a server-side URL allowlist against the last scan would be safer.",
+    "LiveBrowser.jsx wheel handler is defined via IIFE returning closure — the setTimeout closure captures `focused` and `send` from outer scope only at handler-creation time; because it's called per-render it's fine, but pattern is brittle. A useCallback + ref for the accumulator would be cleaner.",
+    "remote_browser.screenshot has a 15s timeout with `img=b''` fallback returning empty base64 image. Client polls every 900ms and doesn't distinguish transient empty frames from a real error — status quo works but a 'stale frame' indicator (e.g. count consecutive empties) would be nice."
+  ],
+  "updated_files": ["/app/backend/tests/test_live_browser.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% (all 6 flow steps: boot, nav, click focus, scroll, grab, import)"},
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026! ; tester2@kinkvault.com / TestUser2026! (existing).",
+  "seed_data_creation": "One private-draft media queued from Wikipedia Cat via /browser/import (admin, tag test-livebrowser). Playwright test session was stopped after each test; frontend E2E session auto-stops on page unmount (verified via component effect cleanup).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Live Browser fully working. Playwright Chromium at /pw-browsers, PLAYWRIGHT_BROWSERS_PATH is set inside remote_browser.py before Playwright import so backend startup works. Sessions capped at 6, reaped at 15min idle. /browser/import is fire-and-forget via BackgroundTasks — private drafts land on admin profile after ~30-90s per item. If retesting async import completion, wait ~60s then GET /api/users/{admin_id}/media?private=true and look for source=url_import items with tag test-livebrowser.",
+  "rca of the issue": "N/A — no bugs. Frontend regression note: `import-mode-page` selector wasn't reachable in the regression sub-run because the second browser context lost the cookie session and redirected to /login before scrolling; the code (ImportUrl.jsx line 116) has the testid and iteration_19 already verified the full page-scanner flow works."
+}

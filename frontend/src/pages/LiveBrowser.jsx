@@ -1,0 +1,278 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import api, { formatApiError } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import {
+  Loader2, ArrowLeft, ArrowRight, RotateCw, Globe, Image as ImageIcon, Film,
+  Check, Download, EyeOff, Eye, X, MousePointerClick, Power,
+} from "lucide-react";
+import { toast } from "sonner";
+
+const VW = 1280, VH = 800;
+const SPECIAL = {
+  Enter: "Enter", Backspace: "Backspace", Tab: "Tab", Delete: "Delete",
+  ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight",
+  Home: "Home", End: "End", Escape: "Escape", PageUp: "PageUp", PageDown: "PageDown",
+};
+
+export default function LiveBrowser() {
+  const nav = useNavigate();
+  const { user } = useAuth();
+  const [sid, setSid] = useState(null);
+  const sidRef = useRef(null);
+  const [frame, setFrame] = useState("");
+  const [curUrl, setCurUrl] = useState("");
+  const [addr, setAddr] = useState("");
+  const [starting, setStarting] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const imgRef = useRef(null);
+  const pollRef = useRef(null);
+  const inflight = useRef(false);
+
+  // media grab drawer
+  const [grabbing, setGrabbing] = useState(false);
+  const [items, setItems] = useState(null); // null=closed, []=open
+  const [selected, setSelected] = useState(new Set());
+  const [tags, setTags] = useState("");
+  const [priv, setPriv] = useState(true);
+  const [importing, setImporting] = useState(false);
+
+  const applyFrame = (d) => {
+    if (!d) return;
+    if (d.image) setFrame(`data:image/jpeg;base64,${d.image}`);
+    if (d.url) { setCurUrl(d.url); setAddr(d.url); }
+  };
+
+  // ---- session lifecycle ----
+  useEffect(() => {
+    let alive = true;
+    setStarting(true);
+    api.post("/browser/start", { url: "https://www.google.com" })
+      .then(({ data }) => {
+        if (!alive) { if (data.session_id) api.post("/browser/stop", { session_id: data.session_id }); return; }
+        sidRef.current = data.session_id;
+        setSid(data.session_id);
+        applyFrame(data);
+      })
+      .catch((e) => toast.error(formatApiError(e.response?.data?.detail) || "Couldn't start the browser"))
+      .finally(() => alive && setStarting(false));
+    return () => {
+      alive = false;
+      if (pollRef.current) clearInterval(pollRef.current);
+      if (sidRef.current) api.post("/browser/stop", { session_id: sidRef.current }).catch(() => {});
+    };
+  }, []);
+
+  // ---- live frame polling ----
+  useEffect(() => {
+    if (!sid) return;
+    pollRef.current = setInterval(async () => {
+      if (inflight.current || document.hidden) return;
+      inflight.current = true;
+      try {
+        const { data } = await api.post("/browser/frame", { session_id: sid });
+        applyFrame(data);
+      } catch { /* noop */ }
+      finally { inflight.current = false; }
+    }, 900);
+    return () => clearInterval(pollRef.current);
+  }, [sid]);
+
+  const send = useCallback(async (path, body) => {
+    if (!sid) return;
+    inflight.current = true;
+    try {
+      const { data } = await api.post(path, { session_id: sid, ...body });
+      applyFrame(data);
+      return data;
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Action failed");
+    } finally {
+      inflight.current = false;
+    }
+  }, [sid]);
+
+  const go = async (e) => {
+    e?.preventDefault();
+    if (!addr.trim()) return;
+    setBusy(true);
+    await send("/browser/navigate", { url: addr.trim() });
+    setBusy(false);
+  };
+
+  const onScreenClick = async (e) => {
+    if (!imgRef.current) return;
+    setFocused(true);
+    const r = imgRef.current.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * VW;
+    const y = ((e.clientY - r.top) / r.height) * VH;
+    await send("/browser/click", { x: Math.max(0, Math.min(VW, x)), y: Math.max(0, Math.min(VH, y)) });
+  };
+
+  const onWheel = (() => {
+    let acc = 0, t = null;
+    return (e) => {
+      if (!focused) return;
+      acc += e.deltaY;
+      if (t) return;
+      t = setTimeout(() => { const dy = acc; acc = 0; t = null; send("/browser/scroll", { dy }); }, 120);
+    };
+  })();
+
+  // keyboard forwarding
+  useEffect(() => {
+    if (!focused || !sid) return;
+    const onKey = (e) => {
+      // let browser shortcuts (copy/paste devtools) pass when meta/ctrl held
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (SPECIAL[e.key]) {
+        e.preventDefault();
+        send("/browser/key", { key: SPECIAL[e.key] });
+      } else if (e.key.length === 1) {
+        e.preventDefault();
+        api.post("/browser/type", { session_id: sid, text: e.key }).catch(() => {});
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focused, sid, send]);
+
+  // ---- grab media ----
+  const grab = async () => {
+    if (!sid) return;
+    setGrabbing(true);
+    try {
+      const { data } = await api.post("/browser/scan", { session_id: sid });
+      if (data.status !== "ok") { toast.error(data.reason || "No media found on this page"); setGrabbing(false); return; }
+      const norm = data.items.map((it, i) => ({ ...it, key: `m${i}` }));
+      setItems(norm);
+      setSelected(new Set(norm.length <= 20 ? norm.map((i) => i.key) : []));
+      toast.success(`Found ${norm.length} item${norm.length === 1 ? "" : "s"} on this page`);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Couldn't scan the page");
+    } finally { setGrabbing(false); }
+  };
+
+  const toggle = (k) => setSelected((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const allSel = items && items.length > 0 && selected.size === items.length;
+
+  const doImport = async () => {
+    const urls = (items || []).filter((i) => selected.has(i.key)).map((i) => i.url);
+    if (urls.length === 0) return toast.error("Select at least one item");
+    setImporting(true);
+    try {
+      const { data } = await api.post("/browser/import", { session_id: sid, urls, tags, private: priv });
+      toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${priv ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
+      setItems(null); setSelected(new Set());
+      setTimeout(() => { if (priv && user) nav(`/u/${user.username}`); }, 1200);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Import failed");
+    } finally { setImporting(false); }
+  };
+
+  return (
+    <div className="max-w-[1360px] mx-auto px-2 sm:px-4 py-4" data-testid="live-browser-page">
+      <div className="flex items-center gap-3 mb-3">
+        <Globe className="text-[#1877F2]" size={26} />
+        <div>
+          <h1 className="text-[#E4E6EB] font-bold text-2xl leading-tight">Live browser</h1>
+          <p className="text-[#B0B3B8] text-xs">Sign in to any site right here, then hit <b className="text-[#E4E6EB]">Grab media</b> to pull everything off the page you're viewing.</p>
+        </div>
+      </div>
+
+      {/* browser chrome */}
+      <div className="bg-[#242526] border border-[#393A3D] rounded-t-xl px-2 py-2 flex items-center gap-2">
+        <button data-testid="live-browser-back" onClick={() => send("/browser/back", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><ArrowLeft size={18} /></button>
+        <button data-testid="live-browser-forward" onClick={() => send("/browser/forward", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><ArrowRight size={18} /></button>
+        <button data-testid="live-browser-reload" onClick={() => send("/browser/reload", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><RotateCw size={16} /></button>
+        <form onSubmit={go} className="flex-1 flex items-center gap-2 min-w-0">
+          <input data-testid="live-browser-address" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Search Google or type a URL" className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-2 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]" />
+          <button data-testid="live-browser-go" disabled={busy} className="shrink-0 bg-[#3A3B3C] hover:bg-[#4E4F50] text-[#E4E6EB] text-sm font-semibold px-4 py-2 rounded-full transition-colors">{busy ? <Loader2 size={15} className="animate-spin" /> : "Go"}</button>
+        </form>
+        <button data-testid="live-browser-grab" onClick={grab} disabled={grabbing || !sid} className="shrink-0 flex items-center gap-2 bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-full transition-colors">
+          {grabbing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Grab media
+        </button>
+      </div>
+
+      {/* screen */}
+      <div
+        className={`relative bg-black border-x border-b border-[#393A3D] rounded-b-xl overflow-hidden ${focused ? "ring-2 ring-[#1877F2]" : ""}`}
+        style={{ aspectRatio: `${VW} / ${VH}` }}
+        onWheel={onWheel}
+        onMouseLeave={() => setFocused(false)}
+        tabIndex={0}
+      >
+        {starting || !frame ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8A8D91]">
+            <Loader2 className="animate-spin text-[#1877F2] mb-3" size={34} />
+            <p className="text-sm">{starting ? "Booting a fresh browser…" : "Loading…"}</p>
+          </div>
+        ) : (
+          <>
+            <img
+              ref={imgRef}
+              data-testid="live-browser-screen"
+              src={frame}
+              alt="live browser"
+              draggable={false}
+              onClick={onScreenClick}
+              className="w-full h-full object-contain select-none cursor-pointer"
+            />
+            {!focused && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/70 text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1.5 pointer-events-none">
+                <MousePointerClick size={13} /> Click the page to interact & type
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <p className="text-[#8A8D91] text-[11px] mt-2 flex items-center gap-1.5">
+        <Power size={12} /> This is a private, throwaway browser running on our server. Your logins stay in this session only and it closes when you leave.
+      </p>
+
+      {/* grab drawer */}
+      {items !== null && (
+        <div className="fixed inset-0 z-[60] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" data-testid="live-browser-grid-modal">
+          <div className="bg-[#242526] border border-[#393A3D] w-full sm:max-w-4xl max-h-[88vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#393A3D]">
+              <h3 className="text-[#E4E6EB] font-semibold flex items-center gap-2"><Download size={17} className="text-[#1877F2]" /> Grab media from this page</h3>
+              <button onClick={() => setItems(null)} className="w-8 h-8 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><X size={18} /></button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[#393A3D]">
+              <button data-testid="live-browser-select-all" onClick={() => setSelected(allSel ? new Set() : new Set(items.map((i) => i.key)))} className="text-xs font-semibold border border-[#393A3D] text-[#E4E6EB] hover:border-[#1877F2] px-3 py-2 rounded-md transition-colors">{allSel ? "Deselect all" : "Select all"}</button>
+              <span className="text-xs text-[#B0B3B8]">{selected.size} / {items.length} selected</span>
+              <input data-testid="live-browser-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags (comma separated)" className="flex-1 min-w-[160px] bg-[#3A3B3C] rounded-md px-3 py-2 text-xs text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none" />
+              <button data-testid="live-browser-private-toggle" onClick={() => setPriv((p) => !p)} className={`flex items-center gap-1.5 text-xs font-semibold border px-3 py-2 rounded-md transition-colors ${priv ? "border-[#1877F2] text-[#1877F2] bg-[#1877F2]/10" : "border-[#393A3D] text-[#B0B3B8]"}`}>{priv ? <EyeOff size={13} /> : <Eye size={13} />} {priv ? "Private drafts" : "Public"}</button>
+              <button data-testid="live-browser-import" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-md flex items-center gap-2 transition-colors">{importing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}</button>
+            </div>
+            <div className="overflow-y-auto p-4 custom-scrollbar">
+              {items.length === 0 ? (
+                <p className="text-[#8A8D91] text-sm text-center py-10">No images or videos found on this page.</p>
+              ) : (
+                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                  {items.map((it) => {
+                    const sel = selected.has(it.key);
+                    return (
+                      <button key={it.key} onClick={() => toggle(it.key)} data-testid={`live-browser-item-${it.key}`} className={`relative group text-left rounded-lg overflow-hidden bg-black aspect-[3/4] border transition-all ${sel ? "border-[#1877F2] ring-1 ring-[#1877F2]" : "border-[#393A3D] hover:border-[#8A8D91]"}`}>
+                        {it.thumb ? (
+                          <img src={it.thumb} alt={it.name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-[#3A3B3C]">{it.type === "image" ? <ImageIcon size={30} /> : <Film size={30} />}</div>
+                        )}
+                        <div className="absolute top-1.5 left-1.5 bg-black/70 text-white px-1.5 py-0.5 rounded text-[9px] font-mono flex items-center gap-1">{it.type === "image" ? <ImageIcon size={9} /> : <Film size={9} />} {it.type === "image" ? "IMG" : "VID"}</div>
+                        <div className={`absolute top-1.5 right-1.5 w-6 h-6 rounded flex items-center justify-center border transition-all ${sel ? "bg-[#1877F2] border-[#1877F2]" : "bg-black/60 border-[#8A8D91] group-hover:border-white"}`}>{sel && <Check size={14} className="text-white" />}</div>
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-1.5 pt-5"><p className="text-white text-[10px] truncate">{it.name}</p></div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

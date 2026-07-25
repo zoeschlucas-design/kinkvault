@@ -199,6 +199,7 @@ import imageio_ffmpeg
 import ai_engine
 import scraper
 import gdrive
+import remote_browser
 import re as _re
 
 THUMB_MAX = 640
@@ -1101,6 +1102,132 @@ def _page_import_job(urls, cookies, tags, user_id, username, private, source_url
             logger.error(f"Page import failed for {u}: {e}")
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+# ---------------- Interactive remote browser (sign in, then grab media) ----------------
+class BrowserStartReq(BaseModel):
+    url: Optional[str] = "https://www.google.com"
+
+class BrowserSidReq(BaseModel):
+    session_id: str
+
+class BrowserNavReq(BaseModel):
+    session_id: str
+    url: str
+
+class BrowserClickReq(BaseModel):
+    session_id: str
+    x: float
+    y: float
+
+class BrowserScrollReq(BaseModel):
+    session_id: str
+    dy: float
+
+class BrowserTypeReq(BaseModel):
+    session_id: str
+    text: str
+
+class BrowserKeyReq(BaseModel):
+    session_id: str
+    key: str
+
+class BrowserImportReq(BaseModel):
+    session_id: str
+    urls: List[str]
+    tags: Optional[str] = ""
+    private: bool = True
+
+def _own_session(session_id: str, user: dict):
+    s = remote_browser._sessions.get(session_id)
+    if not s or s["owner"] != str(user["_id"]):
+        raise HTTPException(status_code=404, detail="Browser session not found")
+
+@api_router.post("/browser/start")
+async def browser_start(req: BrowserStartReq, user: dict = Depends(get_current_user)):
+    try:
+        sid = await remote_browser.start_session(str(user["_id"]), req.url or "https://www.google.com")
+    except Exception as ex:
+        logger.error(f"browser start failed: {ex}")
+        raise HTTPException(status_code=500, detail="Could not start the browser session")
+    frame = await remote_browser.screenshot(sid)
+    return {"session_id": sid, **frame}
+
+@api_router.post("/browser/frame")
+async def browser_frame(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.screenshot(req.session_id)
+
+@api_router.post("/browser/navigate")
+async def browser_navigate(req: BrowserNavReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.navigate(req.session_id, req.url)
+
+@api_router.post("/browser/back")
+async def browser_back(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.go_back(req.session_id)
+
+@api_router.post("/browser/forward")
+async def browser_forward(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.go_forward(req.session_id)
+
+@api_router.post("/browser/reload")
+async def browser_reload(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.reload(req.session_id)
+
+@api_router.post("/browser/click")
+async def browser_click(req: BrowserClickReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    await remote_browser.click(req.session_id, req.x, req.y)
+    return await remote_browser.screenshot(req.session_id)
+
+@api_router.post("/browser/scroll")
+async def browser_scroll(req: BrowserScrollReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    await remote_browser.scroll(req.session_id, req.dy)
+    return await remote_browser.screenshot(req.session_id)
+
+@api_router.post("/browser/type")
+async def browser_type(req: BrowserTypeReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    await remote_browser.type_text(req.session_id, req.text)
+    return {"ok": True}
+
+@api_router.post("/browser/key")
+async def browser_key(req: BrowserKeyReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    await remote_browser.press_key(req.session_id, req.key)
+    return await remote_browser.screenshot(req.session_id)
+
+@api_router.post("/browser/scan")
+async def browser_scan(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    return await remote_browser.scan_media(req.session_id, 200)
+
+@api_router.post("/browser/import")
+async def browser_import(req: BrowserImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    urls = [u for u in req.urls if u][:120]
+    if not urls:
+        raise HTTPException(status_code=400, detail="No items selected")
+    source_url = ""
+    try:
+        source_url = remote_browser._sessions[req.session_id]["page"].url
+    except Exception:
+        pass
+    cookies = await remote_browser.cookie_header(req.session_id)
+    background_tasks.add_task(_page_import_job, urls, cookies, req.tags or "",
+                              str(user["_id"]), user["username"], bool(req.private), source_url)
+    return {"ok": True, "queued": len(urls)}
+
+@api_router.post("/browser/stop")
+async def browser_stop(req: BrowserSidReq, user: dict = Depends(get_current_user)):
+    _own_session(req.session_id, user)
+    await remote_browser.stop_session(req.session_id)
+    return {"ok": True}
 
 
 def _scrape_import_job(items, cookies, tags, user_id, username, private=False):
@@ -2792,4 +2919,8 @@ app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"], s
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    try:
+        await remote_browser.shutdown()
+    except Exception:
+        pass
     client.close()
