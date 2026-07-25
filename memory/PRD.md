@@ -211,6 +211,12 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **UX**: `/browser/start` now returns a clear 503 ("warming up… tap Retry") instead of a generic 500; frontend shows an error+**Retry** panel (`live-browser-error`, `live-browser-retry`) instead of an endless spinner, with a "first launch after a deploy can take up to a minute" note.
 - CAVEAT: runtime install works on prod only if the container has the required shared libs (libnss3 etc. — very likely, same base image as preview) + network egress. Verified in preview (no regression); production requires a REDEPLOY and ~1 min on first load. If it still errors after that, it's a platform library gap → Emergent Support.
 
+### 2026-07-25 — Site username/password login for URL import (yt-dlp, no cookies) (DONE)
+- User pivoted away from cookies ("cookies don't work") for bulk-downloading members-only videos. Added direct site login via yt-dlp's `username`/`password` options — no cookie exports needed.
+- Backend: `scraper.preview()` and `scraper.download_media()` now accept `username`/`password` → set `opts["username"]/["password"]`. `server.py` `ScrapePreviewReq`/`ScrapeImportReq` gained optional `username`/`password`; `/scrape/preview` and `/scrape/import` (+ `_scrape_import_job(..., site_user, site_pass)`) pass them through. Friendly error added for failed logins.
+- Frontend `ImportUrl.jsx` (url mode only): collapsible "Sign in to the site" panel (testids `import-url-login-toggle`, `import-url-site-user`, `import-url-site-pass`) — credentials used only for the request, never stored. Shows "Site login attached" when filled.
+- Verified: preview with the new fields returns 200 on a public video (creds ignored gracefully); UI panel renders, no console errors. NOT verifiable here: actual login to a real members-only site (site-specific; yt-dlp only supports login for a subset of sites — clearly stated in the UI). Works in production without the heavy browser (lightweight).
+
 
 
 

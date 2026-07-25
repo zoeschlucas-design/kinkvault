@@ -65,7 +65,7 @@ def _entry_url(e: dict, source: str):
     return e.get("webpage_url") or e.get("original_url") or e.get("url") or source
 
 
-def preview(url: str, cookies_text=None, limit: int = 30) -> dict:
+def preview(url: str, cookies_text=None, limit: int = 30, username=None, password=None) -> dict:
     """Return {status, count, source, items[]} where each item is selectable media."""
     url = normalize_url(url)
     if not url.startswith("http"):
@@ -78,6 +78,10 @@ def preview(url: str, cookies_text=None, limit: int = 30) -> dict:
     }
     if cookiefile:
         opts["cookiefile"] = cookiefile
+    if username:
+        opts["username"] = username
+    if password:
+        opts["password"] = password
     items = []
     try:
         with yt_dlp.YoutubeDL(opts) as y:
@@ -124,7 +128,9 @@ def _friendly_error(msg: str) -> str:
     if "unsupported url" in low:
         return "This site isn't supported by the scraper. Try the direct video page URL."
     if "login" in low or "age" in low or "cookies" in low or "authenticate" in low or "private" in low:
-        return "This content requires login. Paste your cookies.txt and try again."
+        return "This content requires login. Enter the site's username & password (or paste cookies) and try again."
+    if "password is incorrect" in low or "invalid" in low and "login" in low or "wrong password" in low or "unable to log" in low:
+        return "The site login failed — double-check the username & password. (Note: yt-dlp can only log into a subset of sites.)"
     if "rate" in low or "429" in low:
         return "The site is rate-limiting requests. Wait a bit and retry."
     if "geo" in low or "not available in your" in low:
@@ -149,7 +155,7 @@ def _download_image(image_url: str, dest_dir: str):
     return path, ext
 
 
-def download_media(item: dict, cookies_text=None, dest_dir=None) -> dict:
+def download_media(item: dict, cookies_text=None, dest_dir=None, username=None, password=None) -> dict:
     """Download one selected item to disk.
     Returns {path, ext, media_type, title, description, uploader, thumbnail}."""
     dest_dir = dest_dir or tempfile.mkdtemp(prefix="dl_")
@@ -171,6 +177,10 @@ def download_media(item: dict, cookies_text=None, dest_dir=None) -> dict:
     ff = _ffmpeg_location()
     if ff:
         opts["ffmpeg_location"] = ff
+    if username:
+        opts["username"] = username
+    if password:
+        opts["password"] = password
     # Prefer the item's direct page URL; fall back to source page + playlist index.
     target = dl_url
     if not target or target == source:

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -28,6 +28,9 @@ export default function ImportUrl() {
   const [driveUrl, setDriveUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [siteUser, setSiteUser] = useState("");
+  const [sitePass, setSitePass] = useState("");
   const [cookies, setCookies] = useState("");
   const [tags, setTags] = useState("");
   const [privateImport, setPrivateImport] = useState(true);
@@ -47,7 +50,7 @@ export default function ImportUrl() {
       let norm = [];
       if (mode === "url") {
         if (!url.trim()) { toast.error("Paste a URL to scan"); return; }
-        const { data } = await api.post("/scrape/preview", { url, limit: 30, cookies: cookies || null });
+        const { data } = await api.post("/scrape/preview", { url, limit: 30, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: `u${it.index}`, title: it.title || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: it.duration, sub: it.uploader, raw: it }));
       } else if (mode === "page") {
@@ -84,7 +87,7 @@ export default function ImportUrl() {
     try {
       let data;
       if (mode === "url") {
-        ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport }));
+        ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport, username: siteUser || null, password: sitePass || null }));
       } else if (mode === "page") {
         ({ data } = await api.post("/scrape/import-urls", { urls: chosen.map((c) => c.url), tags, cookies: cookies || null, private: privateImport, source_url: url }));
       } else {
@@ -146,6 +149,24 @@ export default function ImportUrl() {
 
         {(mode === "url" || mode === "page") && (
           <>
+            {mode === "url" && (
+              <>
+                <button type="button" onClick={() => setShowLogin((s) => !s)} data-testid="import-url-login-toggle" className="flex items-center gap-1.5 text-[#a0a0a0] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
+                  <ChevronDown size={13} className={`transition-transform ${showLogin ? "rotate-180" : ""}`} />
+                  {(siteUser.trim() || sitePass.trim()) ? <span className="flex items-center gap-1.5 text-[#3fb950]"><LogIn size={13} /> Site login attached</span> : "Members-only video? Sign in with the site's username & password (no cookies)"}
+                </button>
+                {showLogin && (
+                  <div className="border border-[#222] bg-[#0a0a0a] p-4 space-y-3" data-testid="import-url-login-panel">
+                    <div className="flex items-center gap-2 text-[#cdcdcd] text-sm font-heading uppercase tracking-widest"><LogIn size={15} className="text-[#e50000]" /> Sign in to the site</div>
+                    <p className="text-[#a0a0a0] text-xs">Enter your account on the source site — we log in with yt-dlp to pull members-only videos. Used only for this import, <b>never stored</b>. Note: yt-dlp can log into a subset of sites; if it fails, use cookies below.</p>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      <input data-testid="import-url-site-user" value={siteUser} onChange={(e) => setSiteUser(e.target.value)} autoComplete="off" placeholder="Site username / email" className="bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-xs" />
+                      <input data-testid="import-url-site-pass" value={sitePass} onChange={(e) => setSitePass(e.target.value)} type="password" autoComplete="new-password" placeholder="Site password" className="bg-[#111] border border-[#222] text-white px-3 py-2 focus:outline-none focus:border-[#e50000] transition-colors placeholder:text-[#555] rounded-none font-mono text-xs" />
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
             <button type="button" onClick={() => setShowConnect((s) => !s)} data-testid="import-url-connect-toggle" className="flex items-center gap-1.5 text-[#a0a0a0] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
               <ChevronDown size={13} className={`transition-transform ${showConnect ? "rotate-180" : ""}`} />
               {cookies.trim() ? <span className="flex items-center gap-1.5 text-[#3fb950]"><ShieldCheck size={13} /> Cookies attached</span> : "Age-restricted or login-only? Add cookies (optional)"}

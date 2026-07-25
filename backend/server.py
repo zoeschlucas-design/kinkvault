@@ -991,6 +991,8 @@ class ScrapePreviewReq(BaseModel):
     url: str
     cookies: Optional[str] = None
     limit: int = 30
+    username: Optional[str] = None
+    password: Optional[str] = None
 
 class ScrapeImportItem(BaseModel):
     index: Optional[int] = None
@@ -1009,10 +1011,13 @@ class ScrapeImportReq(BaseModel):
     cookies: Optional[str] = None
     tags: Optional[str] = ""
     private: bool = False
+    username: Optional[str] = None
+    password: Optional[str] = None
 
 @api_router.post("/scrape/preview")
 async def scrape_preview(req: ScrapePreviewReq, user: dict = Depends(get_current_user)):
-    res = await run_in_threadpool(scraper.preview, req.url, req.cookies, min(req.limit, 50))
+    res = await run_in_threadpool(scraper.preview, req.url, req.cookies, min(req.limit, 50),
+                                  req.username, req.password)
     return res
 
 @api_router.post("/scrape/import")
@@ -1021,7 +1026,8 @@ async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks,
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
     background_tasks.add_task(_scrape_import_job, items, req.cookies, req.tags or "",
-                              str(user["_id"]), user["username"], bool(req.private))
+                              str(user["_id"]), user["username"], bool(req.private),
+                              req.username, req.password)
     return {"ok": True, "queued": len(items)}
 
 class PageScanReq(BaseModel):
@@ -1233,14 +1239,14 @@ async def browser_stop(req: BrowserSidReq, user: dict = Depends(get_current_user
     return {"ok": True}
 
 
-def _scrape_import_job(items, cookies, tags, user_id, username, private=False):
+def _scrape_import_job(items, cookies, tags, user_id, username, private=False, site_user=None, site_pass=None):
     import shutil
     sync = sync_db()
     tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
     for it in items:
         tmpdir = tempfile.mkdtemp(prefix="urlimp_")
         try:
-            dl = scraper.download_media(it, cookies, tmpdir)
+            dl = scraper.download_media(it, cookies, tmpdir, site_user, site_pass)
             local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
             size = os.path.getsize(local_path)
             default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
