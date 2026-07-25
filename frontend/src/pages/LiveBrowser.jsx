@@ -147,7 +147,7 @@ export default function LiveBrowser() {
       if (data.status !== "ok") { toast.error(data.reason || "No media found on this page"); setGrabbing(false); return; }
       const norm = data.items.map((it, i) => ({ ...it, key: `m${i}` }));
       setItems(norm);
-      setSelected(new Set(norm.length <= 20 ? norm.map((i) => i.key) : []));
+      setSelected(new Set(norm.slice(0, 20).map((i) => i.key)));
       toast.success(`Found ${norm.length} item${norm.length === 1 ? "" : "s"} on this page`);
     } catch (e) {
       toast.error(formatApiError(e.response?.data?.detail) || "Couldn't scan the page");

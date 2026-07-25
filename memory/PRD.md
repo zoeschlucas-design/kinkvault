@@ -198,6 +198,13 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - **Admin skipped cleanup** (`Admin.jsx` + backend `POST /admin/delete-media`): a "Remove all skipped files" button (testid=delete-all-skipped-btn) inside the skipped-list modal soft-deletes every skipped/corrupt file in one call (staff-only bulk endpoint, `BulkIdsReq`). Verified: returns {ok,deleted:N}, items vanish from GET /media.
 - Testing: iteration_19.json — backend 7/7 PASS, frontend 5/5 flows PASS, no bugs.
 
+### 2026-07-25 — INTERACTIVE LIVE BROWSER ("browser in browser") (DONE, tested 100% — iteration_20.json)
+- **What & why**: the user asked (twice) for a real embedded browser to sign into a site and then pull all its media. A plain iframe is impossible (sites send X-Frame-Options/CSP + same-origin blocks reading their DOM/cookies). Built the real solution: a headless **Chromium runs server-side via Playwright**, streamed to the frontend as JPEG frames; the user clicks/types/scrolls to browse & log in, then "Grab media" scans the authenticated page and bulk-imports selected items.
+- **Backend** `remote_browser.py` (async Playwright session manager: start/screenshot/navigate/back/forward/reload/click/scroll/type/key/scan/cookie_header/stop; sessions capped 6, reaped 15min idle; sets `PLAYWRIGHT_BROWSERS_PATH=/pw-browsers`). `server.py` routes `POST /api/browser/{start,frame,navigate,back,forward,reload,click,scroll,type,key,scan,import,stop}` — all auth-gated, `_own_session()` returns 404 for sessions not owned by the caller. `/browser/scan` reuses new `scraper.parse_media_from_html()`; `/browser/import` reuses `_page_import_job` with the session's cookie header (so authed downloads work). Shutdown hook closes browsers.
+- **Frontend** `pages/LiveBrowser.jsx` (route `/browser`, ProtectedRoute; sidebar link `sidebar-browser`): browser chrome (address bar + Go + back/forward/reload + Grab media), live `<img>` screen that maps display→viewport(1280x800) click coords, focus ring + forwarded keyboard (printable→/type, special→/key) + scroll, and a Grab-media drawer (grid, select-all, tags, private-drafts default, import). Preselects first 20 grabbed items.
+- **Deps**: added `playwright==1.61.0` + Chromium. NOTE: heavy — may impact production Cloud deploy size; built at user's explicit "build it anyway" instruction. Requires redeploy for kinkvault.online.
+- Testing: iteration_20.json — backend 12/12 PASS, frontend all 6 flow steps PASS (boot→navigate→click-focus→scroll→grab 150 items→import private draft), cross-user 404 verified. No bugs.
+
 
 
 
