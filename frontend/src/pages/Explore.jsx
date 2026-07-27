@@ -85,17 +85,17 @@ export default function Explore() {
   if (showFYP) {
     return (
       <div className="bg-black">
-        <div className="sticky top-0 z-20 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-16 sm:px-6 border-b border-[#1a1a1a] bg-black/95 backdrop-blur flex-wrap">
+        <div className="sticky top-0 z-20 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-16 sm:px-6 border-b border-[#393A3D] bg-black/95 backdrop-blur flex-wrap">
           <Filter active onClick={() => {}} testid="view-fyp"><Sparkles size={13} /> For You</Filter>
           <Filter active={false} onClick={() => setViewMode("grid")} testid="view-grid"><LayoutGrid size={13} /> Grid</Filter>
           {user && (
             <>
-              <span className="w-px h-5 bg-[#222] mx-1" />
+              <span className="w-px h-5 bg-[#393A3D] mx-1" />
               <Filter active={feed === "all"} onClick={() => setFeed("all")} testid="fyp-tab-all"><Globe size={13} /> All</Filter>
               <Filter active={feed === "following"} onClick={() => setFeed("following")} testid="fyp-tab-following"><Users size={13} /> Following</Filter>
             </>
           )}
-          <span className="w-px h-5 bg-[#222] mx-1" />
+          <span className="w-px h-5 bg-[#393A3D] mx-1" />
           <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="fyp-filter-all">All</Filter>
           <Filter active={mediaType === "video"} onClick={() => setMediaType("video")} testid="fyp-filter-videos"><Video size={13} /> Videos</Filter>
           <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="fyp-filter-images"><ImageIcon size={13} /> Photos</Filter>
@@ -108,16 +108,16 @@ export default function Explore() {
   return (
     <div className="min-h-screen">
       {showHero && (
-        <div className="border-b border-[#222] bg-[#0a0a0a] relative overflow-hidden">
-          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #e50000, transparent 50%)" }} />
+        <div className="border-b border-[#393A3D] bg-[#242526] relative overflow-hidden">
+          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #1877F2, transparent 50%)" }} />
           <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-16 sm:pt-28 sm:pb-24 relative">
-            <div className="font-mono text-[10px] tracking-[0.3em] text-[#e50000] mb-4 flex items-center gap-2">
+            <div className="font-mono text-[10px] tracking-[0.3em] text-[#1877F2] mb-4 flex items-center gap-2">
               <Flame size={13} /> UNCENSORED · TAGGED · ENDLESS
             </div>
             <h1 className="font-heading text-5xl sm:text-7xl uppercase tracking-tighter text-white leading-[0.9] max-w-3xl">
-              The wall of <span className="text-[#e50000]">kink</span>.
+              The wall of <span className="text-[#1877F2]">kink</span>.
             </h1>
-            <p className="text-[#a0a0a0] mt-5 max-w-lg text-sm sm:text-base">
+            <p className="text-[#B0B3B8] mt-5 max-w-lg text-sm sm:text-base">
               Upload, tag and discover gay fetish photos &amp; videos shared by the community. Search any kink — it's all indexed.
             </p>
             <div className="mt-8">
@@ -139,7 +139,7 @@ export default function Explore() {
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
             {(q || tag) && (
-              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#a0a0a0] hover:text-[#e50000] border border-[#222] hover:border-[#e50000] px-3 py-1.5 transition-colors">
+              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#B0B3B8] hover:text-[#1877F2] border border-[#393A3D] hover:border-[#1877F2] px-3 py-1.5 transition-colors">
                 Clear ✕
               </button>
             )}
@@ -150,7 +150,7 @@ export default function Explore() {
             <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="filter-all">All</Filter>
             <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="filter-images"><ImageIcon size={13} /> Photos</Filter>
             <Filter active={mediaType === "video"} onClick={() => setMediaType("video")} testid="filter-videos"><Video size={13} /> Videos</Filter>
-            <span className="w-px h-5 bg-[#222] mx-1" />
+            <span className="w-px h-5 bg-[#393A3D] mx-1" />
             <Filter active={sort === "recent"} onClick={() => setSort("recent")} testid="sort-recent"><Clock size={13} /> New</Filter>
             <Filter active={sort === "popular"} onClick={() => setSort("popular")} testid="sort-popular"><TrendingUp size={13} /> Hot</Filter>
           </div>
@@ -161,7 +161,7 @@ export default function Explore() {
             <button
               data-testid="toggle-tags-btn"
               onClick={() => setShowTags((s) => !s)}
-              className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-[#a0a0a0] hover:text-[#e50000] transition-colors mb-3"
+              className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-widest text-[#B0B3B8] hover:text-[#1877F2] transition-colors mb-3"
             >
               <Hash size={12} /> {showTags ? "Hide tags" : "Browse tags"}
             </button>
@@ -173,10 +173,10 @@ export default function Explore() {
                     data-testid={`tag-pill-${t.tag}`}
                     onClick={() => setParams({ tag: t.tag })}
                     className={`inline-flex items-center gap-1.5 border px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
-                      tag === t.tag ? "border-[#e50000] text-[#e50000] bg-[#1a0000]" : "border-[#222] bg-[#111] text-[#a0a0a0] hover:text-white hover:border-[#444]"
+                      tag === t.tag ? "border-[#1877F2] text-[#1877F2] bg-[#263951]" : "border-[#393A3D] bg-[#3A3B3C] text-[#B0B3B8] hover:text-white hover:border-[#4E4F50]"
                     }`}
                   >
-                    #{t.tag} <span className="text-[#555]">{t.count}</span>
+                    #{t.tag} <span className="text-[#8A8D91]">{t.count}</span>
                   </button>
                 ))}
               </div>
@@ -185,20 +185,20 @@ export default function Explore() {
         )}
 
         {loading ? (
-          <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>
+          <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#1877F2]" size={32} /></div>
         ) : items.length === 0 ? (
           <div className="text-center py-32">
             {feed === "following" ? (
               <>
-                <p className="font-heading text-3xl uppercase text-[#333] mb-3">Your feed is empty</p>
-                <p className="text-[#555] text-sm mb-6">Follow some creators to see their drops here.</p>
-                <button onClick={() => setFeed("all")} className="inline-block bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Explore creators</button>
+                <p className="font-heading text-3xl uppercase text-[#4E4F50] mb-3">Your feed is empty</p>
+                <p className="text-[#8A8D91] text-sm mb-6">Follow some creators to see their drops here.</p>
+                <button onClick={() => setFeed("all")} className="inline-block bg-[#1877F2] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#166FE5] transition-colors">Explore creators</button>
               </>
             ) : (
               <>
-                <p className="font-heading text-3xl uppercase text-[#333] mb-3">Nothing here yet</p>
-                <p className="text-[#555] text-sm mb-6">Be the first to drop something.</p>
-                <Link to="/upload" className="inline-block bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Upload Media</Link>
+                <p className="font-heading text-3xl uppercase text-[#4E4F50] mb-3">Nothing here yet</p>
+                <p className="text-[#8A8D91] text-sm mb-6">Be the first to drop something.</p>
+                <Link to="/upload" className="inline-block bg-[#1877F2] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#166FE5] transition-colors">Upload Media</Link>
               </>
             )}
           </div>
@@ -208,8 +208,8 @@ export default function Explore() {
               {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
-              {loadingMore && <Loader2 className="animate-spin text-[#e50000]" size={24} />}
-              {!hasMore && <span className="font-mono text-[10px] uppercase tracking-widest text-[#333]">— end of the wall —</span>}
+              {loadingMore && <Loader2 className="animate-spin text-[#1877F2]" size={24} />}
+              {!hasMore && <span className="font-mono text-[10px] uppercase tracking-widest text-[#4E4F50]">— end of the wall —</span>}
             </div>
           </>
         )}
@@ -225,7 +225,7 @@ function Filter({ active, onClick, children, testid }) {
       onClick={onClick}
       aria-pressed={active}
       className={`flex items-center gap-1.5 px-3 py-2 font-heading uppercase tracking-widest text-xs transition-colors border ${
-        active ? "bg-white text-black border-white" : "bg-transparent text-[#a0a0a0] border-[#222] hover:text-white hover:border-[#444]"
+        active ? "bg-white text-black border-white" : "bg-transparent text-[#B0B3B8] border-[#393A3D] hover:text-white hover:border-[#4E4F50]"
       }`}
     >
       {children}
@@ -239,7 +239,7 @@ function Tab({ active, onClick, children, testid }) {
       data-testid={testid}
       onClick={onClick}
       className={`flex items-center gap-2 px-5 py-2.5 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 ${
-        active ? "text-white border-[#e50000]" : "text-[#555] border-transparent hover:text-[#a0a0a0]"
+        active ? "text-white border-[#1877F2]" : "text-[#8A8D91] border-transparent hover:text-[#B0B3B8]"
       }`}
     >
       {children}

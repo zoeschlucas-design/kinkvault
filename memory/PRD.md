@@ -244,3 +244,9 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 
 
 
+
+### 2026-07-27 — Visual unification of all pages (credit-efficient palette remap)
+- App was split between the old crimson/Bebas "Orbital" theme (#e50000, #0a0a0a, #111, #222) and the canonical Facebook-style dark-blue (Feed/Layout/PostCard: #18191A/#242526/#1877F2/#E4E6EB).
+- Ran a single scripted, deterministic hex→token remap across 13 off-theme files (Auth, Chat, Explore, ImportUrl, MediaDetail, Profile, Upload, Admin, MediaCard, SearchBox, NewChatModal, AgeGate, FeedFYP) — crimson→#1877F2, near-black panels→#242526, #111→#3A3B3C inputs, #222→#393A3D borders, greyscale text→#B0B3B8/#E4E6EB/#8A8D91. Semantic colors (green/red/amber) and brand colors (Google/Discord/purple import accents) preserved.
+- Also flipped the leftover crimson CSS vars in index.css (--primary/--primary-hover/--primary-glow) to blue so any var-based usage + ::selection are consistent.
+- Verified: Explore renders fully cohesive with the FB palette, no console errors. Color-only change (no layout/JS risk). NOTE: sharp corners + Bebas heading font remain on these pages (stylistic, not broken) — can be refined per-page later if desired. Accent is now effectively one token (#1877F2) — easy to flip back to crimson if preferred.

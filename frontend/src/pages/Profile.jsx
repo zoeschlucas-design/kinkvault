@@ -83,21 +83,21 @@ export default function Profile() {
     }
   };
 
-  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
-  if (!profile) return <div className="text-center py-32 font-heading text-3xl uppercase text-[#333]">User not found</div>;
+  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#1877F2]" size={32} /></div>;
+  if (!profile) return <div className="text-center py-32 font-heading text-3xl uppercase text-[#4E4F50]">User not found</div>;
 
   const isMe = user && user.id === profile.id;
 
   return (
     <div>
-      <div className="border-b border-[#222] bg-[#0a0a0a]">
+      <div className="border-b border-[#393A3D] bg-[#242526]">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
             <div className="relative shrink-0">
               {profile.avatar_url ? (
-                <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="w-24 h-24 object-cover bg-[#1a1a1a]" />
+                <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="w-24 h-24 object-cover bg-[#393A3D]" />
               ) : (
-                <div className="w-24 h-24 bg-[#e50000] flex items-center justify-center font-heading text-white text-4xl">{profile.username[0].toUpperCase()}</div>
+                <div className="w-24 h-24 bg-[#1877F2] flex items-center justify-center font-heading text-white text-4xl">{profile.username[0].toUpperCase()}</div>
               )}
               {isMe && editing && (
                 <>
@@ -112,27 +112,27 @@ export default function Profile() {
             <div className="flex-1 w-full">
               {editing ? (
                 <div className="space-y-2 max-w-md">
-                  <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" placeholder="Display name" className="w-full bg-[#111] border border-[#222] text-white text-2xl font-heading uppercase px-3 py-1 focus:outline-none focus:border-[#e50000] rounded-none" />
+                  <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" placeholder="Display name" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-2xl font-heading uppercase px-3 py-1 focus:outline-none focus:border-[#1877F2] rounded-none" />
                   <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#e50000] font-mono text-sm">@</span>
-                    <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" className="w-full bg-[#111] border border-[#222] text-white font-mono text-sm pl-7 pr-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none" />
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#1877F2] font-mono text-sm">@</span>
+                    <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white font-mono text-sm pl-7 pr-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none" />
                   </div>
                 </div>
               ) : (
                 <>
                   <h1 data-testid="profile-name" className="font-heading text-4xl uppercase tracking-tight text-white leading-none">{profile.display_name}</h1>
-                  <p className="font-mono text-xs text-[#e50000] mt-1">@{profile.username}</p>
+                  <p className="font-mono text-xs text-[#1877F2] mt-1">@{profile.username}</p>
                 </>
               )}
               {editing ? (
-                <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" className="mt-2 w-full max-w-md bg-[#111] border border-[#222] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none resize-none" />
+                <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" className="mt-2 w-full max-w-md bg-[#3A3B3C] border border-[#393A3D] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none resize-none" />
               ) : profile.bio ? (
-                <p className="text-[#a0a0a0] text-sm mt-3 max-w-md">{profile.bio}</p>
+                <p className="text-[#B0B3B8] text-sm mt-3 max-w-md">{profile.bio}</p>
               ) : null}
               <div className="flex items-center gap-6 mt-4 font-mono text-xs">
-                <span className="text-white">{profile.media_count} <span className="text-[#555]">POSTS</span></span>
-                <span className="text-white">{profile.followers} <span className="text-[#555]">FOLLOWERS</span></span>
-                <span className="text-white">{profile.following} <span className="text-[#555]">FOLLOWING</span></span>
+                <span className="text-white">{profile.media_count} <span className="text-[#8A8D91]">POSTS</span></span>
+                <span className="text-white">{profile.followers} <span className="text-[#8A8D91]">FOLLOWERS</span></span>
+                <span className="text-white">{profile.following} <span className="text-[#8A8D91]">FOLLOWING</span></span>
               </div>
             </div>
 
@@ -140,20 +140,20 @@ export default function Profile() {
               {isMe ? (
                 editing ? (
                   <>
-                    <button data-testid="save-profile-btn" onClick={saveProfile} disabled={saving} className="flex items-center gap-2 bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save</button>
-                    <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white transition-colors"><X size={15} /></button>
+                    <button data-testid="save-profile-btn" onClick={saveProfile} disabled={saving} className="flex items-center gap-2 bg-[#1877F2] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:bg-[#166FE5] transition-colors disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save</button>
+                    <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} className="flex items-center gap-2 border border-[#393A3D] text-[#B0B3B8] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white transition-colors"><X size={15} /></button>
                   </>
                 ) : (
                   <>
-                    <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-[#222] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:border-[#3B82F6] transition-colors"><Pencil size={14} /> Edit</button>
+                    <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-[#393A3D] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 hover:border-[#3B82F6] transition-colors"><Pencil size={14} /> Edit</button>
                     <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#3B82F6]/40 text-[#93c5fd] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:bg-[#3B82F6]/10 hover:border-[#3B82F6] transition-colors"><Download size={14} /> Import</Link>
                     {(user.role === "admin" || user.role === "moderator") && (
-                      <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white hover:border-[#3B82F6] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
+                      <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-[#393A3D] text-[#B0B3B8] font-heading uppercase tracking-widest text-xs px-4 py-3 hover:text-white hover:border-[#3B82F6] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
                     )}
                   </>
                 )
               ) : user ? (
-                <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-heading uppercase tracking-widest text-xs px-5 py-3 transition-colors border ${profile.is_following ? "border-[#222] text-white hover:border-[#e50000]" : "bg-[#e50000] border-[#e50000] text-white hover:bg-[#ff1a1a]"}`}>
+                <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-heading uppercase tracking-widest text-xs px-5 py-3 transition-colors border ${profile.is_following ? "border-[#393A3D] text-white hover:border-[#1877F2]" : "bg-[#1877F2] border-[#1877F2] text-white hover:bg-[#166FE5]"}`}>
                   {profile.is_following ? <><UserCheck size={15} /> Following</> : <><UserPlus size={15} /> Follow</>}
                 </button>
               ) : null}
@@ -164,7 +164,7 @@ export default function Profile() {
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
         {items.length === 0 ? (
-          <p className="text-center py-20 font-heading text-2xl uppercase text-[#333]">No posts yet</p>
+          <p className="text-center py-20 font-heading text-2xl uppercase text-[#4E4F50]">No posts yet</p>
         ) : (
           <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="profile-media-grid">
             {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}

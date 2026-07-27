@@ -58,53 +58,53 @@ export default function NewChatModal({ onClose, onCreated }) {
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md" onClick={onClose}>
-      <div data-testid="new-chat-modal" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#0a0a0a] border border-[#222] fade-up">
-        <div className="flex items-center justify-between px-5 h-14 border-b border-[#222]">
+      <div data-testid="new-chat-modal" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#242526] border border-[#393A3D] fade-up">
+        <div className="flex items-center justify-between px-5 h-14 border-b border-[#393A3D]">
           <h2 className="font-heading uppercase tracking-widest text-sm text-white">New Conversation</h2>
-          <button data-testid="new-chat-close" onClick={onClose} className="text-[#a0a0a0] hover:text-[#e50000] transition-colors"><X size={18} /></button>
+          <button data-testid="new-chat-close" onClick={onClose} className="text-[#B0B3B8] hover:text-[#1877F2] transition-colors"><X size={18} /></button>
         </div>
 
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 gap-2">
-            <button data-testid="mode-dm" onClick={() => { setMode("dm"); setSelected([]); }} className={`flex items-center justify-center gap-2 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "dm" ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}><UserIcon size={14} /> Direct</button>
-            <button data-testid="mode-group" onClick={() => setMode("group")} className={`flex items-center justify-center gap-2 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "group" ? "bg-white text-black border-white" : "border-[#222] text-[#a0a0a0] hover:text-white"}`}><Users size={14} /> Group</button>
+            <button data-testid="mode-dm" onClick={() => { setMode("dm"); setSelected([]); }} className={`flex items-center justify-center gap-2 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "dm" ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}><UserIcon size={14} /> Direct</button>
+            <button data-testid="mode-group" onClick={() => setMode("group")} className={`flex items-center justify-center gap-2 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "group" ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}><Users size={14} /> Group</button>
           </div>
 
           {mode === "group" && (
-            <input data-testid="group-name-input" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Group name" className="w-full bg-[#111] border border-[#222] text-white text-sm px-4 py-2.5 focus:outline-none focus:border-[#e50000] rounded-none" />
+            <input data-testid="group-name-input" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Group name" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-sm px-4 py-2.5 focus:outline-none focus:border-[#1877F2] rounded-none" />
           )}
 
           {selected.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {selected.map((u) => (
-                <span key={u.id} className="inline-flex items-center gap-1 bg-[#1a0000] border border-[#e50000] text-white px-2 py-1 font-mono text-[10px]">
-                  @{u.username} <button onClick={() => toggle(u)} className="hover:text-[#e50000]"><X size={11} /></button>
+                <span key={u.id} className="inline-flex items-center gap-1 bg-[#263951] border border-[#1877F2] text-white px-2 py-1 font-mono text-[10px]">
+                  @{u.username} <button onClick={() => toggle(u)} className="hover:text-[#1877F2]"><X size={11} /></button>
                 </span>
               ))}
             </div>
           )}
 
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#555]" size={15} />
-            <input data-testid="user-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search members…" className="w-full bg-[#111] border border-[#222] text-white text-sm pl-9 pr-3 py-2.5 focus:outline-none focus:border-[#e50000] rounded-none font-mono" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8D91]" size={15} />
+            <input data-testid="user-search-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search members…" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-sm pl-9 pr-3 py-2.5 focus:outline-none focus:border-[#1877F2] rounded-none font-mono" />
           </div>
 
-          <div className="max-h-56 overflow-y-auto border border-[#1a1a1a]" data-testid="user-search-results">
-            {searching && <div className="flex items-center gap-2 px-4 py-3 text-[#555] font-mono text-xs"><Loader2 size={13} className="animate-spin" /> Searching…</div>}
-            {!searching && q && results.length === 0 && <p className="px-4 py-3 text-[#555] font-mono text-xs">No users found.</p>}
+          <div className="max-h-56 overflow-y-auto border border-[#393A3D]" data-testid="user-search-results">
+            {searching && <div className="flex items-center gap-2 px-4 py-3 text-[#8A8D91] font-mono text-xs"><Loader2 size={13} className="animate-spin" /> Searching…</div>}
+            {!searching && q && results.length === 0 && <p className="px-4 py-3 text-[#8A8D91] font-mono text-xs">No users found.</p>}
             {results.map((u) => (
-              <button key={u.id} data-testid={`user-result-${u.username}`} onClick={() => toggle(u)} className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${isSel(u) ? "bg-[#1a0000]" : "hover:bg-[#111]"}`}>
-                {u.avatar_url ? <img src={avatarSrc(u.avatar_url)} alt={u.username} className="w-8 h-8 object-cover border border-[#333]" /> : <div className="w-8 h-8 bg-[#e50000] flex items-center justify-center font-heading text-white text-xs">{u.username[0].toUpperCase()}</div>}
+              <button key={u.id} data-testid={`user-result-${u.username}`} onClick={() => toggle(u)} className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${isSel(u) ? "bg-[#263951]" : "hover:bg-[#3A3B3C]"}`}>
+                {u.avatar_url ? <img src={avatarSrc(u.avatar_url)} alt={u.username} className="w-8 h-8 object-cover border border-[#4E4F50]" /> : <div className="w-8 h-8 bg-[#1877F2] flex items-center justify-center font-heading text-white text-xs">{u.username[0].toUpperCase()}</div>}
                 <div className="min-w-0 flex-1">
                   <p className="text-white text-sm truncate">{u.display_name}</p>
-                  <p className="font-mono text-[10px] text-[#555] truncate">@{u.username}</p>
+                  <p className="font-mono text-[10px] text-[#8A8D91] truncate">@{u.username}</p>
                 </div>
-                {isSel(u) && <Check size={16} className="text-[#e50000]" />}
+                {isSel(u) && <Check size={16} className="text-[#1877F2]" />}
               </button>
             ))}
           </div>
 
-          <button data-testid="create-conversation-btn" onClick={create} disabled={creating} className="w-full bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm py-3 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+          <button data-testid="create-conversation-btn" onClick={create} disabled={creating} className="w-full bg-[#1877F2] text-white font-heading uppercase tracking-widest text-sm py-3 hover:bg-[#166FE5] transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
             {creating ? <Loader2 size={16} className="animate-spin" /> : mode === "dm" ? "Start Chat" : "Create Group"}
           </button>
         </div>

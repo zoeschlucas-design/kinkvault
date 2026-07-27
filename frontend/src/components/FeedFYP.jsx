@@ -83,13 +83,13 @@ export default function FeedFYP({ mediaType = "", following = false }) {
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };
 
-  if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
+  if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#1877F2]" size={32} /></div>;
 
   if (items.length === 0) return (
     <div className="flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
-      <p className="font-heading text-3xl uppercase text-[#333] mb-3">{following ? "Your feed is empty" : "Nothing here yet"}</p>
-      <p className="text-[#555] text-sm mb-6">{following ? "Follow creators to see their drops." : "Be the first to drop something."}</p>
-      <Link to="/upload" className="bg-[#e50000] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#ff1a1a] transition-colors">Upload Media</Link>
+      <p className="font-heading text-3xl uppercase text-[#4E4F50] mb-3">{following ? "Your feed is empty" : "Nothing here yet"}</p>
+      <p className="text-[#8A8D91] text-sm mb-6">{following ? "Follow creators to see their drops." : "Be the first to drop something."}</p>
+      <Link to="/upload" className="bg-[#1877F2] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#166FE5] transition-colors">Upload Media</Link>
     </div>
   );
 
@@ -115,7 +115,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
         />
       ))}
       {loadingMore && (
-        <div className="h-16 flex items-center justify-center"><Loader2 className="animate-spin text-[#e50000]" size={22} /></div>
+        <div className="h-16 flex items-center justify-center"><Loader2 className="animate-spin text-[#1877F2]" size={22} /></div>
       )}
     </div>
   );
@@ -215,7 +215,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
 
         {/* double-tap heart bursts */}
         {bursts.map((b) => (
-          <Heart key={b.id} size={90} fill="#e50000" className="heart-burst text-[#e50000] absolute pointer-events-none z-20 drop-shadow-lg" style={{ left: b.x, top: b.y }} />
+          <Heart key={b.id} size={90} fill="#1877F2" className="heart-burst text-[#1877F2] absolute pointer-events-none z-20 drop-shadow-lg" style={{ left: b.x, top: b.y }} />
         ))}
 
         {isVideo && paused && (
@@ -234,15 +234,15 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
               {item.author_avatar ? (
                 <img src={avatarSrc(item.author_avatar)} alt="" className="w-9 h-9 object-cover border border-white/30 rounded-full" />
               ) : (
-                <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
+                <div className="w-9 h-9 bg-[#1877F2] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
               )}
-              <span className="text-white text-sm font-semibold group-hover:text-[#e50000] transition-colors">@{item.author_username}</span>
+              <span className="text-white text-sm font-semibold group-hover:text-[#1877F2] transition-colors">@{item.author_username}</span>
             </Link>
             {!isOwn && (
               item.author_followed ? (
                 <span className="flex items-center gap-1 text-[#3fb950] font-mono text-[10px] uppercase tracking-wider"><UserCheck size={12} /> Following</span>
               ) : (
-                <button onClick={onFollow} data-testid={`fyp-follow-${index}`} className="flex items-center gap-1 bg-[#e50000] hover:bg-[#ff1a1a] text-white font-heading uppercase tracking-wider text-[10px] px-2.5 py-1 transition-colors">
+                <button onClick={onFollow} data-testid={`fyp-follow-${index}`} className="flex items-center gap-1 bg-[#1877F2] hover:bg-[#166FE5] text-white font-heading uppercase tracking-wider text-[10px] px-2.5 py-1 transition-colors">
                   <Plus size={11} /> Follow
                 </button>
               )
@@ -254,7 +254,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
           {item.tags?.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mt-2">
               {item.tags.slice(0, 4).map((t) => (
-                <Link key={t} to={`/explore?tag=${t}`} className="font-mono text-[10px] text-[#cdcdcd] hover:text-[#e50000] transition-colors">#{t}</Link>
+                <Link key={t} to={`/explore?tag=${t}`} className="font-mono text-[10px] text-[#E4E6EB] hover:text-[#1877F2] transition-colors">#{t}</Link>
               ))}
             </div>
           )}
@@ -263,7 +263,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
         {/* right action rail */}
         <div className="absolute right-2 bottom-6 z-10 flex flex-col items-center gap-5">
           <button onClick={(e) => doLike(e)} data-testid={`fyp-like-${index}`} className="flex flex-col items-center gap-1 group">
-            <span className={`w-11 h-11 rounded-full flex items-center justify-center border transition-colors ${item.liked ? "bg-[#e50000] border-[#e50000]" : "bg-black/50 border-white/20 group-hover:border-white"}`}>
+            <span className={`w-11 h-11 rounded-full flex items-center justify-center border transition-colors ${item.liked ? "bg-[#1877F2] border-[#1877F2]" : "bg-black/50 border-white/20 group-hover:border-white"}`}>
               <Heart size={22} className="text-white" fill={item.liked ? "white" : "none"} />
             </span>
             <span className="text-white text-[11px] font-mono">{item.likes_count}</span>

@@ -108,7 +108,7 @@ export default function MediaDetail() {
     }
   };
 
-  if (!media) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#e50000]" size={32} /></div>;
+  if (!media) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#1877F2]" size={32} /></div>;
 
   const isStaff = user && (user.role === "admin" || user.role === "moderator");
   const isOwner = user && user.id === media.author_id;
@@ -123,14 +123,14 @@ export default function MediaDetail() {
       <meta property="og:title" content={media.title} />
       <meta property="og:description" content={seoDesc?.slice(0, 160)} />
       {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
-      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#a0a0a0] hover:text-white font-mono text-xs uppercase tracking-wider mb-5 transition-colors" data-testid="back-btn">
+      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#B0B3B8] hover:text-white font-mono text-xs uppercase tracking-wider mb-5 transition-colors" data-testid="back-btn">
         <ArrowLeft size={15} /> Back
       </button>
 
       <div className="grid lg:grid-cols-[1.6fr_1fr] gap-6">
-        <div className="bg-black border border-[#222] flex items-center justify-center min-h-[300px] relative">
+        <div className="bg-black border border-[#393A3D] flex items-center justify-center min-h-[300px] relative">
           {media.is_private && canEdit && (
-            <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#e50000] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
+            <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#1877F2] text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
               <Lock size={13} /> Private draft — only you can see this
             </div>
           )}
@@ -144,38 +144,38 @@ export default function MediaDetail() {
         <div>
           {editing ? (
             <div className="space-y-3 mb-4" data-testid="edit-media-form">
-              <input data-testid="edit-title-input" value={eTitle} onChange={(e) => setETitle(e.target.value)} placeholder="Title" className="w-full bg-[#111] border border-[#222] text-white font-heading uppercase text-xl px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none" />
-              <textarea data-testid="edit-desc-input" value={eDesc} onChange={(e) => setEDesc(e.target.value)} placeholder="Description" rows={3} className="w-full bg-[#111] border border-[#222] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none resize-none" />
-              <input data-testid="edit-tags-input" value={eTags} onChange={(e) => setETags(e.target.value)} placeholder="Tags, comma separated" className="w-full bg-[#111] border border-[#222] text-white font-mono text-sm px-3 py-2 focus:outline-none focus:border-[#e50000] rounded-none" />
+              <input data-testid="edit-title-input" value={eTitle} onChange={(e) => setETitle(e.target.value)} placeholder="Title" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white font-heading uppercase text-xl px-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none" />
+              <textarea data-testid="edit-desc-input" value={eDesc} onChange={(e) => setEDesc(e.target.value)} placeholder="Description" rows={3} className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none resize-none" />
+              <input data-testid="edit-tags-input" value={eTags} onChange={(e) => setETags(e.target.value)} placeholder="Tags, comma separated" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white font-mono text-sm px-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none" />
               <div className="flex gap-2">
-                <button data-testid="edit-save-btn" onClick={saveEdit} disabled={saving} className="flex items-center gap-2 bg-[#e50000] text-white font-heading uppercase tracking-widest text-xs px-4 py-2.5 hover:bg-[#ff1a1a] transition-colors disabled:opacity-50">{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
-                <button data-testid="edit-cancel-btn" onClick={() => setEditing(false)} className="flex items-center gap-2 border border-[#222] text-[#a0a0a0] font-heading uppercase tracking-widest text-xs px-4 py-2.5 hover:text-white transition-colors"><X size={14} /> Cancel</button>
+                <button data-testid="edit-save-btn" onClick={saveEdit} disabled={saving} className="flex items-center gap-2 bg-[#1877F2] text-white font-heading uppercase tracking-widest text-xs px-4 py-2.5 hover:bg-[#166FE5] transition-colors disabled:opacity-50">{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
+                <button data-testid="edit-cancel-btn" onClick={() => setEditing(false)} className="flex items-center gap-2 border border-[#393A3D] text-[#B0B3B8] font-heading uppercase tracking-widest text-xs px-4 py-2.5 hover:text-white transition-colors"><X size={14} /> Cancel</button>
               </div>
             </div>
           ) : (
             <div className="flex items-start justify-between gap-3 mb-3">
               <h1 data-testid="detail-title" className="font-heading text-3xl sm:text-4xl uppercase tracking-tight text-white leading-none">{media.title}</h1>
               {canEdit && (
-                <button data-testid="edit-media-btn" onClick={startEdit} className="shrink-0 text-[#555] hover:text-[#e50000] transition-colors p-1.5 border border-[#222] hover:border-[#e50000]"><Pencil size={15} /></button>
+                <button data-testid="edit-media-btn" onClick={startEdit} className="shrink-0 text-[#8A8D91] hover:text-[#1877F2] transition-colors p-1.5 border border-[#393A3D] hover:border-[#1877F2]"><Pencil size={15} /></button>
               )}
             </div>
           )}
 
           <Link to={`/u/${media.author_username}`} className="inline-flex items-center gap-2 mb-4 group">
             {media.author_avatar ? (
-              <img src={avatarSrc(media.author_avatar)} alt={media.author_username} className="w-9 h-9 object-cover border border-[#333]" />
+              <img src={avatarSrc(media.author_avatar)} alt={media.author_username} className="w-9 h-9 object-cover border border-[#4E4F50]" />
             ) : (
-              <div className="w-9 h-9 bg-[#e50000] flex items-center justify-center font-heading text-white text-sm">{media.author_username?.[0]?.toUpperCase()}</div>
+              <div className="w-9 h-9 bg-[#1877F2] flex items-center justify-center font-heading text-white text-sm">{media.author_username?.[0]?.toUpperCase()}</div>
             )}
             <div>
-              <p className="text-white text-sm font-semibold group-hover:text-[#e50000] transition-colors">{media.author_display_name || media.author_username}</p>
-              <p className="font-mono text-[10px] text-[#555]">@{media.author_username}</p>
+              <p className="text-white text-sm font-semibold group-hover:text-[#1877F2] transition-colors">{media.author_display_name || media.author_username}</p>
+              <p className="font-mono text-[10px] text-[#8A8D91]">@{media.author_username}</p>
             </div>
           </Link>
 
-          {!editing && media.description && <p className="text-[#a0a0a0] text-sm mb-4 whitespace-pre-wrap">{media.description}</p>}
+          {!editing && media.description && <p className="text-[#B0B3B8] text-sm mb-4 whitespace-pre-wrap">{media.description}</p>}
           {!editing && !media.description && media.ai_caption && (
-            <p data-testid="ai-caption" className="text-[#888] text-sm mb-4 italic flex items-start gap-1.5"><Sparkles size={13} className="text-[#7c3aed] mt-0.5 shrink-0" /> {media.ai_caption}</p>
+            <p data-testid="ai-caption" className="text-[#B0B3B8] text-sm mb-4 italic flex items-start gap-1.5"><Sparkles size={13} className="text-[#7c3aed] mt-0.5 shrink-0" /> {media.ai_caption}</p>
           )}
 
           {!editing && (
@@ -184,7 +184,7 @@ export default function MediaDetail() {
                 <span data-testid="detail-category" className="border border-[#7c3aed] bg-[#1a0a2e] px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
               )}
               {media.tags.map((t) => (
-                <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#222] bg-[#111] px-3 py-1 font-mono text-[10px] text-[#a0a0a0] hover:text-[#e50000] hover:border-[#e50000] transition-colors uppercase tracking-wider">#{t}</Link>
+                <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="border border-[#393A3D] bg-[#3A3B3C] px-3 py-1 font-mono text-[10px] text-[#B0B3B8] hover:text-[#1877F2] hover:border-[#1877F2] transition-colors uppercase tracking-wider">#{t}</Link>
               ))}
               {canEdit && (
                 <button data-testid="reanalyze-btn" onClick={reanalyze} disabled={reanalyzing} title="Re-run AI auto-tagging on this media" className="flex items-center gap-1.5 border border-[#7c3aed] px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
@@ -194,24 +194,24 @@ export default function MediaDetail() {
             </div>
           )}
 
-          <div className="flex items-center gap-3 mb-6 border-y border-[#222] py-4">
-            <button data-testid="like-btn" onClick={like} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs transition-colors border ${media.liked ? "bg-[#e50000] border-[#e50000] text-white" : "border-[#222] text-white hover:border-[#e50000]"}`}>
+          <div className="flex items-center gap-3 mb-6 border-y border-[#393A3D] py-4">
+            <button data-testid="like-btn" onClick={like} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs transition-colors border ${media.liked ? "bg-[#1877F2] border-[#1877F2] text-white" : "border-[#393A3D] text-white hover:border-[#1877F2]"}`}>
               <Heart size={15} fill={media.liked ? "white" : "none"} /> {media.likes_count}
             </button>
-            <span className="flex items-center gap-1.5 text-[#a0a0a0] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
-            <span className="flex items-center gap-1.5 text-[#a0a0a0] font-mono text-xs"><Eye size={14} /> {media.views}</span>
+            <span className="flex items-center gap-1.5 text-[#B0B3B8] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
+            <span className="flex items-center gap-1.5 text-[#B0B3B8] font-mono text-xs"><Eye size={14} /> {media.views}</span>
             {canEdit && (
-              <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#e50000] border-[#e50000] text-white hover:bg-[#ff1a1a]" : "border-[#222] text-white hover:border-[#e50000]"}`}>
+              <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#1877F2] border-[#1877F2] text-white hover:bg-[#166FE5]" : "border-[#393A3D] text-white hover:border-[#1877F2]"}`}>
                 {togglingVis ? <Loader2 size={14} className="animate-spin" /> : media.is_private ? <Globe size={14} /> : <EyeOff size={14} />}
                 {media.is_private ? "Publish" : "Make private"}
               </button>
             )}
             {canEdit && (
-              <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#555] hover:text-[#e50000] transition-colors p-2`}><Trash2 size={16} /></button>
+              <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#8A8D91] hover:text-[#1877F2] transition-colors p-2`}><Trash2 size={16} /></button>
             )}
           </div>
 
-          <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#222]" />
+          <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#393A3D]" />
 
           <CommentThread
             mediaId={id}
