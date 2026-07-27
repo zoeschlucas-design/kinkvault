@@ -1,219 +1,107 @@
 {
-  "theme": {
-    "mode": "dark",
-    "primary_concept": "Premium Facebook-Style Dark Mode with Edgy/Adult Accents (KinkVault)",
-    "description": "A high-end, 18+ media social network blending Facebook's ultra-familiar 3-column structural layout with a dark, moody, premium club aesthetic. Replaces Orbital Hub with strict, highly readable card-based feed UI."
+  "theme_name": "Cyber Vault (Futuristic Facebook Dark)",
+  "concept": "A familiar social architecture (Left Nav, Center Feed, Right Rail) elevated into a premium, high-tech, and immersive dark mode experience. Emphasizes depth through glassmorphism, absolute darks, and electric accents without losing the social utility.",
+  "typography": {
+    "display_font": "Unbounded (Replace Bebas Neue. Unbounded offers a wide, technical, and highly futuristic geometric look for big headers and branding)",
+    "body_font": "Figtree (Keep this. It is clean, geometric, and perfectly legible for dense social feeds)",
+    "mono_font": "Space Mono (Keep this. Use exclusively for technical metadata: timestamps, @handles, video duration, metrics)",
+    "scale": {
+      "h1": "text-4xl md:text-5xl lg:text-6xl font-black tracking-tighter text-white",
+      "h2": "text-2xl md:text-3xl font-bold tracking-tight text-[#EDEDED]",
+      "h3": "text-xl font-semibold tracking-tight text-[#EDEDED]",
+      "body": "text-base text-zinc-300 leading-relaxed font-normal",
+      "metadata": "text-xs font-mono text-zinc-500 uppercase tracking-widest"
+    }
   },
   "colors": {
-    "background": {
-      "page": "#18191A",
-      "surface": "#242526",
-      "surface_hover": "#3A3B3C",
-      "surface_active": "#4E4F50",
-      "border": "#393A3D",
-      "glass": "rgba(36, 37, 38, 0.85)"
+    "css_variables": {
+      "--bg-abyss": "#020202",
+      "--surface-card": "#0A0A0A",
+      "--surface-elevated": "rgba(10, 10, 10, 0.85)",
+      "--surface-hover": "#141414",
+      "--border-dim": "rgba(255, 255, 255, 0.04)",
+      "--border-bright": "rgba(255, 255, 255, 0.12)",
+      "--primary-electric": "#0066FF",
+      "--primary-glow": "rgba(0, 102, 255, 0.35)",
+      "--accent-neon": "#00E5FF",
+      "--text-high": "#FFFFFF",
+      "--text-med": "#A1A1AA",
+      "--text-low": "#52525B",
+      "--danger-kink": "#FF2A5F"
     },
-    "brand": {
-      "primary": "#1877F2",
-      "primary_hover": "#166FE5",
-      "primary_transparent": "rgba(24, 119, 242, 0.15)",
-      "secondary": "#E60023",
-      "secondary_hover": "#CC001F",
-      "secondary_transparent": "rgba(230, 0, 35, 0.15)",
-      "draft_badge": "#F1A817"
-    },
-    "text": {
-      "primary": "#E4E6EB",
-      "secondary": "#B0B3B8",
-      "tertiary": "#8A8D91",
-      "inverse": "#FFFFFF",
-      "link": "#4599FF",
-      "accent": "#1877F2"
-    },
-    "status": {
-      "success": "#31A24C",
-      "warning": "#F1A817",
-      "danger": "#E60023",
-      "info": "#1877F2"
-    }
-  },
-  "typography": {
-    "font_family": {
-      "headings": "'Outfit', sans-serif",
-      "body": "'Figtree', sans-serif",
-      "mono": "'JetBrains Mono', monospace"
-    },
-    "hierarchy": {
-      "h1": "text-4xl sm:text-5xl font-black tracking-tight",
-      "h2": "text-2xl sm:text-3xl font-bold tracking-tight",
-      "h3": "text-xl sm:text-2xl font-semibold tracking-tight",
-      "h4": "text-lg font-semibold tracking-tight",
-      "body": "text-base font-normal leading-relaxed text-[#E4E6EB]",
-      "body_small": "text-sm font-normal text-[#B0B3B8]",
-      "caption": "text-xs font-medium uppercase tracking-[0.05em] text-[#8A8D91]"
-    },
-    "rules": [
-      "No Inter or generic sans for headings. Use Outfit to give a modern, slightly geometric tech edge to the adult content.",
-      "Never center-align paragraphs; prioritize left alignment for feed content.",
-      "Use tracking-tight for all headings to maintain premium tension.",
-      "Action links and user names should be prominent, using semi-bold weights."
-    ]
-  },
-  "layouts": {
-    "app_shell": {
-      "header": "h-14 fixed top-0 w-full z-50 bg-[#242526] border-b border-[#393A3D] flex items-center justify-between px-4",
-      "main_wrapper": "pt-14 min-h-screen bg-[#18191A] flex justify-center",
-      "grid_container": "w-full max-w-[1600px] flex justify-center gap-4 lg:gap-8 px-0 sm:px-4 lg:px-8 py-4 lg:py-8"
-    },
-    "columns": {
-      "left_sidebar": "hidden lg:block w-[280px] xl:w-[320px] sticky top-[5.5rem] h-[calc(100vh-5.5rem)] overflow-y-auto custom-scrollbar",
-      "center_feed": "w-full sm:max-w-[600px] lg:max-w-[680px] flex-shrink-0 flex flex-col gap-4",
-      "right_rail": "hidden xl:block w-[320px] sticky top-[5.5rem] h-[calc(100vh-5.5rem)] overflow-y-auto custom-scrollbar"
-    },
-    "mobile": {
-      "bottom_nav": "flex md:hidden fixed bottom-0 w-full h-14 bg-[#242526] border-t border-[#393A3D] z-50 justify-around items-center"
-    }
-  },
-  "grids": {
-    "explore_masonry": "columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4",
-    "admin_moderation": "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4",
-    "profile_gallery": "grid grid-cols-3 gap-1 md:gap-2"
-  },
-  "component_name": {
-    "post_card": {
-      "container": "bg-[#242526] rounded-xl sm:rounded-2xl shadow-sm border border-[#393A3D] overflow-hidden flex flex-col mb-4",
-      "header": "flex items-center justify-between p-3 sm:p-4",
-      "avatar_group": "flex items-center gap-2 sm:gap-3",
-      "content": "px-3 sm:px-4 pb-2 sm:pb-3",
-      "media_wrapper": "w-full relative bg-black max-h-[80vh] flex items-center justify-center",
-      "media": "w-full h-full object-contain max-h-[80vh]",
-      "action_bar": "flex items-center justify-between px-3 sm:px-4 py-2 border-t border-[#393A3D]",
-      "action_button": "flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] text-[#B0B3B8] transition-colors font-medium text-sm sm:text-base",
-      "like_active": "text-[#E60023]"
-    },
-    "header_nav": {
-      "search_bar": "hidden md:flex items-center bg-[#3A3B3C] rounded-full px-4 py-2 w-[240px] lg:w-[320px]",
-      "icon_button": "w-10 h-10 rounded-full bg-[#3A3B3C] hover:bg-[#4E4F50] flex items-center justify-center text-[#E4E6EB] transition-colors relative"
-    },
-    "sidebar_item": {
-      "wrapper": "flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-[#3A3B3C] transition-colors cursor-pointer w-full text-left",
-      "active": "bg-[#3A3B3C] font-semibold",
-      "icon": "w-8 h-8 rounded-full bg-[#393A3D] flex items-center justify-center text-[#E4E6EB]"
-    },
-    "tag_chip": {
-      "wrapper": "px-2.5 py-1 rounded-full bg-[#3A3B3C] text-[#E4E6EB] text-xs font-medium hover:bg-[#4E4F50] cursor-pointer transition-colors"
-    },
-    "juicy_ad_slot": {
-      "wrapper": "w-full bg-[#18191A] border border-[#393A3D] rounded-xl overflow-hidden min-h-[250px] flex items-center justify-center text-[#B0B3B8] text-sm text-center p-4 relative"
+    "tailwind_patterns": {
+      "page_bg": "bg-[#020202] text-zinc-300",
+      "card_surface": "bg-[#0A0A0A] border border-white/5",
+      "text_primary": "text-white",
+      "text_secondary": "text-zinc-400",
+      "text_tertiary": "text-zinc-600"
     }
   },
   "visual_enhancers": {
-    "shadows": {
-      "dropdown": "shadow-[0_12px_28px_0_rgba(0,0,0,0.4),0_2px_4px_0_rgba(0,0,0,0.2)]",
-      "modal": "shadow-[0_24px_54px_rgba(0,0,0,0.6)]"
+    "glassmorphism": {
+      "header_and_modals": "backdrop-blur-2xl bg-[#020202]/70 border-b border-white/5",
+      "tooltip_dropdown": "backdrop-blur-xl bg-[#0A0A0A]/90 border border-white/10 shadow-[0_10px_40px_-10px_rgba(0,0,0,1)]"
     },
-    "borders": {
-      "default": "border border-[#393A3D]",
-      "focus": "ring-2 ring-[#1877F2] ring-offset-2 ring-offset-[#18191A]"
+    "glow_and_gradients": {
+      "button_primary": "bg-[#0066FF] shadow-[0_0_20px_rgba(0,102,255,0.25)] hover:shadow-[0_0_30px_rgba(0,102,255,0.4)]",
+      "top_comment_highlight": "border-l-2 border-[#00E5FF] bg-gradient-to-r from-[#00E5FF]/10 to-transparent",
+      "live_stream_badge": "bg-[#FF2A5F]/20 text-[#FF2A5F] border border-[#FF2A5F]/50 animate-pulse shadow-[0_0_10px_rgba(255,42,95,0.4)]"
     },
-    "surfaces": {
-      "glass_header": "backdrop-blur-xl bg-[#242526]/85 border-b border-[#393A3D]"
+    "corner_radii": {
+      "cards_and_modals": "rounded-2xl",
+      "buttons_and_pills": "rounded-full",
+      "inputs": "rounded-xl",
+      "media_content": "rounded-xl"
     }
   },
-  "motion": {
-    "hover_state": "transition-all duration-200 ease-in-out",
-    "active_state": "active:scale-[0.98] transition-transform duration-100",
-    "modal_enter": "animate-in fade-in zoom-in-95 duration-200",
-    "feed_stagger": "animate-in slide-in-from-bottom-4 fade-in duration-500",
-    "rules": [
-      "Avoid universal transitions (no 'transition-all' without explicit properties if possible, prefer 'transition-colors' or 'transition-transform')",
-      "Micro-interactions are mandatory on all buttons (bg color shift + subtle scale down on active)",
-      "Hovering a post card media should not scale the whole card, only display play overlay or subtle zoom on image."
-    ]
-  },
-  "accessibility": {
-    "contrast": "Ensure all text against #242526 surface meets WCAG AA (Primary text #E4E6EB is 13:1, Secondary #B0B3B8 is 7:1)",
-    "focus_rings": "Mandatory focus states on all interactive elements (ring-[#1877F2])",
-    "aria": "Add aria-label to all icon-only buttons (like Header nav icons, action bar icons)",
-    "data_testid": "Mandatory on interactive elements, e.g. data-testid='post-like-button', data-testid='nav-home-icon'"
-  },
-  "media": {
-    "aspect_ratios": {
-      "video_landscape": "aspect-video",
-      "video_portrait": "aspect-[9/16]",
-      "photo_square": "aspect-square"
+  "layouts": {
+    "shell_architecture": {
+      "header": "Fixed top-0 w-full z-50 h-16 backdrop-blur-2xl bg-[#020202]/80 border-b border-white/5. Includes Brand Logo (left), Pill-shaped Search (center), and Action Icons/Profile (right).",
+      "left_sidebar": "Fixed left-0 top-16 h-[calc(100vh-4rem)] w-[280px] p-4 hidden xl:flex flex-col gap-1 overflow-y-auto. Items: px-4 py-3 rounded-xl hover:bg-white/5 transition-all text-zinc-400 hover:text-white flex items-center gap-3.",
+      "center_feed": "w-full max-w-[680px] mx-auto pt-24 pb-20 px-4 flex flex-col gap-6",
+      "right_rail": "Fixed right-0 top-16 h-[calc(100vh-4rem)] w-[320px] p-6 hidden 2xl:block overflow-y-auto. Sections: 'People to Follow', 'Trending Kinks'."
     },
-    "handling": "Media in post cards should touch the edges horizontally on mobile, but have rounded corners matching the card on desktop. Max height 80vh to prevent infinite scroll hijacking."
+    "media_explore_grid": {
+      "container": "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4",
+      "tabs": "flex space-x-2 border-b border-white/5 pb-4 mb-6. Active tab gets a bottom neon border: `border-b-2 border-[#00E5FF] text-white`. Inactive: `text-zinc-500 hover:text-zinc-300`."
+    }
   },
-  "3d_libraries": {
-    "recommendation": "None. This is a media feed (Facebook style). Avoid 3D libraries to maintain max performance for heavy video/image rendering."
+  "component_specs": {
+    "post_card": {
+      "wrapper": "bg-[#0A0A0A] border border-white/5 rounded-2xl overflow-hidden flex flex-col transition-colors duration-300 hover:border-white/10",
+      "header": "px-4 py-3 flex items-center justify-between. Avatar (rounded-full bg-zinc-800), Author Name (text-white font-semibold), Time (Space Mono text-xs text-zinc-500).",
+      "media_block": "w-full bg-black max-h-[75vh] object-contain border-y border-white/5",
+      "action_bar": "px-4 py-3 flex gap-4 items-center. Icons: text-zinc-400 hover:text-[#00E5FF] transition-colors. Like button active: text-[#FF2A5F].",
+      "threaded_comments": "px-4 pb-4 pt-1 flex flex-col gap-3 text-sm",
+      "top_comment": "relative pl-3 before:absolute before:left-0 before:top-0 before:h-full before:w-[2px] before:bg-gradient-to-b before:from-[#00E5FF] before:to-transparent before:rounded-full bg-white/[0.02] p-2 rounded-lg"
+    },
+    "inputs_and_forms": {
+      "search_pill": "bg-white/5 border border-white/5 rounded-full px-5 py-2 w-full max-w-md text-sm text-white placeholder-zinc-500 focus:bg-white/10 focus:border-white/20 focus:outline-none focus:ring-2 focus:ring-[#0066FF]/50 transition-all",
+      "comment_input": "bg-black border border-white/10 rounded-full px-4 py-2 flex-1 text-sm text-white focus:outline-none focus:border-[#0066FF] transition-colors"
+    },
+    "buttons": {
+      "primary": "rounded-full bg-[#0066FF] text-white px-6 py-2.5 font-medium tracking-wide shadow-[0_0_15px_rgba(0,102,255,0.3)] hover:shadow-[0_0_25px_rgba(0,102,255,0.5)] hover:bg-[#0055CC] transition-all",
+      "secondary": "rounded-full bg-white/5 border border-white/10 text-white px-6 py-2.5 hover:bg-white/10 transition-colors",
+      "ghost_icon": "p-2 rounded-full hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+    }
   },
-  "image_urls": {
-    "avatars": [
-      {
-        "url": "https://images.pexels.com/photos/28441429/pexels-photo-28441429.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150",
-        "description": "Man in dark clothing",
-        "category": "user_avatar"
-      },
-      {
-        "url": "https://images.unsplash.com/photo-1605296867304-46d5465a13f1?crop=faces&cs=srgb&fm=jpg&w=150&h=150",
-        "description": "Man lifting",
-        "category": "user_avatar"
-      },
-      {
-        "url": "https://images.pexels.com/photos/13104546/pexels-photo-13104546.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=150&w=150",
-        "description": "Man in gym",
-        "category": "creator_avatar"
-      }
-    ],
-    "post_media": [
-      {
-        "url": "https://images.pexels.com/photos/29667299/pexels-photo-29667299.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "description": "Two muscular men posing",
-        "category": "feed_post_image"
-      },
-      {
-        "url": "https://images.unsplash.com/photo-1581245869344-f9915e401773?crop=entropy&cs=srgb&fm=jpg&w=940",
-        "description": "Neon stage red lights",
-        "category": "feed_post_image"
-      },
-      {
-        "url": "https://images.pexels.com/photos/16971320/pexels-photo-16971320.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
-        "description": "Dream neon sign",
-        "category": "feed_post_image"
-      }
-    ],
-    "backgrounds": [
-      {
-        "url": "https://images.unsplash.com/photo-1693648793394-0b76b7eb042e?crop=entropy&cs=srgb&fm=jpg&w=1080",
-        "description": "Abstract black wavy",
-        "category": "profile_cover"
-      },
-      {
-        "url": "https://images.unsplash.com/photo-1710438399422-2fca27686bcd?crop=entropy&cs=srgb&fm=jpg&w=1080",
-        "description": "Black and green wavy",
-        "category": "profile_cover"
-      }
-    ]
+  "motion_and_interactions": {
+    "hover_states": "All standard hovers use `duration-300 ease-out`. Border illuminations (`hover:border-white/15`) create the 'futuristic' tactile feel.",
+    "page_load": "Framer Motion (in .js files): `<motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: 'easeOut' }}>`",
+    "feed_stagger": "Use `staggerChildren: 0.05` for loading media grid items or feed posts.",
+    "like_animation": "Framer Motion scale bounce: `whileTap={{ scale: 0.8 }}` and an expanding neon ring effect on click."
   },
-  "instructions_to_main_agent": [
-    "COMPLETELY SCRAP the old Orbital Hub launcher concept. Rebuild the app using a strict Facebook-style structural layout (Header, Left Sidebar, Center Feed, Right Rail) on Desktop, and Single Column with Bottom Tab Nav on Mobile.",
-    "Implement a GLOBAL DARK THEME. Use #18191A for page background and #242526 for card/surface backgrounds. DO NOT use generic gray or white modes. This is a premium dark club aesthetic.",
-    "For accents, use Facebook Blue (#1877F2) for primary UI actions (buttons, toggles, unread badges) and KinkVault Crimson (#E60023) for 'Likes', 18+ warnings, and trending fire icons.",
-    "The Center Feed MUST use traditional Post Cards. Each card has a header (Avatar, Name, Timestamp), edge-to-edge media (no padding around the image/video), post text, tags, and a bottom Action Bar (Like, Comment, Share).",
-    "Use Lucide-React or Phosphor Icons for the navigation and action icons.",
-    "Ensure the 'Explore' page supports a masonry grid view and a TikTok-style vertical feed toggle.",
-    "Build the multi-file chunked upload page and import pages (URL/Google Drive) using Shadcn components (customized to dark mode).",
-    "Do not use transparent backgrounds for the App Header; use #242526 to ensure content scrolling underneath doesn't clash with navigation.",
-    "Apply data-testid to EVERY interactive button, input, and navigation link for testing."
-  ],
-  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
-    "Do not converge toward generic 'AI slop'. The layout is Facebook-structured, but the color palette must remain strictly adhering to the moody dark tokens provided.",
-    "Never apply `transition: all` globally. Apply transitions to specific properties like colors, opacity, and transform.",
-    "Do not center-align the app container body text. Left-align text for natural readability.",
-    "Use pill-shaped or rounded-md modern buttons with clear hover states (#3A3B3C).",
-    "Never use AI emoji characters (🤖, 🔮, etc.) for UI icons. Use proper SVG icon libraries (lucide-react).",
-    "Use Sonner for toasts. Customize Sonner to match the dark theme.",
-    "Never use placeholder image domains (via.placeholder.com). Use the provided image URLs in the design guidelines for avatars and mock media."
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "Strictly follow the Dark Mode / Futuristic Facebook blueprint. The vibe is premium cyber-vault.",
+    "You have .js files, NOT .tsx files. Write all components in standard modern React (.js/.jsx) with Tailwind.",
+    "Do NOT use pure #000000 for the app background, use #020202. Use #0A0A0A for elevated surfaces like cards.",
+    "Never use generic centered layouts for the feed. Strictly implement the 3-column IA: Left Sidebar, Center Feed, Right Rail.",
+    "CRITICAL: All interactive elements (buttons, inputs, tabs, like/share icons) MUST include a `data-testid` attribute (e.g., `data-testid='like-button-post-id'`).",
+    "Use Framer Motion for micro-interactions, especially the 'like' heart animation, media grid staggering, and modal pop-ups.",
+    "Do not use complete transparent backgrounds in headers, overlays, or dropdowns. Always use `backdrop-blur-2xl` with a semi-transparent base like `bg-[#020202]/80`.",
+    "For Shadcn/UI primitives, heavily customize them: remove white backgrounds, apply `#0A0A0A` backgrounds, `border-white/10`, and dark mode typography.",
+    "Never apply universal transitions like `transition: all` in CSS files. Use targeted Tailwind utilities (`transition-colors`, `transition-transform`).",
+    "Ensure high contrast: Text must meet APCA or WCAG AA standards against the dark backgrounds. Use text-white for primary data, text-zinc-400 for secondary.",
+    "Use pill-shaped (`rounded-full`) designs for buttons and standard inputs to soften the aggressive sharp dark UI, keeping it 'social' and friendly."
   ]
 }
