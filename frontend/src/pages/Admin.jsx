@@ -6,7 +6,7 @@ import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
-  Cpu, Server, HardDrive, Clock, Network, Activity,
+  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -751,6 +751,87 @@ function SystemPanel() {
         <StatCard label="Members" value={s.db.users} icon={Users} sub="registered" />
         <StatCard label="Imports" value={s.db.import_jobs_running} icon={RefreshCw} sub="running now" />
       </div>
+      <CompressionCard />
+    </div>
+  );
+}
+
+function fmtBytes(n) {
+  if (!n || n < 1024) return `${n || 0} B`;
+  const u = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toFixed(1)} ${u[i]}`;
+}
+
+function CompressionCard() {
+  const [st, setSt] = useState(null);
+  const [starting, setStarting] = useState(false);
+
+  const load = useCallback(async () => {
+    try { const { data } = await api.get("/admin/compress/status"); setSt(data); } catch {}
+  }, []);
+
+  useEffect(() => {
+    load();
+    const running = st?.job?.running;
+    const t = setInterval(load, running ? 3000 : 10000);
+    return () => clearInterval(t);
+  }, [load, st?.job?.running]);
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      const { data } = await api.post("/admin/compress/backfill");
+      if (data.started) toast.success("Compression started — running in the background");
+      else toast.info(data.message || "Already running");
+      load();
+    } catch { toast.error("Couldn't start compression"); }
+    finally { setStarting(false); }
+  };
+
+  if (!st) return null;
+  const { job, library } = st;
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="admin-compress-card">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <Archive size={18} className="text-[#00E5FF]" />
+          <span className="text-white font-heading uppercase tracking-widest text-xs">Storage compression</span>
+        </div>
+        <button
+          data-testid="compress-start"
+          onClick={start}
+          disabled={starting || job.running || library.pending === 0}
+          className="inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40"
+        >
+          {job.running ? <><Loader2 className="animate-spin" size={13} /> Running</> : library.pending === 0 ? <><Check size={13} /> All done</> : <><Archive size={13} /> Compress library</>}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+        <StatCard label="Total Saved" value={fmtBytes(library.total_saved_bytes)} icon={HardDrive} sub="freed from storage" />
+        <StatCard label="Compressed" value={library.compressed} icon={Check} sub="items shrunk" />
+        <StatCard label="Pending" value={library.pending} icon={Clock} sub="not yet processed" />
+        <StatCard label="Library" value={library.total_media} icon={Film} sub="total items" />
+      </div>
+
+      {job.running && (
+        <div data-testid="compress-progress">
+          <div className="flex items-center justify-between mb-1.5 text-[11px] font-mono">
+            <span className="text-[#00E5FF]">Compressing {job.done}/{job.total}</span>
+            <span className="text-[#52525B]">saved {fmtBytes(job.saved_bytes)} this run</span>
+          </div>
+          <div className="h-2 bg-[#141414] rounded-full overflow-hidden">
+            <div className="h-full bg-[#00E5FF] rounded-full transition-all duration-500 shadow-[0_0_10px_#00E5FF]" style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+      )}
+      {!job.running && library.pending > 0 && (
+        <p className="text-[#52525B] text-xs">Aggressively re-encodes videos to 720p H.264 and images to compressed JPEG, replacing the stored originals to free space. Already-efficient clips are skipped.</p>
+      )}
     </div>
   );
 }

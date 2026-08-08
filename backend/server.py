@@ -1,4 +1,5 @@
 import os
+import asyncio
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -147,6 +148,13 @@ CACHE_DIR = Path("/tmp/kv_media_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB rolling cache
 
+# Media compression (aggressive): shrink stored originals in object storage.
+COMPRESS_ENABLED = os.environ.get("COMPRESS_MEDIA", "true").lower() == "true"
+IMG_MAX_DIM = 1600
+IMG_QUALITY = 72
+VIDEO_MAX_H = 720
+VIDEO_CRF = "28"
+
 # Chunked upload assembly (bypasses proxy/Cloudflare request-body size limits).
 # Sessions + chunks live in MongoDB so uploads work across many backend instances.
 CHUNK_DIR = Path("/tmp/kv_chunk_uploads")
@@ -196,6 +204,15 @@ def ensure_cached(storage_path: str) -> Path:
     os.replace(tmp, local)
     _evict_cache()
     return local
+
+def _invalidate_cache(storage_path: str):
+    """Drop the stale local copy after we overwrite the stored object in place."""
+    try:
+        f = CACHE_DIR / _cache_name(storage_path)
+        if f.exists():
+            f.unlink()
+    except OSError:
+        pass
 
 # ---------------------------------------------------------------------------
 # Thumbnail / poster generation (Pillow for images, ffmpeg for video posters)
@@ -460,9 +477,11 @@ def transcode_to_mp4(media_id: str, user_id: str, storage_path: str, ext: str):
         return storage_path, ext
 
 def process_video_media(media_id: str, user_id: str, storage_path: str, ext: str):
-    """Background: transcode non-web videos to mp4 (if needed), then thumbnail + AI on the final file."""
+    """Background: compress/transcode the video (in place) to mp4, then thumbnail + AI on the final file."""
     path, use_ext = storage_path, ext
-    if ext in NEEDS_TRANSCODE_EXTS:
+    if COMPRESS_ENABLED:
+        path, use_ext = compress_video(media_id, user_id, storage_path, ext)
+    elif ext in NEEDS_TRANSCODE_EXTS:
         path, use_ext = transcode_to_mp4(media_id, user_id, storage_path, ext)
     try:
         generate_and_store_thumb(media_id, user_id, "video", path, use_ext)
@@ -472,6 +491,128 @@ def process_video_media(media_id: str, user_id: str, storage_path: str, ext: str
         analyze_media_ai(media_id, path, "video", use_ext)
     except Exception as e:
         logger.error(f"AI after transcode failed for {media_id}: {e}")
+
+def process_image_media(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Background: compress the image (in place), then thumbnail + AI on the final file."""
+    path = storage_path
+    if COMPRESS_ENABLED:
+        path = compress_image(media_id, user_id, storage_path, ext)
+    try:
+        generate_and_store_thumb(media_id, user_id, "image", path, ext)
+    except Exception as e:
+        logger.error(f"Thumbnail failed for {media_id}: {e}")
+    try:
+        analyze_media_ai(media_id, path, "image", ext)
+    except Exception as e:
+        logger.error(f"AI failed for {media_id}: {e}")
+
+
+# ---------------------------------------------------------------------------
+# Media compression — shrink stored originals in place (object storage has no
+# DELETE, so we PUT the smaller file back to the SAME path to free space).
+# ---------------------------------------------------------------------------
+def _probe_video(path: str):
+    """Return (codec, height, bitrate_kbps) parsed from ffmpeg stderr."""
+    ff = _ffmpeg_bin()
+    codec = height = bitrate = None
+    try:
+        r = subprocess.run([ff, "-i", path], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, timeout=60)
+        err = r.stderr.decode("utf-8", "ignore")
+        mv = _re.search(r"Video:\s*(\w+)[^\n]*?(\d{2,5})x(\d{2,5})", err)
+        if mv:
+            codec = mv.group(1).lower()
+            height = int(mv.group(3))
+        mb = _re.search(r"bitrate:\s*(\d+)\s*kb/s", err)
+        if mb:
+            bitrate = int(mb.group(1))
+    except Exception as e:
+        logger.error(f"video probe failed: {e}")
+    return codec, height, bitrate
+
+def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Re-encode/downscale to H.264 720p CRF28 and overwrite in place. Skips
+    already-efficient web-playable H.264 <=720p clips. Returns (path, ext)."""
+    try:
+        local = ensure_cached(storage_path)
+        orig_size = os.path.getsize(local)
+        codec, height, bitrate = _probe_video(str(local))
+        web_ok = ext not in NEEDS_TRANSCODE_EXTS
+        if web_ok and codec == "h264" and height and height <= VIDEO_MAX_H and (bitrate is None or bitrate <= 2000):
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped"}})
+            logger.info(f"compress skip {media_id}: already h264 {height}p {bitrate}kbps")
+            return storage_path, ext
+        out_path = f"{tempfile.gettempdir()}/{uuid.uuid4().hex}.mp4"
+        ff = _ffmpeg_bin()
+        vf = f"scale=-2:'min({VIDEO_MAX_H},ih)'"
+        subprocess.run(
+            [ff, "-y", "-i", str(local), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
+             "-crf", VIDEO_CRF, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+             "-movflags", "+faststart", out_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10800,
+        )
+        if not (os.path.exists(out_path) and os.path.getsize(out_path) > 0):
+            logger.error(f"compress produced no output for {media_id}")
+            return storage_path, ext
+        new_size = os.path.getsize(out_path)
+        if new_size < orig_size or not web_ok:
+            with open(out_path, "rb") as fobj:
+                put_object_stream(storage_path, fobj, "video/mp4", new_size)
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+                "content_type": "video/mp4", "compressed": True, "original_ext": ext,
+                "size_before": orig_size, "size_after": new_size,
+            }})
+            _invalidate_cache(storage_path)
+            pct = 100 - int(new_size * 100 / max(orig_size, 1))
+            logger.info(f"compressed video {media_id} {orig_size}->{new_size} ({pct}% smaller)")
+        else:
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain"}})
+        try:
+            os.remove(out_path)
+        except OSError:
+            pass
+        return storage_path, ext
+    except Exception as e:
+        logger.error(f"compress_video failed for {media_id}: {e}")
+        return storage_path, ext
+
+def compress_image(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Re-encode to JPEG q72 capped at 1600px and overwrite in place. GIFs kept
+    as-is (preserve animation). Returns the storage path (unchanged)."""
+    try:
+        if ext == "gif":
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped"}})
+            return storage_path
+        local = ensure_cached(storage_path)
+        orig_size = os.path.getsize(local)
+        with open(local, "rb") as f:
+            img = Image.open(io.BytesIO(f.read()))
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            bg = Image.new("RGB", img.size, (0, 0, 0))
+            bg.paste(img, mask=img.split()[-1])
+            img = bg
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        if max(img.size) > IMG_MAX_DIM:
+            img.thumbnail((IMG_MAX_DIM, IMG_MAX_DIM), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=IMG_QUALITY, optimize=True, progressive=True)
+        new = out.getvalue()
+        if len(new) < orig_size:
+            put_object(storage_path, new, "image/jpeg")
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+                "content_type": "image/jpeg", "compressed": True, "original_ext": ext,
+                "size_before": orig_size, "size_after": len(new),
+            }})
+            _invalidate_cache(storage_path)
+            logger.info(f"compressed image {media_id} {orig_size}->{len(new)}")
+        else:
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain"}})
+        return storage_path
+    except Exception as e:
+        logger.error(f"compress_image failed for {media_id}: {e}")
+        return storage_path
 
 
 # ---------------------------------------------------------------------------
@@ -985,10 +1126,8 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
             background_tasks.add_task(process_video_media, str(res.inserted_id),
                                      session["user_id"], result["path"], ext)
         else:
-            background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                                     session["user_id"], media_type, result["path"], ext)
-            background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
-                                     result["path"], media_type, ext)
+            background_tasks.add_task(process_image_media, str(res.inserted_id),
+                                     session["user_id"], result["path"], ext)
         out = serialize_media(doc)
         out["url"] = media_url(doc["storage_path"])
         return out
@@ -2489,6 +2628,72 @@ async def admin_hide(media_id: str, req: BoolReq, staff: dict = Depends(require_
 async def admin_lock_comments(media_id: str, req: BoolReq, staff: dict = Depends(require_staff)):
     await db.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"comments_locked": req.value}})
     return {"ok": True, "comments_locked": req.value}
+
+# ---------------------------------------------------------------------------
+# Storage compression backfill — one-time pass to shrink existing library.
+# ---------------------------------------------------------------------------
+COMPRESS_JOB = {"running": False, "total": 0, "done": 0, "skipped": 0,
+                "saved_bytes": 0, "started_at": None, "finished_at": None, "current": None}
+
+async def _run_compress_backfill():
+    COMPRESS_JOB.update({"running": True, "done": 0, "skipped": 0, "saved_bytes": 0,
+                         "started_at": datetime.now(timezone.utc).isoformat(),
+                         "finished_at": None, "current": None})
+    try:
+        # Everything not yet processed (compressed flag unset).
+        query = {"is_deleted": {"$ne": True}, "compressed": {"$exists": False}}
+        COMPRESS_JOB["total"] = await db.media.count_documents(query)
+        cursor = db.media.find(query, {"_id": 1, "author_id": 1, "storage_path": 1, "media_type": 1, "content_type": 1, "original_ext": 1})
+        async for m in cursor:
+            mid = str(m["_id"])
+            COMPRESS_JOB["current"] = mid
+            sp = m.get("storage_path")
+            if not sp:
+                COMPRESS_JOB["skipped"] += 1
+                continue
+            ext = (sp.rsplit(".", 1)[-1] if "." in sp else "bin").lower()
+            before = None
+            try:
+                if m.get("media_type") == "video":
+                    await run_in_threadpool(compress_video, mid, m.get("author_id", ""), sp, ext)
+                else:
+                    await run_in_threadpool(compress_image, mid, m.get("author_id", ""), sp, ext)
+                doc = await db.media.find_one({"_id": m["_id"]}, {"size_before": 1, "size_after": 1, "compressed": 1})
+                if doc and doc.get("compressed") is True and doc.get("size_before") and doc.get("size_after"):
+                    COMPRESS_JOB["saved_bytes"] += max(0, doc["size_before"] - doc["size_after"])
+            except Exception as e:
+                logger.error(f"backfill compress failed {mid}: {e}")
+                COMPRESS_JOB["skipped"] += 1
+            COMPRESS_JOB["done"] += 1
+    except Exception as e:
+        logger.error(f"compress backfill crashed: {e}")
+    finally:
+        COMPRESS_JOB["running"] = False
+        COMPRESS_JOB["current"] = None
+        COMPRESS_JOB["finished_at"] = datetime.now(timezone.utc).isoformat()
+        logger.info(f"compress backfill done: {COMPRESS_JOB['done']} processed, {COMPRESS_JOB['saved_bytes']} bytes saved")
+
+@api_router.post("/admin/compress/backfill")
+async def admin_compress_backfill(admin: dict = Depends(require_admin)):
+    if COMPRESS_JOB["running"]:
+        return {"started": False, "message": "A compression pass is already running."}
+    asyncio.create_task(_run_compress_backfill())
+    return {"started": True}
+
+@api_router.get("/admin/compress/status")
+async def admin_compress_status(staff: dict = Depends(require_staff)):
+    total_media = await db.media.count_documents({"is_deleted": {"$ne": True}})
+    compressed = await db.media.count_documents({"is_deleted": {"$ne": True}, "compressed": True})
+    pending = await db.media.count_documents({"is_deleted": {"$ne": True}, "compressed": {"$exists": False}})
+    agg = await db.media.aggregate([
+        {"$match": {"compressed": True, "size_before": {"$exists": True}, "size_after": {"$exists": True}}},
+        {"$group": {"_id": None, "before": {"$sum": "$size_before"}, "after": {"$sum": "$size_after"}}},
+    ]).to_list(1)
+    saved = (agg[0]["before"] - agg[0]["after"]) if agg else 0
+    return {"job": COMPRESS_JOB, "library": {
+        "total_media": total_media, "compressed": compressed, "pending": pending,
+        "total_saved_bytes": saved,
+    }}
 
 @api_router.get("/admin/users")
 async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = None,
