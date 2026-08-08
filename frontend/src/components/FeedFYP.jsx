@@ -78,7 +78,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   };
 
   const share = (item) => {
-    const url = `${window.location.origin}/media/${item.id}`;
+    const url = `${window.location.origin}/api/og/${item.id}`;
     if (navigator.share) navigator.share({ title: item.title, url }).catch(() => {});
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };

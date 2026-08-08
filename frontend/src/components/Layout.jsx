@@ -6,8 +6,9 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -295,6 +296,36 @@ function Header({ unread }) {
   );
 }
 
+function VerifyBanner() {
+  const { user, refresh } = useAuth();
+  const [dismissed, setDismissed] = useState(false);
+  const [sending, setSending] = useState(false);
+  if (!user || user.email_verified || dismissed) return null;
+
+  const resend = async () => {
+    setSending(true);
+    try {
+      await api.post("/auth/resend-verification");
+      toast.success("Verification email sent — check your inbox");
+    } catch {
+      toast.error("Couldn't send email. Try again shortly.");
+    } finally { setSending(false); }
+  };
+
+  return (
+    <div data-testid="verify-banner" className="bg-[#00E5FF]/10 border-b border-[#00E5FF]/30">
+      <div className="max-w-[1600px] mx-auto px-4 py-2.5 flex items-center gap-3 text-sm">
+        <MailWarning size={17} className="text-[#00E5FF] shrink-0" />
+        <span className="text-[#E4E6EB] flex-1 min-w-0">Confirm your email to secure your account.</span>
+        <button data-testid="verify-resend" onClick={resend} disabled={sending} className="text-[#00E5FF] hover:text-white font-semibold whitespace-nowrap disabled:opacity-50">
+          {sending ? "Sending…" : "Resend link"}
+        </button>
+        <button data-testid="verify-dismiss" onClick={() => setDismissed(true)} className="text-[#52525B] hover:text-white shrink-0" aria-label="Dismiss"><X size={16} /></button>
+      </div>
+    </div>
+  );
+}
+
 export default function Layout({ children }) {
   const { user } = useAuth();
   const [unread, setUnread] = useState(0);
@@ -310,6 +341,7 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen bg-[#020202]">
       <Header unread={unread} />
+      <VerifyBanner />
       <div className="max-w-[1600px] mx-auto flex">
         <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar">
           <LeftSidebar />

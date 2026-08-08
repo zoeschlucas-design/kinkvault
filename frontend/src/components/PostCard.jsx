@@ -54,7 +54,7 @@ export default function PostCard({ item: initial }) {
   };
 
   const share = () => {
-    const url = `${window.location.origin}/media/${item.id}`;
+    const url = `${window.location.origin}/api/og/${item.id}`;
     if (navigator.share) navigator.share({ title: item.title, url }).catch(() => {});
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };

@@ -10,6 +10,8 @@ import uuid
 import hashlib
 import secrets
 import re
+import json
+import html as _htmlmod
 import bcrypt
 import jwt
 import requests
@@ -21,7 +23,7 @@ from fastapi import (
     FastAPI, APIRouter, HTTPException, Request, Response, Depends,
     UploadFile, File, Form, Query, Header, BackgroundTasks,
 )
-from starlette.responses import Response as StarletteResponse, RedirectResponse, StreamingResponse
+from starlette.responses import Response as StarletteResponse, RedirectResponse, StreamingResponse, HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -503,6 +505,7 @@ def public_user(u: dict) -> dict:
         "avatar_url": u.get("avatar_url"),
         "role": u.get("role", "user"),
         "banned": u.get("banned", False),
+        "email_verified": u.get("email_verified", False),
         "created_at": u.get("created_at"),
     }
 
@@ -615,7 +618,7 @@ def media_url(path: str) -> str:
 # Auth endpoints
 # ---------------------------------------------------------------------------
 @api_router.post("/auth/register")
-async def register(req: RegisterReq, response: Response):
+async def register(req: RegisterReq, response: Response, request: Request):
     email = req.email.lower()
     if await db.users.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -630,10 +633,15 @@ async def register(req: RegisterReq, response: Response):
         "bio": "",
         "avatar_url": None,
         "role": "user",
+        "email_verified": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     res = await db.users.insert_one(doc)
     doc["_id"] = res.inserted_id
+    try:
+        await _create_and_send_verification(str(res.inserted_id), email, req.username.strip(), _origin_from_request(request))
+    except Exception as e:
+        logger.error(f"verification email failed: {e}")
     token = create_access_token(str(res.inserted_id), email)
     set_auth_cookie(response, token)
     return {"user": public_user(doc), "token": token}
@@ -3168,6 +3176,137 @@ async def reset_password(req: ResetPasswordReq):
     return {"ok": True}
 
 # ---------------------------------------------------------------------------
+# Email verification (welcome / confirm address)
+# ---------------------------------------------------------------------------
+class VerifyEmailReq(BaseModel):
+    token: str
+
+def _verify_email_html(name: str, link: str) -> str:
+    return f"""\
+<div style="background:#020202;padding:32px 0;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#0A0A0A;border:1px solid #1C1C1F;border-radius:16px;overflow:hidden;">
+      <tr><td style="padding:28px 32px 8px;">
+        <div style="font-size:22px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">KINK<span style="color:#00E5FF;">VAULT</span></div>
+      </td></tr>
+      <tr><td style="padding:8px 32px 0;">
+        <h1 style="color:#ffffff;font-size:20px;margin:16px 0 8px;">Welcome to the vault, {name} 🔥</h1>
+        <p style="color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 20px;">Confirm your email to secure your account and unlock everything KinkVault has to offer.</p>
+        <a href="{link}" style="display:inline-block;background:#00E5FF;color:#000000;font-weight:700;text-decoration:none;padding:13px 28px;border-radius:10px;font-size:14px;">Confirm my email</a>
+        <p style="color:#52525B;font-size:12px;line-height:1.6;margin:22px 0 0;">Or paste this link into your browser:<br><a href="{link}" style="color:#00E5FF;word-break:break-all;">{link}</a></p>
+      </td></tr>
+      <tr><td style="padding:24px 32px 28px;">
+        <div style="border-top:1px solid #1C1C1F;padding-top:16px;color:#52525B;font-size:11px;">KinkVault · 18+ only</div>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</div>"""
+
+async def _create_and_send_verification(user_id: str, email: str, name: str, origin: str) -> str:
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode()).hexdigest()
+    expires = datetime.now(timezone.utc) + timedelta(hours=48)
+    await db.email_verifications.insert_one({
+        "user_id": user_id,
+        "token_hash": token_hash,
+        "expires_at": expires.isoformat(),
+        "used": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    link = f"{origin}/verify-email?token={raw}"
+    if RESEND_API_KEY:
+        html = _verify_email_html(name or "there", link)
+        await run_in_threadpool(_send_email_sync, email, "Welcome to KinkVault — confirm your email", html)
+    else:
+        logger.warning("RESEND_API_KEY not set — verify link: %s", link)
+    return link
+
+@api_router.post("/auth/verify-email")
+async def verify_email(req: VerifyEmailReq):
+    token_hash = hashlib.sha256(req.token.encode()).hexdigest()
+    rec = await db.email_verifications.find_one({"token_hash": token_hash})
+    if not rec:
+        raise HTTPException(status_code=400, detail="This verification link is invalid.")
+    if rec.get("used"):
+        return {"ok": True, "already": True}
+    try:
+        exp = datetime.fromisoformat(rec["expires_at"])
+    except Exception:
+        exp = datetime.now(timezone.utc) - timedelta(seconds=1)
+    if exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="This verification link has expired. Request a new one from your account.")
+    await db.users.update_one({"_id": ObjectId(rec["user_id"])}, {"$set": {"email_verified": True}})
+    await db.email_verifications.update_one({"_id": rec["_id"]}, {"$set": {"used": True, "used_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True}
+
+@api_router.post("/auth/resend-verification")
+async def resend_verification(request: Request, user: dict = Depends(get_current_user)):
+    if user.get("email_verified"):
+        return {"ok": True, "already": True}
+    try:
+        await _create_and_send_verification(str(user["_id"]), user["email"], user.get("display_name") or user.get("username"), _origin_from_request(request))
+    except Exception as e:
+        logger.error(f"resend verification failed: {e}")
+        raise HTTPException(status_code=500, detail="Couldn't send email. Try again shortly.")
+    return {"ok": True}
+
+# ---------------------------------------------------------------------------
+# Per-post share preview (server-rendered OpenGraph for social crawlers)
+# ---------------------------------------------------------------------------
+@api_router.get("/og/{media_id}")
+async def og_share(media_id: str, request: Request):
+    """Crawler-friendly HTML with this post's own OG/Twitter tags, then redirects
+    humans to the clean SPA page. Shared via the post's Share button so links
+    unfurl with the specific post's title + image on Discord/X/iMessage/FB."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    except Exception:
+        m = None
+    host = request.headers.get("host") or "kinkvault.online"
+    scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    origin = f"{scheme}://{host}"
+    clean = f"{origin}/media/{media_id}"
+
+    if not m or m.get("is_private") or m.get("hidden"):
+        title = "KinkVault"
+        desc = "The largest collection of gay kink & fetish content. 18+ only."
+        image = f"{origin}/og-image.jpg"
+        target = clean if m else f"{origin}/"
+        og_type = "website"
+    else:
+        title = m.get("title") or "KinkVault"
+        desc = (m.get("ai_caption") or m.get("description") or "Gay kink & fetish content on KinkVault. 18+ only.")
+        img_path = m.get("thumb_path") or m.get("storage_path")
+        image = f"{origin}/api/files/{img_path}"
+        target = clean
+        og_type = "video.other" if m.get("media_type") == "video" else "article"
+
+    esc = _htmlmod.escape
+    title_s, desc_s = esc(title), esc(desc[:200])
+    image_s, clean_s, target_s = esc(image), esc(clean), esc(target)
+    doc = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title_s} · KinkVault</title>
+<meta name="description" content="{desc_s}">
+<link rel="canonical" href="{clean_s}">
+<meta property="og:site_name" content="KinkVault">
+<meta property="og:type" content="{og_type}">
+<meta property="og:title" content="{title_s}">
+<meta property="og:description" content="{desc_s}">
+<meta property="og:url" content="{clean_s}">
+<meta property="og:image" content="{image_s}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{title_s}">
+<meta name="twitter:description" content="{desc_s}">
+<meta name="twitter:image" content="{image_s}">
+<meta http-equiv="refresh" content="0; url={target_s}">
+</head><body style="background:#020202;color:#fff;font-family:Arial,sans-serif;">
+<script>location.replace({json.dumps(target)});</script>
+<p style="padding:24px">Redirecting to <a style="color:#00E5FF" href="{target_s}">{title_s}</a>…</p>
+</body></html>"""
+    return HTMLResponse(doc)
+
+# ---------------------------------------------------------------------------
 # Startup
 # ---------------------------------------------------------------------------
 async def seed_admin():
@@ -3178,7 +3317,7 @@ async def seed_admin():
         await db.users.insert_one({
             "email": admin_email, "password_hash": hash_password(admin_password),
             "username": "admin", "display_name": "Admin", "bio": "Platform administrator",
-            "avatar_url": None, "role": "admin",
+            "avatar_url": None, "role": "admin", "email_verified": True,
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info("Seeded admin user")

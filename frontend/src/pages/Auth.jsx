@@ -119,9 +119,53 @@ function ResetPassword() {
 export default function Auth({ mode }) {
   if (mode === "forgot") return <ForgotPassword />;
   if (mode === "reset") return <ResetPassword />;
+  if (mode === "verify") return <VerifyEmail />;
 
   const isLogin = mode === "login";
   return <LoginRegister isLogin={isLogin} />;
+}
+
+function VerifyEmail() {
+  const [params] = useSearchParams();
+  const { refresh } = useAuth();
+  const token = params.get("token") || "";
+  const [status, setStatus] = useState("loading");
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    if (!token) { setStatus("error"); setMsg("This verification link is missing its token."); return; }
+    api.post("/auth/verify-email", { token })
+      .then(() => { setStatus("ok"); refresh?.(); })
+      .catch((e) => { setStatus("error"); setMsg(formatApiError(e.response?.data?.detail) || "Verification failed."); });
+  }, [token]); // eslint-disable-line
+
+  return (
+    <Shell>
+      <div className="text-center" data-testid={`verify-${status}`}>
+        {status === "loading" && (
+          <>
+            <Loader2 className="text-[#00E5FF] animate-spin mx-auto mb-4" size={30} />
+            <p className="text-[#A1A1AA] text-sm">Confirming your email…</p>
+          </>
+        )}
+        {status === "ok" && (
+          <>
+            <div className="w-14 h-14 rounded-full bg-[#00E5FF]/15 flex items-center justify-center mx-auto mb-4"><MailCheck className="text-[#00E5FF]" size={26} /></div>
+            <h1 className="font-heading text-2xl uppercase tracking-tight text-white mb-2">Email confirmed</h1>
+            <p className="text-[#A1A1AA] text-sm mb-6">Your account is verified. Welcome to the vault.</p>
+            <Link to="/" className="inline-block bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-xs px-6 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors">Enter KinkVault</Link>
+          </>
+        )}
+        {status === "error" && (
+          <>
+            <h1 className="font-heading text-2xl uppercase tracking-tight text-white mb-2">Link didn't work</h1>
+            <p className="text-[#ff6666] text-sm mb-6 font-mono">{msg}</p>
+            <Link to="/login" className="text-[#00E5FF] hover:text-[#00c9e0] font-semibold text-sm inline-flex items-center gap-1"><ArrowLeft size={15} /> Back to log in</Link>
+          </>
+        )}
+      </div>
+    </Shell>
+  );
 }
 
 function LoginRegister({ isLogin }) {

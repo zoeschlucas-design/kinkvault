@@ -52,6 +52,7 @@ function App() {
           <Route path="/register" element={<Auth mode="register" />} />
           <Route path="/forgot-password" element={<Auth mode="forgot" />} />
           <Route path="/reset-password" element={<Auth mode="reset" />} />
+          <Route path="/verify-email" element={<Auth mode="verify" />} />
           <Route path="/auth/callback" element={<OAuthCallback />} />
           <Route path="/*" element={<Shell />} />
         </Routes>
