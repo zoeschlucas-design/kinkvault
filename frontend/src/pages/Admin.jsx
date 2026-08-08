@@ -769,7 +769,7 @@ function TrendChart({ title, data, series, domain, unit = "", line = false, test
           ))}
         </div>
       </div>
-      <div className="h-[160px]">
+      <div className="h-[160px]" style={{ minHeight: 160 }}>
         {data.length < 2 ? (
           <div className="h-full flex items-center justify-center text-[#52525B] text-[11px] font-mono">collecting data…</div>
         ) : (

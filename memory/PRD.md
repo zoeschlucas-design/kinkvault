@@ -250,3 +250,16 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Ran a single scripted, deterministic hex→token remap across 13 off-theme files (Auth, Chat, Explore, ImportUrl, MediaDetail, Profile, Upload, Admin, MediaCard, SearchBox, NewChatModal, AgeGate, FeedFYP) — crimson→#1877F2, near-black panels→#242526, #111→#3A3B3C inputs, #222→#393A3D borders, greyscale text→#B0B3B8/#E4E6EB/#8A8D91. Semantic colors (green/red/amber) and brand colors (Google/Discord/purple import accents) preserved.
 - Also flipped the leftover crimson CSS vars in index.css (--primary/--primary-hover/--primary-glow) to blue so any var-based usage + ::selection are consistent.
 - Verified: Explore renders fully cohesive with the FB palette, no console errors. Color-only change (no layout/JS risk). NOTE: sharp corners + Bebas heading font remain on these pages (stylistic, not broken) — can be refined per-page later if desired. Accent is now effectively one token (#1877F2) — easy to flip back to crimson if preferred.
+
+
+### 2026-08-08 — Admin System panel fix + 3 features (DONE, tested 8/8 backend + all frontend flows)
+- **FIXED (P0 crash)**: Admin `SystemPanel` used lucide icons (Cpu, Server, HardDrive, Clock, Network, Activity) that were never imported → runtime crash / blank frontend on the fork. Added the missing imports in `Admin.jsx`.
+- **System charts (Admin > System tab)**: `SystemPanel` now keeps a rolling 30-point history and renders live recharts: `sys-chart-cpumem` (CPU% + Mem% area) and `sys-chart-rss` (app RSS line). Refreshes every 4s; derives network MB/s rate. Backend `/api/admin/system-stats` unchanged. `recharts@3.6.0` already in package.json.
+- **Save For Later** (bookmark collection):
+  - Backend: new `saved` collection {user_id, media_id, created_at}. `POST /api/media/{id}/save` toggles → {saved}; 404 if media missing. `GET /api/saved` lists user's saved media (newest-saved first, saved=true). `serialize_media` gained a `saved` field; `_attach_liked`, `get_media`, `recommendations` now populate per-user `saved`.
+  - Frontend: bookmark button on PostCard (`post-save-{id}`, top-right), overlay bookmark on the Recommended row thumbnails (`rec-save-{id}`, no-navigate), new `/saved` page (`Saved.jsx`, `saved-column`/`saved-empty`) as ProtectedRoute, sidebar link `sidebar-saved`. Cyan (#00E5FF) accent.
+- **Bulk upload enhancements** (`Upload.jsx` rewrite):
+  - Folder drag-and-drop via `webkitGetAsEntry` recursion; "Select a folder" button + hidden `webkitdirectory` input (`folder-input`, `upload-pick-folder`, `upload-add-folder`).
+  - Parallel uploads with a bounded concurrency pool (3 at a time) — big batches upload much faster.
+  - Batch summary panel (`upload-batch-summary`) with overall progress bar + done/uploading/queued/failed counts, "Clear done", and a Publish/retry button. Re-themed to the Cyber Vault cyan palette.
+  - NOTE: batch summary + publish button render only after files are queued (by design).
