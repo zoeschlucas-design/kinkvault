@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
 import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
@@ -675,13 +676,35 @@ function StatCard({ label, value, sub, icon: Icon }) {
 function SystemPanel() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState(false);
+  const [hist, setHist] = useState([]); // rolling time-series for the charts
+  const netRef = useRef(null);
 
   useEffect(() => {
     let stop = false;
     const tick = async () => {
       try {
         const { data } = await api.get("/admin/system-stats");
-        if (!stop) { setS(data); setErr(false); }
+        if (!stop) {
+          setS(data); setErr(false);
+          // derive network throughput (MB/s) from cumulative counters
+          let rate = 0;
+          const nowRecv = (data.network?.recv_mb || 0) + (data.network?.sent_mb || 0);
+          const nowT = Date.now();
+          if (netRef.current) {
+            const dt = (nowT - netRef.current.t) / 1000;
+            if (dt > 0) rate = Math.max(0, (nowRecv - netRef.current.v) / dt);
+          }
+          netRef.current = { t: nowT, v: nowRecv };
+          const label = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          setHist((h) => [...h, {
+            t: label,
+            cpu: data.cpu?.percent ?? 0,
+            mem: data.memory?.percent ?? 0,
+            disk: data.disk?.percent ?? 0,
+            rss: data.process?.rss_mb ?? 0,
+            net: Number(rate.toFixed(2)),
+          }].slice(-30));
+        }
       } catch (e) {
         if (!stop) setErr(true);
       }
@@ -707,6 +730,16 @@ function SystemPanel() {
         <Gauge label="Disk" percent={s.disk.percent} icon={HardDrive}
           sub={`${s.disk.used_gb} / ${s.disk.total_gb} GB used · ${s.disk.free_gb} GB free`} />
       </div>
+
+      {/* live charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <TrendChart title="CPU & Memory" data={hist} testid="sys-chart-cpumem"
+          series={[{ key: "cpu", color: "#00E5FF", label: "CPU %" }, { key: "mem", color: "#0066FF", label: "Mem %" }]}
+          domain={[0, 100]} unit="%" />
+        <TrendChart title="App memory (RSS)" data={hist} testid="sys-chart-rss"
+          series={[{ key: "rss", color: "#A855F7", label: "RSS MB" }]} unit=" MB" line />
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatCard label="Uptime" value={fmtUptime(s.uptime_seconds)} icon={Clock} sub="since last VM boot" />
         <StatCard label="Network" value={`${(s.network.recv_mb/1024).toFixed(1)} GB`} icon={Network} sub={`↓ ${(s.network.recv_mb/1024).toFixed(1)}GB · ↑ ${(s.network.sent_mb/1024).toFixed(1)}GB total`} />
@@ -717,6 +750,52 @@ function SystemPanel() {
         <StatCard label="Media" value={s.db.media} icon={Film} sub="active items" />
         <StatCard label="Members" value={s.db.users} icon={Users} sub="registered" />
         <StatCard label="Imports" value={s.db.import_jobs_running} icon={RefreshCw} sub="running now" />
+      </div>
+    </div>
+  );
+}
+
+function TrendChart({ title, data, series, domain, unit = "", line = false, testid }) {
+  const Chart = line ? LineChart : AreaChart;
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={testid}>
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">{title}</span>
+        <div className="flex items-center gap-3">
+          {series.map((se) => (
+            <span key={se.key} className="flex items-center gap-1.5 text-[10px] font-mono text-[#52525B]">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: se.color, boxShadow: `0 0 6px ${se.color}` }} /> {se.label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="h-[160px]">
+        {data.length < 2 ? (
+          <div className="h-full flex items-center justify-center text-[#52525B] text-[11px] font-mono">collecting data…</div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <Chart data={data} margin={{ top: 4, right: 4, left: -22, bottom: 0 }}>
+              <defs>
+                {series.map((se) => (
+                  <linearGradient key={se.key} id={`grad-${se.key}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={se.color} stopOpacity={0.5} />
+                    <stop offset="100%" stopColor={se.color} stopOpacity={0} />
+                  </linearGradient>
+                ))}
+              </defs>
+              <YAxis domain={domain || [0, "auto"]} tick={{ fill: "#52525B", fontSize: 10 }} axisLine={false} tickLine={false} width={40} />
+              <Tooltip
+                contentStyle={{ background: "#0A0A0A", border: "1px solid #1C1C1F", borderRadius: 12, fontSize: 11 }}
+                labelStyle={{ color: "#A1A1AA" }} itemStyle={{ padding: 0 }}
+                formatter={(v, n) => [`${v}${unit}`, n]} />
+              {series.map((se) => line ? (
+                <Line key={se.key} type="monotone" dataKey={se.key} name={se.label} stroke={se.color} strokeWidth={2} dot={false} isAnimationActive={false} />
+              ) : (
+                <Area key={se.key} type="monotone" dataKey={se.key} name={se.label} stroke={se.color} strokeWidth={2} fill={`url(#grad-${se.key})`} dot={false} isAnimationActive={false} />
+              ))}
+            </Chart>
+          </ResponsiveContainer>
+        )}
       </div>
     </div>
   );

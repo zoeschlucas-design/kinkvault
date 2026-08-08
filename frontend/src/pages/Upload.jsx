@@ -1,17 +1,44 @@
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2 } from "lucide-react";
+import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2, FolderOpen, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 let _uid = 0;
 const baseName = (name) => name.replace(/\.[^.]+$/, "");
+const CONCURRENCY = 3; // upload this many files at once for big batches
+
+// Recursively read a dropped folder (DataTransferItem entry) into a flat File list.
+function readEntry(entry) {
+  return new Promise((resolve) => {
+    if (!entry) return resolve([]);
+    if (entry.isFile) {
+      entry.file((file) => resolve([file]), () => resolve([]));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const collected = [];
+      const readBatch = () => {
+        reader.readEntries(async (entries) => {
+          if (!entries.length) {
+            const nested = await Promise.all(collected.map((e) => readEntry(e)));
+            resolve(nested.flat());
+          } else {
+            collected.push(...entries);
+            readBatch();
+          }
+        }, () => resolve([]));
+      };
+      readBatch();
+    } else resolve([]);
+  });
+}
 
 export default function Upload() {
   const nav = useNavigate();
   const { user } = useAuth();
   const fileRef = useRef();
+  const folderRef = useRef();
   const [items, setItems] = useState([]); // {id, file, preview, isVideo, title, status, progress, mediaId, error}
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
@@ -20,11 +47,9 @@ export default function Upload() {
   const addFiles = (fileList) => {
     const arr = Array.from(fileList || []);
     const valid = [];
+    let skipped = 0;
     for (const f of arr) {
-      if (!f.type.startsWith("image") && !f.type.startsWith("video")) {
-        toast.error(`Skipped ${f.name} — only images & videos`);
-        continue;
-      }
+      if (!f.type.startsWith("image") && !f.type.startsWith("video")) { skipped += 1; continue; }
       const isVideo = f.type.startsWith("video");
       valid.push({
         id: ++_uid,
@@ -38,12 +63,38 @@ export default function Upload() {
         error: null,
       });
     }
-    if (valid.length) setItems((prev) => [...prev, ...valid]);
+    if (valid.length) {
+      setItems((prev) => [...prev, ...valid]);
+      toast.success(`Added ${valid.length} file${valid.length === 1 ? "" : "s"}${skipped ? ` · skipped ${skipped} non-media` : ""}`);
+    } else if (skipped) {
+      toast.error("Only images & videos are supported");
+    }
+  };
+
+  const onDrop = async (e) => {
+    e.preventDefault();
+    const dtItems = e.dataTransfer?.items;
+    if (dtItems && dtItems.length && dtItems[0].webkitGetAsEntry) {
+      const entries = [];
+      for (const it of Array.from(dtItems)) {
+        const entry = it.webkitGetAsEntry?.();
+        if (entry) entries.push(entry);
+      }
+      if (entries.length) {
+        const toastId = toast.loading("Reading dropped folder…");
+        const files = (await Promise.all(entries.map((en) => readEntry(en)))).flat();
+        toast.dismiss(toastId);
+        addFiles(files);
+        return;
+      }
+    }
+    addFiles(e.dataTransfer.files);
   };
 
   const removeItem = (id) => setItems((prev) => prev.filter((i) => i.id !== id));
   const setTitle = (id, title) => setItems((prev) => prev.map((i) => (i.id === id ? { ...i, title } : i)));
   const patch = (id, p) => setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...p } : i)));
+  const clearDone = () => setItems((prev) => prev.filter((i) => i.status !== "done"));
 
   const uploadOne = async (item) => {
     patch(item.id, { status: "uploading", progress: 0, error: null });
@@ -63,7 +114,6 @@ export default function Upload() {
       let index = 0;
       for (let start = 0; start < total; start += CHUNK) {
         const blob = item.file.slice(start, Math.min(start + CHUNK, total));
-        // retry each chunk up to 3x so a flaky connection doesn't kill the upload
         let attempt = 0;
         while (true) {
           try {
@@ -96,18 +146,26 @@ export default function Upload() {
     }
   };
 
+  // Run uploads with a bounded concurrency pool so big batches upload fast.
+  const runPool = async (jobs, size) => {
+    let i = 0;
+    const worker = async () => {
+      while (i < jobs.length) {
+        const job = jobs[i++];
+        await job();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(size, jobs.length) }, worker));
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     const pending = items.filter((i) => i.status === "queued" || i.status === "error");
     if (pending.length === 0) return toast.error("Add at least one file");
     setUploading(true);
     let ok = 0;
-    for (const item of pending) {
-      const success = await uploadOne(item);
-      if (success) ok += 1;
-    }
+    await runPool(pending.map((item) => async () => { if (await uploadOne(item)) ok += 1; }), CONCURRENCY);
     setUploading(false);
-    // read fresh state for navigation
     setItems((prev) => {
       const done = prev.filter((i) => i.status === "done");
       if (done.length === 1) {
@@ -115,42 +173,79 @@ export default function Upload() {
         setTimeout(() => nav(`/media/${done[0].mediaId}`), 600);
       } else if (done.length > 1) {
         toast.success(`${done.length} files uploaded! AI tags are generating…`);
-        setTimeout(() => nav(`/u/${user.username}`), 800);
+        setTimeout(() => nav(`/u/${user.username}`), 900);
       }
       return prev;
     });
-    if (ok === 0) toast.error("All uploads failed");
+    if (ok === 0) toast.error("All uploads failed — check your connection and retry");
   };
 
-  const total = items.length;
-  const doneCount = items.filter((i) => i.status === "done").length;
+  const stats = useMemo(() => {
+    const total = items.length;
+    const done = items.filter((i) => i.status === "done").length;
+    const uploadingN = items.filter((i) => i.status === "uploading").length;
+    const failed = items.filter((i) => i.status === "error").length;
+    const queued = items.filter((i) => i.status === "queued").length;
+    const overall = total ? Math.round(items.reduce((a, i) => a + (i.status === "done" ? 100 : i.progress), 0) / total) : 0;
+    return { total, done, uploadingN, failed, queued, overall };
+  }, [items]);
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#A855F7]">media</span></h1>
-      <p className="text-[#A1A1AA] text-sm mb-4">Photos &amp; videos — select as many as you want. Tag them well so they get found.</p>
-      <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[#A855F7]/40 text-[#c99bff] hover:bg-[#A855F7]/10 hover:border-[#A855F7] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs">
+      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#00E5FF]">media</span></h1>
+      <p className="text-[#A1A1AA] text-sm mb-4">Photos &amp; videos — drag a whole folder if you want. Tag them well so they get found.</p>
+      <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[#00E5FF]/40 text-[#7fe9ff] hover:bg-[#00E5FF]/10 hover:border-[#00E5FF] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs rounded-lg">
         <Link2 size={14} /> Or import from a URL instead
       </Link>
 
       <form onSubmit={submit} className="space-y-5">
-        {total === 0 ? (
+        {stats.total === 0 ? (
           <div
             data-testid="upload-dropzone"
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}
-            className="border-2 border-dashed border-[#1C1C1F] hover:border-[#0066FF] transition-colors cursor-pointer py-20 flex flex-col items-center justify-center bg-[#0A0A0A]"
+            onDrop={onDrop}
+            className="border-2 border-dashed border-[#1C1C1F] hover:border-[#00E5FF] transition-colors cursor-pointer py-20 flex flex-col items-center justify-center bg-[#0A0A0A] rounded-2xl"
           >
             <UploadCloud className="text-[#52525B] mb-4" size={48} />
-            <p className="font-heading uppercase tracking-widest text-sm text-white">Click or drag files</p>
-            <p className="font-mono text-[10px] text-[#52525B] mt-2">JPG · PNG · GIF · MP4 · WEBM · select multiple</p>
+            <p className="font-heading uppercase tracking-widest text-sm text-white">Click or drag files &amp; folders</p>
+            <p className="font-mono text-[10px] text-[#52525B] mt-2">JPG · PNG · GIF · MP4 · WEBM · drop a whole folder of videos</p>
+            <button
+              type="button"
+              data-testid="upload-pick-folder"
+              onClick={(e) => { e.stopPropagation(); folderRef.current?.click(); }}
+              className="mt-5 inline-flex items-center gap-2 border border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors px-4 py-2 rounded-lg font-heading uppercase tracking-widest text-[11px]"
+            >
+              <FolderOpen size={14} /> Select a folder
+            </button>
           </div>
         ) : (
           <div className="space-y-3" data-testid="upload-file-list">
+            {/* batch summary + overall progress */}
+            <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-4" data-testid="upload-batch-summary">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-heading uppercase tracking-widest text-xs text-white">{stats.total} in queue</span>
+                <span className="font-mono text-[11px] text-[#52525B]">{stats.overall}%</span>
+              </div>
+              <div className="h-2 bg-[#141414] rounded-full overflow-hidden">
+                <div className="h-full bg-[#00E5FF] rounded-full transition-all duration-300 shadow-[0_0_10px_#00E5FF]" style={{ width: `${stats.overall}%` }} />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 font-mono text-[11px]">
+                <span className="text-[#3fb950]" data-testid="upload-stat-done">{stats.done} done</span>
+                <span className="text-[#00E5FF]">{stats.uploadingN} uploading</span>
+                <span className="text-[#A1A1AA]">{stats.queued} queued</span>
+                {stats.failed > 0 && <span className="text-[#ff3b5c]" data-testid="upload-stat-failed">{stats.failed} failed</span>}
+                <span className="ml-auto flex items-center gap-3">
+                  {stats.done > 0 && (
+                    <button type="button" data-testid="upload-clear-done" onClick={clearDone} className="text-[#52525B] hover:text-white transition-colors flex items-center gap-1"><Trash2 size={12} /> Clear done</button>
+                  )}
+                </span>
+              </div>
+            </div>
+
             {items.map((it) => (
-              <div key={it.id} data-testid={`upload-item-${it.id}`} className="flex gap-3 border border-[#1C1C1F] bg-[#0A0A0A] p-3">
-                <div className="w-20 h-20 shrink-0 bg-black border border-[#1C1C1F] flex items-center justify-center overflow-hidden relative">
+              <div key={it.id} data-testid={`upload-item-${it.id}`} className="flex gap-3 border border-[#1C1C1F] bg-[#0A0A0A] p-3 rounded-xl">
+                <div className="w-20 h-20 shrink-0 bg-black border border-[#1C1C1F] rounded-lg flex items-center justify-center overflow-hidden relative">
                   {it.preview ? (
                     <img src={it.preview} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -167,49 +262,60 @@ export default function Upload() {
                     onChange={(e) => setTitle(it.id, e.target.value)}
                     disabled={it.status === "uploading" || it.status === "done"}
                     placeholder="Title"
-                    className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl disabled:opacity-60"
+                    className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#00E5FF] rounded-xl disabled:opacity-60"
                   />
                   <p className="font-mono text-[10px] text-[#52525B] mt-1 truncate">{it.file.name}</p>
                   {it.status === "uploading" && (
-                    <div className="mt-2 h-1.5 bg-[#1C1C1F] overflow-hidden">
-                      <div className="h-full bg-[#0066FF] transition-all duration-200" style={{ width: `${it.progress}%` }} />
+                    <div className="mt-2 h-1.5 bg-[#1C1C1F] rounded overflow-hidden">
+                      <div className="h-full bg-[#00E5FF] transition-all duration-200" style={{ width: `${it.progress}%` }} />
                     </div>
                   )}
-                  {it.status === "error" && <p className="text-[#0066FF] font-mono text-[10px] mt-1 flex items-center gap-1"><AlertCircle size={11} /> {it.error}</p>}
+                  {it.status === "error" && <p className="text-[#ff3b5c] font-mono text-[10px] mt-1 flex items-center gap-1"><AlertCircle size={11} /> {it.error}</p>}
                 </div>
                 <div className="shrink-0 flex items-center">
                   {it.status === "done" ? (
                     <span className="text-[#3fb950] flex items-center gap-1 font-mono text-[10px]"><Check size={14} /> Done</span>
                   ) : it.status === "uploading" ? (
-                    <span className="text-[#0066FF] font-heading text-sm">{it.progress}%</span>
+                    <span className="text-[#00E5FF] font-heading text-sm">{it.progress}%</span>
                   ) : (
-                    <button type="button" data-testid={`upload-remove-${it.id}`} onClick={() => removeItem(it.id)} className="text-[#52525B] hover:text-[#0066FF] transition-colors p-1"><X size={16} /></button>
+                    <button type="button" data-testid={`upload-remove-${it.id}`} onClick={() => removeItem(it.id)} className="text-[#52525B] hover:text-[#ff3b5c] transition-colors p-1"><X size={16} /></button>
                   )}
                 </div>
               </div>
             ))}
 
-            <button
-              type="button"
-              data-testid="upload-add-more"
-              onClick={() => fileRef.current?.click()}
-              className="w-full border border-dashed border-[#1C1C1F] hover:border-[#0066FF] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs"
-            >
-              <Plus size={15} /> Add more files
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                data-testid="upload-add-more"
+                onClick={() => fileRef.current?.click()}
+                className="border border-dashed border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
+              >
+                <Plus size={15} /> Add files
+              </button>
+              <button
+                type="button"
+                data-testid="upload-add-folder"
+                onClick={() => folderRef.current?.click()}
+                className="border border-dashed border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
+              >
+                <FolderOpen size={15} /> Add folder
+              </button>
+            </div>
           </div>
         )}
         <input ref={fileRef} type="file" accept="image/*,video/*" multiple className="hidden" data-testid="file-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+        <input ref={folderRef} type="file" webkitdirectory="" directory="" multiple className="hidden" data-testid="folder-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
-        <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description applied to all (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description applied to all (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
         <div>
-          <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags applied to all, comma separated (e.g. leather, bdsm)" className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
-          <p className="text-[#52525B] font-mono text-[10px] mt-2">Tags + description apply to every file. AI auto-tags each one after upload and gives generic filenames (IMG_1234, VID_0001…) a real title. Videos up to 2.5 hours supported.</p>
+          <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags applied to the whole batch, comma separated (e.g. leather, bdsm)" className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
+          <p className="text-[#52525B] font-mono text-[10px] mt-2">Tags + description apply to every file in the batch. AI auto-tags each one after upload and gives generic filenames (IMG_1234, VID_0001…) a real title. Videos up to 2.5 hours supported.</p>
         </div>
 
-        {total > 0 && (
-          <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#0066FF] text-white font-heading uppercase tracking-[0.2em] text-sm py-4 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
-            {uploading ? <><Loader2 className="animate-spin" size={18} /> Uploading {doneCount}/{total}…</> : `Publish ${total} file${total === 1 ? "" : "s"}`}
+        {stats.total > 0 && (
+          <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,229,255,0.35)]">
+            {uploading ? <><Loader2 className="animate-spin" size={18} /> Uploading {stats.done}/{stats.total}…</> : stats.failed > 0 ? <><RotateCcw size={16} /> Publish / retry {stats.queued + stats.failed} file{stats.queued + stats.failed === 1 ? "" : "s"}</> : `Publish ${stats.total} file${stats.total === 1 ? "" : "s"}`}
           </button>
         )}
       </form>

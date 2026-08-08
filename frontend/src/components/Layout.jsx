@@ -6,7 +6,7 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -74,6 +74,7 @@ function LeftSidebar({ onNavigate }) {
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
+      {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/browser" icon={Globe} label="Live browser" testid="sidebar-browser" accent="#0066FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}

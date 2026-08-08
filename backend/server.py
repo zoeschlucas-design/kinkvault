@@ -575,9 +575,10 @@ class BoolReq(BaseModel):
 # ---------------------------------------------------------------------------
 # Media serialization
 # ---------------------------------------------------------------------------
-def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False) -> dict:
+def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False, saved: bool = False) -> dict:
     return {
         "id": str(m["_id"]),
+        "saved": saved,
         "title": m.get("title", ""),
         "description": m.get("description", ""),
         "media_type": m.get("media_type"),
@@ -1512,18 +1513,21 @@ async def list_media(
 
 async def _attach_liked(items, cu):
     liked_ids = set()
+    saved_ids = set()
     followed_ids = set()
     if cu and items:
         ids = [str(i["_id"]) for i in items]
         likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
         liked_ids = {l["media_id"] for l in likes}
+        saved = await db.saved.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
+        saved_ids = {s["media_id"] for s in saved}
         author_ids = list({i.get("author_id") for i in items if i.get("author_id")})
         if author_ids:
             fol = await db.follows.find({"follower_id": str(cu["_id"]), "following_id": {"$in": author_ids}}).to_list(2000)
             followed_ids = {f["following_id"] for f in fol}
     out = []
     for m in items:
-        s = serialize_media(m, liked=str(m["_id"]) in liked_ids)
+        s = serialize_media(m, liked=str(m["_id"]) in liked_ids, saved=str(m["_id"]) in saved_ids)
         s["url"] = media_url(m["storage_path"])
         s["author_followed"] = m.get("author_id") in followed_ids
         out.append(s)
@@ -1799,9 +1803,11 @@ async def get_media(media_id: str, request: Request):
     await db.media.update_one({"_id": m["_id"]}, {"$inc": {"views": 1}})
     author = await db.users.find_one({"_id": ObjectId(m["author_id"])})
     liked = False
+    saved = False
     if cu:
         liked = bool(await db.likes.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
-    s = serialize_media(m, author=author, liked=liked)
+        saved = bool(await db.saved.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
+    s = serialize_media(m, author=author, liked=liked, saved=saved)
     s["views"] = m.get("views", 0) + 1
     s["url"] = media_url(m["storage_path"])
     if author:
@@ -1910,6 +1916,48 @@ async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):
     if liked and m:
         await create_notification(m.get("author_id"), "like", user, media_id=media_id, text="liked your post")
     return {"liked": liked, "likes_count": m.get("likes_count", 0)}
+
+
+@api_router.post("/media/{media_id}/save")
+async def toggle_save(media_id: str, user: dict = Depends(get_current_user)):
+    """Bookmark a post into the user's private 'Saved for later' collection."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    existing = await db.saved.find_one({"user_id": str(user["_id"]), "media_id": media_id})
+    if existing:
+        await db.saved.delete_one({"_id": existing["_id"]})
+        saved = False
+    else:
+        await db.saved.insert_one({"user_id": str(user["_id"]), "media_id": media_id,
+                                   "created_at": datetime.now(timezone.utc).isoformat()})
+        saved = True
+    return {"saved": saved}
+
+
+@api_router.get("/saved")
+async def list_saved(user: dict = Depends(get_current_user), limit: int = 100, skip: int = 0):
+    """The current user's private saved collection, newest-saved first."""
+    rows = await db.saved.find({"user_id": str(user["_id"])}).sort("created_at", -1).skip(skip).limit(min(limit, 200)).to_list(min(limit, 200))
+    order = {}
+    oids = []
+    for idx, r in enumerate(rows):
+        order[r["media_id"]] = idx
+        try:
+            oids.append(ObjectId(r["media_id"]))
+        except Exception:
+            pass
+    if not oids:
+        return []
+    docs = await db.media.find({"_id": {"$in": oids}, "is_deleted": {"$ne": True}}).to_list(len(oids))
+    docs.sort(key=lambda d: order.get(str(d["_id"]), 9999))
+    out = await _attach_liked(docs, user)
+    for s in out:
+        s["saved"] = True
+    return out
 
 class ViewReq(BaseModel):
     dwell_ms: int = 0
@@ -2177,10 +2225,13 @@ async def recommendations(request: Request, limit: int = 10):
 
     taste_tags, taste_cats = Counter(), Counter()
     liked_ids, self_id = set(), None
+    saved_ids = set()
     if cu:
         self_id = str(cu["_id"])
         liked = await db.likes.find({"user_id": self_id}).limit(300).to_list(300)
         liked_ids = {l["media_id"] for l in liked}
+        sv = await db.saved.find({"user_id": self_id}).limit(500).to_list(500)
+        saved_ids = {s["media_id"] for s in sv}
         watched = await db.watch_events.find({"viewer_id": self_id, "dwell_ms": {"$gte": 3000}}).sort("updated_at", -1).limit(200).to_list(200)
         oids = []
         for x in {*liked_ids, *(w["media_id"] for w in watched)}:
@@ -2222,7 +2273,7 @@ async def recommendations(request: Request, limit: int = 10):
         if self_id and m.get("author_id") == self_id:
             continue
         seen.add(mid)
-        s = serialize_media(m, liked=mid in liked_ids)
+        s = serialize_media(m, liked=mid in liked_ids, saved=mid in saved_ids)
         s["url"] = media_url(m["storage_path"])
         out.append(s)
         if len(out) >= limit:

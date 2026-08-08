@@ -4,15 +4,33 @@ import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
 import { RightRail } from "../components/Layout";
-import { Loader2, ImagePlus, Link2, Sparkles, Film } from "lucide-react";
+import { Loader2, ImagePlus, Link2, Sparkles, Film, Bookmark } from "lucide-react";
+import { toast } from "sonner";
 
 const PAGE = 8;
 
 function RecommendedRow() {
+  const { user } = useAuth();
+  const nav = useNavigate();
   const [recs, setRecs] = useState([]);
   useEffect(() => {
     api.get("/recommendations", { params: { limit: 12 } }).then(({ data }) => setRecs(data || [])).catch(() => {});
   }, []);
+
+  const toggleSave = async (e, m) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!user) return nav("/login");
+    setRecs((prev) => prev.map((r) => (r.id === m.id ? { ...r, saved: !r.saved } : r)));
+    try {
+      const { data } = await api.post(`/media/${m.id}/save`);
+      setRecs((prev) => prev.map((r) => (r.id === m.id ? { ...r, saved: data.saved } : r)));
+      toast.success(data.saved ? "Saved for later" : "Removed from saved");
+    } catch {
+      setRecs((prev) => prev.map((r) => (r.id === m.id ? { ...r, saved: !r.saved } : r)));
+    }
+  };
+
   if (recs.length === 0) return null;
   return (
     <div data-testid="feed-recommendations" className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-3 sm:p-4 mb-4">
@@ -27,6 +45,14 @@ function RecommendedRow() {
               {m.media_type === "video" && (
                 <div className="absolute top-1.5 left-1.5 bg-black/70 rounded px-1 py-0.5 flex items-center gap-1"><Film size={10} className="text-white" /></div>
               )}
+              <button
+                data-testid={`rec-save-${m.id}`}
+                onClick={(e) => toggleSave(e, m)}
+                aria-label={m.saved ? "Remove from saved" : "Save for later"}
+                className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-sm transition-colors ${m.saved ? "bg-[#00E5FF] text-black" : "bg-black/60 text-white hover:bg-black/80"}`}
+              >
+                <Bookmark size={13} fill={m.saved ? "black" : "none"} />
+              </button>
             </div>
             <p className="text-[12px] text-[#FFFFFF] mt-1.5 line-clamp-2 leading-tight group-hover:text-white">{m.title || "Untitled"}</p>
           </Link>

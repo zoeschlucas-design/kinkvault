@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 21 — E2E validated the 4 requested features. Backend pytest 8/8 PASS (new /app/backend/tests/test_save_for_later.py): media list/single/feed/recommendations all include a per-user 'saved' boolean; POST /api/media/{id}/save toggles ON->{saved:true} then OFF->{saved:false}; GET /api/saved lists user's saved items (all saved=true) and reflects toggles; /api/saved and /api/media/{id}/save require auth (401/403); /api/admin/system-stats returns 200 with cpu/mem shape. Frontend Playwright (admin login via age gate + LOG IN button): home feed shows 8 post-save-{id} buttons and 2 rec-save-{id} thumbnails; clicking post-save turns the icon cyan (#00E5FF fill class present); clicking rec-save does NOT navigate (URL unchanged) and toggles state; sidebar-saved link works, /saved renders data-testid=saved-column, the just-saved media id appears via PostCard on /saved; unsaving from /saved and reloading removes it (saved-empty appears when list emptied). /upload renders upload-dropzone, upload-pick-folder, folder-input, file-input (upload-submit only appears after files queued, which matches the spec: 'After files are queued... publish button'). /admin -> System tab: admin-system-panel + sys-chart-cpumem + sys-chart-rss all render; CPU/Memory/Disk gauges populate; live CPU&Memory line chart plots after ~2 ticks. No console errors of concern.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin System tab", "issues": ["Transient recharts warning on initial mount: 'The width(-1) and height(-1) of chart should be greater than 0'. ResponsiveContainer briefly reports -1 before layout settles; charts render correctly after. Consider setting explicit minHeight or wrapping in a sized container to suppress the warning."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_save_for_later.py",
+    "/app/test_reports/pytest/iter21_save.xml",
+    "/app/test_reports/screenshots/iter21_admin_system.png"
+  ],
+  "action_items": [
+    "(Optional/minor) Fix recharts ResponsiveContainer width(-1)/height(-1) warning in Admin.jsx SystemPanel TrendChart by giving the wrapper an explicit minHeight (e.g. style={{minHeight:180}}) so recharts stops warning on first mount."
+  ],
+  "critical_code_review_comments": [
+    "server.py serialize_media adds 'saved' — good. _attach_liked+saved lookup uses db.saved.find with $in list on media_id and user_id: consider a compound index {user_id:1, media_id:1} on the 'saved' collection to keep this O(k) as user library grows.",
+    "toggle_save endpoint (server.py ~1922) does not verify the media_id actually exists before inserting into db.saved — a client could create orphan 'saved' rows by hitting POST /api/media/<any-string>/save. Cheap fix: pre-check db.media.find_one({_id: media_id}) and return 404 otherwise.",
+    "Recommendations & /api/saved use serialize_media which returns 'saved:true/false' correctly; ensure list_saved sorts by saved.created_at (it does) — the endpoint hard-caps limit at 200 which is fine.",
+    "Frontend PostCard.jsx toggleSave should optimistic-update and rollback on API error to avoid a stale UI if the request fails (currently the click flips class immediately; if the POST 401s the icon stays cyan). Low priority.",
+    "Upload.jsx: upload-submit only renders when queue non-empty — this is by design but the spec's data-testid=upload-batch-summary/upload-stat-done/upload-add-more/upload-add-folder likewise only exist after selecting files; automated pre-queue presence checks will fail for these testids. Consider rendering the summary panel with a zero-state instead so the UI is testable without actual file selection."
+  ],
+  "updated_files": ["/app/backend/tests/test_save_for_later.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% (post-save toggle, rec-save no-nav, /saved persistence, unsave removal, upload dropzone/inputs, admin system charts)"},
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026!",
+  "seed_data_creation": "Save/unsave toggles were applied to the first two feed media items during test but restored to original state (net zero saves for admin).",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Save For Later fully working end-to-end. Upload-submit and upload-batch-summary testids exist in code but are conditionally rendered only when files are queued — pre-queue presence check will fail (this is intentional per current implementation). Admin System charts render with live data every ~4s; on first mount recharts logs a benign width/height warning that clears after ResponsiveContainer measures.",
+  "rca of the issue": "N/A — no defects found in the 4 features under test."
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX } from "lucide-react";
+import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookmark } from "lucide-react";
 import { toast } from "sonner";
 import CommentThread from "./CommentThread";
 
@@ -59,6 +59,19 @@ export default function PostCard({ item: initial }) {
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };
 
+  const toggleSave = async () => {
+    if (!user) return nav("/login");
+    setItem((m) => ({ ...m, saved: !m.saved }));
+    try {
+      const { data } = await api.post(`/media/${item.id}/save`);
+      setItem((m) => ({ ...m, saved: data.saved }));
+      toast.success(data.saved ? "Saved for later" : "Removed from saved");
+    } catch {
+      setItem((m) => ({ ...m, saved: !m.saved }));
+      toast.error("Couldn't save");
+    }
+  };
+
   const changeCount = (d) => setItem((m) => ({ ...m, comments_count: Math.max(0, (m.comments_count || 0) + d) }));
 
   const name = item.author_username;
@@ -81,11 +94,21 @@ export default function PostCard({ item: initial }) {
             </p>
           </div>
         </Link>
+        <div className="flex items-center gap-1 shrink-0">
         {item.is_private && (
           <span data-testid={`draft-badge-${item.id}`} className="flex items-center gap-1 bg-[#F1A817] text-black px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide">
             <Lock size={10} /> Draft
           </span>
         )}
+        <button
+          data-testid={`post-save-${item.id}`}
+          onClick={toggleSave}
+          aria-label={item.saved ? "Remove from saved" : "Save for later"}
+          className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-colors hover:bg-[#141414] ${item.saved ? "text-[#00E5FF]" : "text-[#A1A1AA]"}`}
+        >
+          <Bookmark size={18} fill={item.saved ? "#00E5FF" : "none"} />
+        </button>
+        </div>
       </div>
 
       {/* title / caption */}

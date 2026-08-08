@@ -9,6 +9,7 @@ import Feed from "@/pages/Feed";
 import Explore from "@/pages/Explore";
 import MediaDetail from "@/pages/MediaDetail";
 import Upload from "@/pages/Upload";
+import Saved from "@/pages/Saved";
 import ImportUrl from "@/pages/ImportUrl";
 import LiveBrowser from "@/pages/LiveBrowser";
 import Profile from "@/pages/Profile";
@@ -26,6 +27,7 @@ function Shell() {
         <Route path="/media/:id" element={<MediaDetail />} />
         <Route path="/u/:username" element={<Profile />} />
         <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
+        <Route path="/saved" element={<ProtectedRoute><Saved /></ProtectedRoute>} />
         <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/browser" element={<ProtectedRoute><LiveBrowser /></ProtectedRoute>} />
         <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
