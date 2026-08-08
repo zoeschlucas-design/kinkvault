@@ -3120,13 +3120,28 @@ async def startup():
         logger.error(f"remote browser prewarm scheduling failed: {e}")
 
 app.include_router(api_router)
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+# CORS: when credentials are allowed, the spec forbids the "*" wildcard —
+# the browser blocks credentialed cross-origin requests unless the response
+# echoes the exact Origin. So for "*" we use an allow-all regex (which makes
+# Starlette reflect the requesting Origin), and otherwise use the explicit list.
+_cors_origins = os.environ.get('CORS_ORIGINS', '*').strip()
+if _cors_origins == '*':
+    app.add_middleware(
+        CORSMiddleware,
+        allow_credentials=True,
+        allow_origin_regex=".*",
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_credentials=True,
+        allow_origins=[o.strip() for o in _cors_origins.split(',') if o.strip()],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"], same_site="lax", https_only=True)
 
 @app.on_event("shutdown")
