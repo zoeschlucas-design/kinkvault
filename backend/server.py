@@ -538,7 +538,7 @@ def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
         codec, height, bitrate = _probe_video(str(local))
         web_ok = ext not in NEEDS_TRANSCODE_EXTS
         if web_ok and codec == "h264" and height and height <= VIDEO_MAX_H and (bitrate is None or bitrate <= 2000):
-            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped"}})
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped", "size_bytes": orig_size}})
             logger.info(f"compress skip {media_id}: already h264 {height}p {bitrate}kbps")
             return storage_path, ext
         out_path = f"{tempfile.gettempdir()}/{uuid.uuid4().hex}.mp4"
@@ -559,13 +559,13 @@ def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
                 put_object_stream(storage_path, fobj, "video/mp4", new_size)
             sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
                 "content_type": "video/mp4", "compressed": True, "original_ext": ext,
-                "size_before": orig_size, "size_after": new_size,
+                "size_before": orig_size, "size_after": new_size, "size_bytes": new_size,
             }})
             _invalidate_cache(storage_path)
             pct = 100 - int(new_size * 100 / max(orig_size, 1))
             logger.info(f"compressed video {media_id} {orig_size}->{new_size} ({pct}% smaller)")
         else:
-            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain"}})
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain", "size_bytes": orig_size}})
         try:
             os.remove(out_path)
         except OSError:
@@ -580,7 +580,7 @@ def compress_image(media_id: str, user_id: str, storage_path: str, ext: str):
     as-is (preserve animation). Returns the storage path (unchanged)."""
     try:
         if ext == "gif":
-            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped"}})
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "skipped", "size_bytes": os.path.getsize(ensure_cached(storage_path))}})
             return storage_path
         local = ensure_cached(storage_path)
         orig_size = os.path.getsize(local)
@@ -603,12 +603,12 @@ def compress_image(media_id: str, user_id: str, storage_path: str, ext: str):
             put_object(storage_path, new, "image/jpeg")
             sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
                 "content_type": "image/jpeg", "compressed": True, "original_ext": ext,
-                "size_before": orig_size, "size_after": len(new),
+                "size_before": orig_size, "size_after": len(new), "size_bytes": len(new),
             }})
             _invalidate_cache(storage_path)
             logger.info(f"compressed image {media_id} {orig_size}->{len(new)}")
         else:
-            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain"}})
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {"compressed": "nogain", "size_bytes": orig_size}})
         return storage_path
     except Exception as e:
         logger.error(f"compress_image failed for {media_id}: {e}")
@@ -734,6 +734,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "description": m.get("description", ""),
         "media_type": m.get("media_type"),
         "storage_path": m.get("storage_path"),
+        "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path")),
         "thumb_url": (media_url(m["thumb_path"]) if m.get("thumb_path") else None),
         "tags": m.get("tags", []),
         "category": m.get("category"),
@@ -2682,9 +2683,16 @@ async def admin_compress_status(staff: dict = Depends(require_staff)):
         {"$group": {"_id": None, "before": {"$sum": "$size_before"}, "after": {"$sum": "$size_after"}}},
     ]).to_list(1)
     saved = (agg[0]["before"] - agg[0]["after"]) if agg else 0
+    usage = await db.media.aggregate([
+        {"$match": {"is_deleted": {"$ne": True}, "size_bytes": {"$exists": True}}},
+        {"$group": {"_id": None, "used": {"$sum": "$size_bytes"}, "n": {"$sum": 1}}},
+    ]).to_list(1)
+    used_bytes = usage[0]["used"] if usage else 0
+    measured = usage[0]["n"] if usage else 0
     return {"job": COMPRESS_JOB, "library": {
         "total_media": total_media, "compressed": compressed, "pending": pending,
         "total_saved_bytes": saved,
+        "used_bytes": used_bytes, "measured": measured, "unmeasured": max(0, total_media - measured),
     }}
 
 @api_router.get("/admin/users")

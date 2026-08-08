@@ -812,10 +812,10 @@ function CompressionCard() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-        <StatCard label="Total Saved" value={fmtBytes(library.total_saved_bytes)} icon={HardDrive} sub="freed from storage" />
+        <StatCard label="Storage Used" value={fmtBytes(library.used_bytes)} icon={HardDrive} sub={library.unmeasured > 0 ? `${library.measured} of ${library.total_media} measured` : "across your library"} />
+        <StatCard label="Total Saved" value={fmtBytes(library.total_saved_bytes)} icon={Archive} sub="freed by compression" />
         <StatCard label="Compressed" value={library.compressed} icon={Check} sub="items shrunk" />
         <StatCard label="Pending" value={library.pending} icon={Clock} sub="not yet processed" />
-        <StatCard label="Library" value={library.total_media} icon={Film} sub="total items" />
       </div>
 
       {job.running && (
