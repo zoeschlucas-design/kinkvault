@@ -1,19 +1,20 @@
-@import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Figtree:wght@400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800;900&family=Figtree:wght@400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --bg: #18191A;
-  --surface: #242526;
-  --surface-2: #3A3B3C;
-  --primary: #1877F2;
-  --primary-hover: #166FE5;
-  --primary-glow: rgba(24, 119, 242, 0.4);
-  --text: #E4E6EB;
-  --text-2: #B0B3B8;
-  --muted: #8A8D91;
-  --border: #393A3D;
+  --bg: #020202;
+  --surface: #0A0A0A;
+  --surface-2: #141414;
+  --primary: #0066FF;
+  --primary-hover: #0055CC;
+  --primary-glow: rgba(0, 102, 255, 0.35);
+  --accent-neon: #00E5FF;
+  --text: #FFFFFF;
+  --text-2: #A1A1AA;
+  --muted: #52525B;
+  --border: rgba(255, 255, 255, 0.06);
 }
 
 * { border-color: var(--border); }
@@ -23,6 +24,10 @@ html { scroll-behavior: smooth; }
 body {
   margin: 0;
   background-color: var(--bg);
+  background-image:
+    radial-gradient(1100px 560px at 50% -8%, rgba(0, 102, 255, 0.10), transparent 60%),
+    radial-gradient(900px 520px at 100% 108%, rgba(0, 229, 255, 0.06), transparent 55%);
+  background-attachment: fixed;
   color: var(--text);
   font-family: 'Figtree', 'Outfit', -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -42,8 +47,12 @@ body::before {
 
 ::selection { background: var(--primary); color: #fff; }
 
-.font-heading { font-family: 'Bebas Neue', Impact, sans-serif; letter-spacing: 0.02em; }
+.font-heading { font-family: 'Unbounded', 'Figtree', sans-serif; letter-spacing: -0.01em; font-weight: 800; }
 .font-mono { font-family: 'Space Mono', monospace; }
+
+/* futuristic electric-blue glow on primary buttons, applied globally & cheaply */
+button[class*="bg-[#0066FF]"]:not(:disabled) { box-shadow: 0 0 18px var(--primary-glow); }
+button[class*="bg-[#0066FF]"]:not(:disabled):hover { box-shadow: 0 0 30px var(--primary-glow); }
 
 /* silky micro-interactions everywhere */
 a, button { transition: color .2s ease, background-color .2s ease, border-color .2s ease, transform .15s ease, box-shadow .2s ease; }
@@ -79,19 +88,19 @@ button:active:not(:disabled) { transform: scale(0.97); }
     --card-foreground: 0 0% 100%;
     --popover: 0 0% 4%;
     --popover-foreground: 0 0% 100%;
-    --primary: 0 100% 45%;
+    --primary: 216 100% 50%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 0 0% 10%;
+    --secondary: 0 0% 8%;
     --secondary-foreground: 0 0% 100%;
     --muted: 0 0% 10%;
     --muted-foreground: 0 0% 64%;
-    --accent: 0 0% 15%;
+    --accent: 0 0% 12%;
     --accent-foreground: 0 0% 98%;
-    --destructive: 0 84% 60%;
+    --destructive: 344 100% 58%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 15%;
-    --input: 0 0% 15%;
-    --ring: 0 100% 45%;
-    --radius: 0.25rem;
+    --border: 0 0% 12%;
+    --input: 0 0% 12%;
+    --ring: 216 100% 50%;
+    --radius: 0.85rem;
   }
 }

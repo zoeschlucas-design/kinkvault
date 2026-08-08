@@ -164,44 +164,44 @@ export default function ImportUrl() {
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-20 pb-16" data-testid="import-url-page">
       <div className="flex items-center gap-3 mb-2">
-        <Download className="text-[#1877F2]" size={30} />
-        <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Import <span className="text-[#1877F2]">media</span></h1>
+        <Download className="text-[#0066FF]" size={30} />
+        <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Import <span className="text-[#0066FF]">media</span></h1>
       </div>
 
       <div className="flex gap-2 mb-6">
-        <button data-testid="import-mode-url" onClick={() => switchMode("url")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "url" ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}>
+        <button data-testid="import-mode-url" onClick={() => switchMode("url")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "url" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Link2 size={14} /> From URL
         </button>
-        <button data-testid="import-mode-drive" onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}>
+        <button data-testid="import-mode-drive" onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <HardDrive size={14} /> Google Drive folder
         </button>
-        <button data-testid="import-mode-page" onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}>
+        <button data-testid="import-mode-page" onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Globe size={14} /> Scan page
         </button>
       </div>
 
       {mode === "url" ? (
         <>
-          <p className="text-[#B0B3B8] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#E4E6EB]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
+          <p className="text-[#A1A1AA] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#FFFFFF]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
           <div className="flex flex-wrap items-center gap-1.5 mb-6" data-testid="import-url-supported">
-            <Globe size={12} className="text-[#8A8D91]" />
-            {POPULAR.map((s) => (<span key={s} className="font-mono text-[9px] uppercase tracking-wider text-[#8A8D91] border border-[#393A3D] bg-[#242526] px-2 py-0.5">{s}</span>))}
+            <Globe size={12} className="text-[#52525B]" />
+            {POPULAR.map((s) => (<span key={s} className="font-mono text-[9px] uppercase tracking-wider text-[#52525B] border border-[#1C1C1F] bg-[#0A0A0A] px-2 py-0.5">{s}</span>))}
           </div>
         </>
       ) : mode === "page" ? (
-        <p className="text-[#B0B3B8] text-sm mb-6 max-w-2xl">Paste any web page URL. We'll scan its HTML and list <b>every image & video</b> we find on it — pick what you want and it's auto-tagged on import. For login-only pages, add your cookies below.</p>
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Paste any web page URL. We'll scan its HTML and list <b>every image & video</b> we find on it — pick what you want and it's auto-tagged on import. For login-only pages, add your cookies below.</p>
       ) : (
-        <p className="text-[#B0B3B8] text-sm mb-6 max-w-2xl">Paste a Google Drive <b>folder</b> link. The folder must be shared as <span className="font-mono text-[#E4E6EB]">"Anyone with the link"</span>. We'll pull every photo & video (including subfolders) — pick what you want and it's auto-tagged on import.</p>
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Paste a Google Drive <b>folder</b> link. The folder must be shared as <span className="font-mono text-[#FFFFFF]">"Anyone with the link"</span>. We'll pull every photo & video (including subfolders) — pick what you want and it's auto-tagged on import.</p>
       )}
 
       <form onSubmit={scan} className="space-y-3 mb-6">
         <div className="flex gap-2">
           {mode === "drive" ? (
-            <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#3A3B3C] border border-[#393A3D] text-white px-4 py-3 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-sm" />
+            <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
           ) : (
-            <input data-testid="import-url-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#3A3B3C] border border-[#393A3D] text-white px-4 py-3 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-sm" />
+            <input data-testid="import-url-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
           )}
-          <button data-testid="import-url-scan-btn" disabled={scanning} className="bg-[#1877F2] text-white font-heading uppercase tracking-widest text-xs px-6 hover:bg-[#166FE5] transition-colors disabled:opacity-50 flex items-center gap-2">
+          <button data-testid="import-url-scan-btn" disabled={scanning} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-6 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">
             {scanning ? <Loader2 className="animate-spin" size={16} /> : <Search size={16} />} Scan
           </button>
         </div>
@@ -210,33 +210,33 @@ export default function ImportUrl() {
           <>
             {mode === "url" && (
               <>
-                <button type="button" onClick={() => setShowLogin((s) => !s)} data-testid="import-url-login-toggle" className="flex items-center gap-1.5 text-[#B0B3B8] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
+                <button type="button" onClick={() => setShowLogin((s) => !s)} data-testid="import-url-login-toggle" className="flex items-center gap-1.5 text-[#A1A1AA] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
                   <ChevronDown size={13} className={`transition-transform ${showLogin ? "rotate-180" : ""}`} />
                   {(siteUser.trim() || sitePass.trim()) ? <span className="flex items-center gap-1.5 text-[#3fb950]"><LogIn size={13} /> Site login attached</span> : "Members-only video? Sign in with the site's username & password (no cookies)"}
                 </button>
                 {showLogin && (
-                  <div className="border border-[#393A3D] bg-[#242526] p-4 space-y-3" data-testid="import-url-login-panel">
-                    <div className="flex items-center gap-2 text-[#E4E6EB] text-sm font-heading uppercase tracking-widest"><LogIn size={15} className="text-[#1877F2]" /> Sign in to the site</div>
-                    <p className="text-[#B0B3B8] text-xs">Enter your account on the source site — we log in with yt-dlp to pull members-only videos. Used only for this import, <b>never stored</b>. Note: yt-dlp can log into a subset of sites; if it fails, use cookies below.</p>
+                  <div className="border border-[#1C1C1F] bg-[#0A0A0A] p-4 space-y-3" data-testid="import-url-login-panel">
+                    <div className="flex items-center gap-2 text-[#FFFFFF] text-sm font-heading uppercase tracking-widest"><LogIn size={15} className="text-[#0066FF]" /> Sign in to the site</div>
+                    <p className="text-[#A1A1AA] text-xs">Enter your account on the source site — we log in with yt-dlp to pull members-only videos. Used only for this import, <b>never stored</b>. Note: yt-dlp can log into a subset of sites; if it fails, use cookies below.</p>
                     <div className="grid sm:grid-cols-2 gap-2">
-                      <input data-testid="import-url-site-user" value={siteUser} onChange={(e) => setSiteUser(e.target.value)} autoComplete="off" placeholder="Site username / email" className="bg-[#3A3B3C] border border-[#393A3D] text-white px-3 py-2 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-xs" />
-                      <input data-testid="import-url-site-pass" value={sitePass} onChange={(e) => setSitePass(e.target.value)} type="password" autoComplete="new-password" placeholder="Site password" className="bg-[#3A3B3C] border border-[#393A3D] text-white px-3 py-2 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-xs" />
+                      <input data-testid="import-url-site-user" value={siteUser} onChange={(e) => setSiteUser(e.target.value)} autoComplete="off" placeholder="Site username / email" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-xs" />
+                      <input data-testid="import-url-site-pass" value={sitePass} onChange={(e) => setSitePass(e.target.value)} type="password" autoComplete="new-password" placeholder="Site password" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-xs" />
                     </div>
                   </div>
                 )}
               </>
             )}
-            <button type="button" onClick={() => setShowConnect((s) => !s)} data-testid="import-url-connect-toggle" className="flex items-center gap-1.5 text-[#B0B3B8] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
+            <button type="button" onClick={() => setShowConnect((s) => !s)} data-testid="import-url-connect-toggle" className="flex items-center gap-1.5 text-[#A1A1AA] hover:text-white font-mono text-[11px] uppercase tracking-wider transition-colors">
               <ChevronDown size={13} className={`transition-transform ${showConnect ? "rotate-180" : ""}`} />
               {cookies.trim() ? <span className="flex items-center gap-1.5 text-[#3fb950]"><ShieldCheck size={13} /> Cookies attached</span> : "Age-restricted or login-only? Add cookies (optional)"}
             </button>
             {showConnect && (
-              <div className="border border-[#393A3D] bg-[#242526] p-4 space-y-3" data-testid="import-url-connect-panel">
-                <div className="flex items-center gap-2 text-[#E4E6EB] text-sm font-heading uppercase tracking-widest"><ShieldCheck size={15} className="text-[#1877F2]" /> Cookies (cookies.txt)</div>
-                <p className="text-[#B0B3B8] text-xs">Export your browser cookies for the site in Netscape <span className="font-mono text-[#E4E6EB]">cookies.txt</span> format and paste them here. Used only for this import, never stored.</p>
-                <textarea data-testid="import-url-cookies" value={cookies} onChange={(e) => setCookies(e.target.value)} placeholder="# Netscape HTTP Cookie File" rows={4} className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white px-3 py-2 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-[11px] resize-none" />
-                <button type="button" onClick={() => setShowHelp((h) => !h)} data-testid="import-url-help-toggle" className="flex items-center gap-1.5 text-[#8A8D91] hover:text-[#B0B3B8] font-mono text-[10px] uppercase tracking-wider transition-colors"><ChevronDown size={12} className={`transition-transform ${showHelp ? "rotate-180" : ""}`} /> How do I export cookies.txt?</button>
-                {showHelp && (<ol className="text-[#B0B3B8] text-[11px] leading-relaxed list-decimal pl-4 space-y-1"><li>Install a browser extension like <span className="font-mono text-[#E4E6EB]">Get cookies.txt LOCALLY</span>.</li><li>Log in to the site and confirm you can view the content.</li><li>Open the extension on that tab and export.</li><li>Paste the whole text above.</li></ol>)}
+              <div className="border border-[#1C1C1F] bg-[#0A0A0A] p-4 space-y-3" data-testid="import-url-connect-panel">
+                <div className="flex items-center gap-2 text-[#FFFFFF] text-sm font-heading uppercase tracking-widest"><ShieldCheck size={15} className="text-[#0066FF]" /> Cookies (cookies.txt)</div>
+                <p className="text-[#A1A1AA] text-xs">Export your browser cookies for the site in Netscape <span className="font-mono text-[#FFFFFF]">cookies.txt</span> format and paste them here. Used only for this import, never stored.</p>
+                <textarea data-testid="import-url-cookies" value={cookies} onChange={(e) => setCookies(e.target.value)} placeholder="# Netscape HTTP Cookie File" rows={4} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-[11px] resize-none" />
+                <button type="button" onClick={() => setShowHelp((h) => !h)} data-testid="import-url-help-toggle" className="flex items-center gap-1.5 text-[#52525B] hover:text-[#A1A1AA] font-mono text-[10px] uppercase tracking-wider transition-colors"><ChevronDown size={12} className={`transition-transform ${showHelp ? "rotate-180" : ""}`} /> How do I export cookies.txt?</button>
+                {showHelp && (<ol className="text-[#A1A1AA] text-[11px] leading-relaxed list-decimal pl-4 space-y-1"><li>Install a browser extension like <span className="font-mono text-[#FFFFFF]">Get cookies.txt LOCALLY</span>.</li><li>Log in to the site and confirm you can view the content.</li><li>Open the extension on that tab and export.</li><li>Paste the whole text above.</li></ol>)}
               </div>
             )}
           </>
@@ -244,39 +244,39 @@ export default function ImportUrl() {
       </form>
 
       {job && (
-        <div className="border border-[#393A3D] bg-[#242526] mb-6" data-testid="import-progress-panel">
-          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#393A3D]">
+        <div className="border border-[#1C1C1F] bg-[#0A0A0A] mb-6" data-testid="import-progress-panel">
+          <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1C1C1F]">
             <div className="flex items-center gap-2">
-              {job.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" /> : <Loader2 size={18} className="animate-spin text-[#1877F2]" />}
+              {job.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" /> : <Loader2 size={18} className="animate-spin text-[#0066FF]" />}
               <span className="font-heading uppercase tracking-widest text-xs text-white">
                 {job.status === "completed" ? "Import finished" : "Importing…"}
               </span>
-              <span className="font-mono text-[11px] text-[#B0B3B8]" data-testid="import-progress-count">
+              <span className="font-mono text-[11px] text-[#A1A1AA]" data-testid="import-progress-count">
                 {job.done + job.failed} / {job.total} done{job.failed ? ` · ${job.failed} failed` : ""}
               </span>
             </div>
-            <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#8A8D91] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
+            <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#52525B] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
           </div>
           <div className="px-4 pt-3">
-            <div className="h-1.5 bg-[#393A3D] rounded-full overflow-hidden">
-              <div className="h-full bg-[#1877F2] transition-all duration-500" style={{ width: `${job.total ? Math.round(((job.done + job.failed) / job.total) * 100) : 0}%` }} />
+            <div className="h-1.5 bg-[#1C1C1F] rounded-full overflow-hidden">
+              <div className="h-full bg-[#0066FF] transition-all duration-500" style={{ width: `${job.total ? Math.round(((job.done + job.failed) / job.total) * 100) : 0}%` }} />
             </div>
           </div>
           <div className="max-h-64 overflow-y-auto p-3 space-y-1" data-testid="import-progress-list">
             {job.items.map((it, i) => (
               <div key={i} className="flex items-center gap-2 text-xs" data-testid={`import-progress-item-${i}`}>
                 {it.status === "done" ? <CheckCircle2 size={14} className="text-[#3fb950] shrink-0" />
-                  : it.status === "failed" ? <XCircle size={14} className="text-[#1877F2] shrink-0" />
+                  : it.status === "failed" ? <XCircle size={14} className="text-[#0066FF] shrink-0" />
                   : it.status === "downloading" ? <Loader2 size={14} className="animate-spin text-[#f0a020] shrink-0" />
-                  : <Clock size={14} className="text-[#8A8D91] shrink-0" />}
-                <span className={`truncate ${it.status === "done" ? "text-[#E4E6EB]" : it.status === "failed" ? "text-[#e57373]" : it.status === "downloading" ? "text-white" : "text-[#8A8D91]"}`}>{it.title}</span>
+                  : <Clock size={14} className="text-[#52525B] shrink-0" />}
+                <span className={`truncate ${it.status === "done" ? "text-[#FFFFFF]" : it.status === "failed" ? "text-[#e57373]" : it.status === "downloading" ? "text-white" : "text-[#52525B]"}`}>{it.title}</span>
                 {it.status === "failed" && it.error && <span className="text-[#e57373]/60 font-mono text-[9px] truncate ml-auto shrink-0 max-w-[40%]" title={it.error}>{it.error}</span>}
               </div>
             ))}
           </div>
           {job.status === "completed" && user && (
-            <div className="px-4 py-3 border-t border-[#393A3D]">
-              <button onClick={() => nav(job.private ? `/u/${user.username}` : "/explore")} data-testid="import-progress-view" className="bg-[#1877F2] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:bg-[#166FE5] transition-colors flex items-center gap-2">
+            <div className="px-4 py-3 border-t border-[#1C1C1F]">
+              <button onClick={() => nav(job.private ? `/u/${user.username}` : "/explore")} data-testid="import-progress-view" className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:bg-[#0055CC] transition-colors flex items-center gap-2">
                 <Check size={14} /> View imported {job.private ? "drafts" : "media"}
               </button>
             </div>
@@ -285,22 +285,22 @@ export default function ImportUrl() {
       )}
 
       {scanning && (
-        <div className="flex flex-col items-center justify-center py-24 text-[#8A8D91]" data-testid="import-url-loading">
-          <Loader2 className="animate-spin text-[#1877F2] mb-3" size={32} />
+        <div className="flex flex-col items-center justify-center py-24 text-[#52525B]" data-testid="import-url-loading">
+          <Loader2 className="animate-spin text-[#0066FF] mb-3" size={32} />
           <p className="font-mono text-xs uppercase tracking-widest">Scanning for media…</p>
         </div>
       )}
 
       {items.length > 0 && (
         <>
-          <div className="flex flex-wrap items-center gap-3 mb-4 border-y border-[#393A3D] py-3">
-            <button data-testid="import-url-select-all" onClick={toggleAll} className="font-heading uppercase tracking-widest text-[11px] border border-[#393A3D] text-[#E4E6EB] hover:border-[#1877F2] hover:text-white transition-colors px-3 py-2">{allSelected ? "Deselect all" : "Select all"}</button>
-            <span data-testid="import-url-selected-count" className="font-mono text-xs text-[#B0B3B8]">{selected.size} / {items.length} selected</span>
-            <input data-testid="import-url-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags for all imports (comma separated)" className="flex-1 min-w-[200px] bg-[#3A3B3C] border border-[#393A3D] text-white px-3 py-2 focus:outline-none focus:border-[#1877F2] transition-colors placeholder:text-[#8A8D91] rounded-none font-mono text-xs" />
-            <button type="button" data-testid="import-url-private-toggle" onClick={() => setPrivateImport((p) => !p)} aria-pressed={privateImport} title={privateImport ? "Imports are saved as private drafts you review before publishing" : "Imports go live publicly right away"} className={`flex items-center gap-1.5 font-heading uppercase tracking-widest text-[11px] border px-3 py-2 transition-colors ${privateImport ? "border-[#1877F2] text-[#1877F2] bg-[#263951]" : "border-[#393A3D] text-[#B0B3B8] hover:text-white hover:border-[#4E4F50]"}`}>
+          <div className="flex flex-wrap items-center gap-3 mb-4 border-y border-[#1C1C1F] py-3">
+            <button data-testid="import-url-select-all" onClick={toggleAll} className="font-heading uppercase tracking-widest text-[11px] border border-[#1C1C1F] text-[#FFFFFF] hover:border-[#0066FF] hover:text-white transition-colors px-3 py-2">{allSelected ? "Deselect all" : "Select all"}</button>
+            <span data-testid="import-url-selected-count" className="font-mono text-xs text-[#A1A1AA]">{selected.size} / {items.length} selected</span>
+            <input data-testid="import-url-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags for all imports (comma separated)" className="flex-1 min-w-[200px] bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-xs" />
+            <button type="button" data-testid="import-url-private-toggle" onClick={() => setPrivateImport((p) => !p)} aria-pressed={privateImport} title={privateImport ? "Imports are saved as private drafts you review before publishing" : "Imports go live publicly right away"} className={`flex items-center gap-1.5 font-heading uppercase tracking-widest text-[11px] border px-3 py-2 transition-colors ${privateImport ? "border-[#0066FF] text-[#0066FF] bg-[#0A2540]" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white hover:border-[#2A2A2E]"}`}>
               {privateImport ? <EyeOff size={13} /> : <Eye size={13} />} {privateImport ? "Private drafts" : "Public"}
             </button>
-            <button data-testid="import-url-import-btn" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#1877F2] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#166FE5] transition-colors disabled:opacity-50 flex items-center gap-2">
+            <button data-testid="import-url-import-btn" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">
               {importing ? <Loader2 className="animate-spin" size={15} /> : <Download size={15} />} Import {selected.size > 0 ? selected.size : ""}
             </button>
           </div>
@@ -309,19 +309,19 @@ export default function ImportUrl() {
             {items.map((it) => {
               const sel = selected.has(it.key);
               return (
-                <button key={it.key} onClick={() => toggle(it.key)} data-testid={`import-url-item-${it.key}`} className={`relative group text-left border bg-black aspect-[3/4] overflow-hidden transition-all ${sel ? "border-[#1877F2] ring-1 ring-[#1877F2]" : "border-[#393A3D] hover:border-[#8A8D91]"}`}>
+                <button key={it.key} onClick={() => toggle(it.key)} data-testid={`import-url-item-${it.key}`} className={`relative group text-left border bg-black aspect-[3/4] overflow-hidden transition-all ${sel ? "border-[#0066FF] ring-1 ring-[#0066FF]" : "border-[#1C1C1F] hover:border-[#52525B]"}`}>
                   {it.thumb ? (
                     <img src={it.thumb} alt={it.title} className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#4E4F50]">{it.type === "image" ? <ImageIcon size={32} /> : <Film size={32} />}</div>
+                    <div className="w-full h-full flex items-center justify-center text-[#2A2A2E]">{it.type === "image" ? <ImageIcon size={32} /> : <Film size={32} />}</div>
                   )}
                   <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-2 pt-6">
                     <p className="text-white text-[11px] font-semibold line-clamp-2 leading-tight">{it.title || "Untitled"}</p>
-                    {it.sub && <p className="text-[#B0B3B8] font-mono text-[9px] truncate mt-0.5">{it.sub}</p>}
+                    {it.sub && <p className="text-[#A1A1AA] font-mono text-[9px] truncate mt-0.5">{it.sub}</p>}
                   </div>
                   <div className="absolute top-2 left-2 bg-black/70 text-white px-1.5 py-0.5 font-mono text-[9px] flex items-center gap-1">{it.type === "image" ? <ImageIcon size={10} /> : <Film size={10} />} {it.type === "image" ? "IMG" : "VID"}</div>
                   {fmtDur(it.dur) && (<div className="absolute bottom-2 right-2 bg-black/70 text-white px-1.5 py-0.5 font-mono text-[9px]">{fmtDur(it.dur)}</div>)}
-                  <div className={`absolute top-2 right-2 w-6 h-6 flex items-center justify-center border transition-all ${sel ? "bg-[#1877F2] border-[#1877F2]" : "bg-black/60 border-[#8A8D91] group-hover:border-white"}`}>{sel && <Check size={14} className="text-white" />}</div>
+                  <div className={`absolute top-2 right-2 w-6 h-6 flex items-center justify-center border transition-all ${sel ? "bg-[#0066FF] border-[#0066FF]" : "bg-black/60 border-[#52525B] group-hover:border-white"}`}>{sel && <Check size={14} className="text-white" />}</div>
                 </button>
               );
             })}
@@ -330,9 +330,9 @@ export default function ImportUrl() {
       )}
 
       {!scanning && items.length === 0 && (
-        <div className="border border-dashed border-[#393A3D] py-20 text-center" data-testid="import-url-empty">
-          {mode === "url" ? <Link2 className="text-[#393A3D] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#393A3D] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#393A3D] mx-auto mb-3" size={40} />}
-          <p className="text-[#8A8D91] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
+        <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="import-url-empty">
+          {mode === "url" ? <Link2 className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#1C1C1F] mx-auto mb-3" size={40} />}
+          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
         </div>
       )}
     </div>

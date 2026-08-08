@@ -226,33 +226,33 @@ export default function LiveBrowser() {
   return (
     <div className="max-w-[1360px] mx-auto px-2 sm:px-4 py-4" data-testid="live-browser-page">
       <div className="flex items-center gap-3 mb-3">
-        <Globe className="text-[#1877F2]" size={26} />
+        <Globe className="text-[#0066FF]" size={26} />
         <div>
-          <h1 className="text-[#E4E6EB] font-bold text-2xl leading-tight">Live browser</h1>
-          <p className="text-[#B0B3B8] text-xs">Sign in to any site right here, then hit <b className="text-[#E4E6EB]">Grab media</b> to pull everything off the page you're viewing.</p>
+          <h1 className="text-[#FFFFFF] font-bold text-2xl leading-tight">Live browser</h1>
+          <p className="text-[#A1A1AA] text-xs">Sign in to any site right here, then hit <b className="text-[#FFFFFF]">Grab media</b> to pull everything off the page you're viewing.</p>
         </div>
       </div>
 
       {/* browser chrome */}
-      <div className="bg-[#242526] border border-[#393A3D] rounded-t-xl px-2 py-2 flex items-center gap-2">
-        <button data-testid="live-browser-back" onClick={() => send("/browser/back", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><ArrowLeft size={18} /></button>
-        <button data-testid="live-browser-forward" onClick={() => send("/browser/forward", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><ArrowRight size={18} /></button>
-        <button data-testid="live-browser-reload" onClick={() => send("/browser/reload", {})} className="w-9 h-9 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><RotateCw size={16} /></button>
+      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-t-xl px-2 py-2 flex items-center gap-2">
+        <button data-testid="live-browser-back" onClick={() => send("/browser/back", {})} className="w-9 h-9 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><ArrowLeft size={18} /></button>
+        <button data-testid="live-browser-forward" onClick={() => send("/browser/forward", {})} className="w-9 h-9 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><ArrowRight size={18} /></button>
+        <button data-testid="live-browser-reload" onClick={() => send("/browser/reload", {})} className="w-9 h-9 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><RotateCw size={16} /></button>
         <form onSubmit={go} className="flex-1 flex items-center gap-2 min-w-0">
-          <input data-testid="live-browser-address" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Search Google or type a URL" className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-2 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]" />
-          <button data-testid="live-browser-go" disabled={busy} className="shrink-0 bg-[#3A3B3C] hover:bg-[#4E4F50] text-[#E4E6EB] text-sm font-semibold px-4 py-2 rounded-full transition-colors">{busy ? <Loader2 size={15} className="animate-spin" /> : "Go"}</button>
+          <input data-testid="live-browser-address" value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Search Google or type a URL" className="flex-1 min-w-0 bg-[#141414] rounded-full px-4 py-2 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
+          <button data-testid="live-browser-go" disabled={busy} className="shrink-0 bg-[#141414] hover:bg-[#2A2A2E] text-[#FFFFFF] text-sm font-semibold px-4 py-2 rounded-full transition-colors">{busy ? <Loader2 size={15} className="animate-spin" /> : "Go"}</button>
         </form>
-        <button data-testid="live-browser-keyboard" onClick={openKeyboard} title="Open keyboard to type into the page" className={`shrink-0 flex items-center gap-2 border text-sm font-semibold px-3 py-2 rounded-full transition-colors ${focused ? "border-[#1877F2] text-[#1877F2] bg-[#1877F2]/10" : "border-[#393A3D] text-[#E4E6EB] hover:bg-[#3A3B3C]"}`}>
+        <button data-testid="live-browser-keyboard" onClick={openKeyboard} title="Open keyboard to type into the page" className={`shrink-0 flex items-center gap-2 border text-sm font-semibold px-3 py-2 rounded-full transition-colors ${focused ? "border-[#0066FF] text-[#0066FF] bg-[#0066FF]/10" : "border-[#1C1C1F] text-[#FFFFFF] hover:bg-[#141414]"}`}>
           <Keyboard size={16} /> <span className="hidden sm:inline">Keyboard</span>
         </button>
-        <button data-testid="live-browser-grab" onClick={grab} disabled={grabbing || !sid} className="shrink-0 flex items-center gap-2 bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-full transition-colors">
+        <button data-testid="live-browser-grab" onClick={grab} disabled={grabbing || !sid} className="shrink-0 flex items-center gap-2 bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-full transition-colors">
           {grabbing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} <span className="hidden sm:inline">Grab media</span>
         </button>
       </div>
 
       {/* screen */}
       <div
-        className={`relative bg-black border-x border-b border-[#393A3D] rounded-b-xl overflow-hidden ${focused ? "ring-2 ring-[#1877F2]" : ""}`}
+        className={`relative bg-black border-x border-b border-[#1C1C1F] rounded-b-xl overflow-hidden ${focused ? "ring-2 ring-[#0066FF]" : ""}`}
         style={{ aspectRatio: `${VW} / ${VH}` }}
         onWheel={onWheel}
         tabIndex={0}
@@ -273,17 +273,17 @@ export default function LiveBrowser() {
           onChange={() => {}}
         />
         {starting || (!frame && !startErr) ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#8A8D91] px-6 text-center">
-            <Loader2 className="animate-spin text-[#1877F2] mb-3" size={34} />
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-[#52525B] px-6 text-center">
+            <Loader2 className="animate-spin text-[#0066FF] mb-3" size={34} />
             <p className="text-sm">{starting ? "Booting a fresh browser…" : "Loading…"}</p>
             <p className="text-xs text-[#6b6e73] mt-1">First launch after a deploy can take up to a minute.</p>
           </div>
         ) : startErr ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6" data-testid="live-browser-error">
             <Power className="text-[#E60023] mb-3" size={34} />
-            <p className="text-[#E4E6EB] font-semibold mb-1">The live browser isn't ready yet</p>
-            <p className="text-[#B0B3B8] text-sm max-w-md mb-4">{startErr}</p>
-            <button data-testid="live-browser-retry" onClick={startSession} className="flex items-center gap-2 bg-[#1877F2] hover:bg-[#166FE5] text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-colors">
+            <p className="text-[#FFFFFF] font-semibold mb-1">The live browser isn't ready yet</p>
+            <p className="text-[#A1A1AA] text-sm max-w-md mb-4">{startErr}</p>
+            <button data-testid="live-browser-retry" onClick={startSession} className="flex items-center gap-2 bg-[#0066FF] hover:bg-[#0055CC] text-white text-sm font-semibold px-5 py-2.5 rounded-full transition-colors">
               <RotateCw size={15} /> Retry
             </button>
           </div>
@@ -307,41 +307,41 @@ export default function LiveBrowser() {
         )}
       </div>
 
-      <p className="text-[#8A8D91] text-[11px] mt-2 flex items-center gap-1.5">
+      <p className="text-[#52525B] text-[11px] mt-2 flex items-center gap-1.5">
         <Power size={12} /> This is a private, throwaway browser running on our server. Your logins stay in this session only and it closes when you leave.
       </p>
 
       {/* grab drawer */}
       {items !== null && (
         <div className="fixed inset-0 z-[60] bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4" data-testid="live-browser-grid-modal">
-          <div className="bg-[#242526] border border-[#393A3D] w-full sm:max-w-4xl max-h-[88vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#393A3D]">
-              <h3 className="text-[#E4E6EB] font-semibold flex items-center gap-2"><Download size={17} className="text-[#1877F2]" /> Grab media from this page</h3>
-              <button onClick={() => setItems(null)} className="w-8 h-8 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><X size={18} /></button>
+          <div className="bg-[#0A0A0A] border border-[#1C1C1F] w-full sm:max-w-4xl max-h-[88vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1C1C1F]">
+              <h3 className="text-[#FFFFFF] font-semibold flex items-center gap-2"><Download size={17} className="text-[#0066FF]" /> Grab media from this page</h3>
+              <button onClick={() => setItems(null)} className="w-8 h-8 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><X size={18} /></button>
             </div>
-            <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[#393A3D]">
-              <button data-testid="live-browser-select-all" onClick={() => setSelected(allSel ? new Set() : new Set(items.map((i) => i.key)))} className="text-xs font-semibold border border-[#393A3D] text-[#E4E6EB] hover:border-[#1877F2] px-3 py-2 rounded-md transition-colors">{allSel ? "Deselect all" : "Select all"}</button>
-              <span className="text-xs text-[#B0B3B8]">{selected.size} / {items.length} selected</span>
-              <input data-testid="live-browser-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags (comma separated)" className="flex-1 min-w-[160px] bg-[#3A3B3C] rounded-md px-3 py-2 text-xs text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none" />
-              <button data-testid="live-browser-private-toggle" onClick={() => setPriv((p) => !p)} className={`flex items-center gap-1.5 text-xs font-semibold border px-3 py-2 rounded-md transition-colors ${priv ? "border-[#1877F2] text-[#1877F2] bg-[#1877F2]/10" : "border-[#393A3D] text-[#B0B3B8]"}`}>{priv ? <EyeOff size={13} /> : <Eye size={13} />} {priv ? "Private drafts" : "Public"}</button>
-              <button data-testid="live-browser-import" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-md flex items-center gap-2 transition-colors">{importing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}</button>
+            <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-[#1C1C1F]">
+              <button data-testid="live-browser-select-all" onClick={() => setSelected(allSel ? new Set() : new Set(items.map((i) => i.key)))} className="text-xs font-semibold border border-[#1C1C1F] text-[#FFFFFF] hover:border-[#0066FF] px-3 py-2 rounded-md transition-colors">{allSel ? "Deselect all" : "Select all"}</button>
+              <span className="text-xs text-[#A1A1AA]">{selected.size} / {items.length} selected</span>
+              <input data-testid="live-browser-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags (comma separated)" className="flex-1 min-w-[160px] bg-[#141414] rounded-md px-3 py-2 text-xs text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none" />
+              <button data-testid="live-browser-private-toggle" onClick={() => setPriv((p) => !p)} className={`flex items-center gap-1.5 text-xs font-semibold border px-3 py-2 rounded-md transition-colors ${priv ? "border-[#0066FF] text-[#0066FF] bg-[#0066FF]/10" : "border-[#1C1C1F] text-[#A1A1AA]"}`}>{priv ? <EyeOff size={13} /> : <Eye size={13} />} {priv ? "Private drafts" : "Public"}</button>
+              <button data-testid="live-browser-import" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-sm font-semibold px-4 py-2 rounded-md flex items-center gap-2 transition-colors">{importing ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}</button>
             </div>
             <div className="overflow-y-auto p-4 custom-scrollbar">
               {items.length === 0 ? (
-                <p className="text-[#8A8D91] text-sm text-center py-10">No images or videos found on this page.</p>
+                <p className="text-[#52525B] text-sm text-center py-10">No images or videos found on this page.</p>
               ) : (
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
                   {items.map((it) => {
                     const sel = selected.has(it.key);
                     return (
-                      <button key={it.key} onClick={() => toggle(it.key)} data-testid={`live-browser-item-${it.key}`} className={`relative group text-left rounded-lg overflow-hidden bg-black aspect-[3/4] border transition-all ${sel ? "border-[#1877F2] ring-1 ring-[#1877F2]" : "border-[#393A3D] hover:border-[#8A8D91]"}`}>
+                      <button key={it.key} onClick={() => toggle(it.key)} data-testid={`live-browser-item-${it.key}`} className={`relative group text-left rounded-lg overflow-hidden bg-black aspect-[3/4] border transition-all ${sel ? "border-[#0066FF] ring-1 ring-[#0066FF]" : "border-[#1C1C1F] hover:border-[#52525B]"}`}>
                         {it.thumb ? (
                           <img src={it.thumb} alt={it.name} loading="lazy" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[#3A3B3C]">{it.type === "image" ? <ImageIcon size={30} /> : <Film size={30} />}</div>
+                          <div className="w-full h-full flex items-center justify-center text-[#141414]">{it.type === "image" ? <ImageIcon size={30} /> : <Film size={30} />}</div>
                         )}
                         <div className="absolute top-1.5 left-1.5 bg-black/70 text-white px-1.5 py-0.5 rounded text-[9px] font-mono flex items-center gap-1">{it.type === "image" ? <ImageIcon size={9} /> : <Film size={9} />} {it.type === "image" ? "IMG" : "VID"}</div>
-                        <div className={`absolute top-1.5 right-1.5 w-6 h-6 rounded flex items-center justify-center border transition-all ${sel ? "bg-[#1877F2] border-[#1877F2]" : "bg-black/60 border-[#8A8D91] group-hover:border-white"}`}>{sel && <Check size={14} className="text-white" />}</div>
+                        <div className={`absolute top-1.5 right-1.5 w-6 h-6 rounded flex items-center justify-center border transition-all ${sel ? "bg-[#0066FF] border-[#0066FF]" : "bg-black/60 border-[#52525B] group-hover:border-white"}`}>{sel && <Check size={14} className="text-white" />}</div>
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-1.5 pt-5"><p className="text-white text-[10px] truncate">{it.name}</p></div>
                       </button>
                     );

@@ -44,8 +44,8 @@ export default function AdBanner({ zone = "1121861", width = 300, height = 100, 
   if (!adsEnabled()) {
     return (
       <div data-testid="ad-banner" className={`flex flex-col items-center justify-center py-6 ${className}`}>
-        <span className="font-mono text-[8px] uppercase tracking-[0.25em] text-[#8A8D91] mb-2">Advertisement</span>
-        <div style={{ width, height }} className="flex items-center justify-center bg-[#18191A] border border-[#393A3D] rounded-md text-[#8A8D91] text-xs text-center px-3">
+        <span className="font-mono text-[8px] uppercase tracking-[0.25em] text-[#52525B] mb-2">Advertisement</span>
+        <div style={{ width, height }} className="flex items-center justify-center bg-[#020202] border border-[#1C1C1F] rounded-md text-[#52525B] text-xs text-center px-3">
           Ads show on the live site
         </div>
       </div>
@@ -54,12 +54,12 @@ export default function AdBanner({ zone = "1121861", width = 300, height = 100, 
 
   return (
     <div data-testid="ad-banner" className={`flex flex-col items-center justify-center py-2 ${className}`}>
-      <span className="font-mono text-[8px] uppercase tracking-[0.25em] text-[#8A8D91] mb-1.5">Advertisement</span>
+      <span className="font-mono text-[8px] uppercase tracking-[0.25em] text-[#52525B] mb-1.5">Advertisement</span>
       <ins
         id={String(zone)}
         data-width={String(width)}
         data-height={String(height)}
-        style={{ display: "inline-block", width, height, background: "#18191A", border: "1px solid #393A3D" }}
+        style={{ display: "inline-block", width, height, background: "#020202", border: "1px solid #1C1C1F" }}
       />
     </div>
   );

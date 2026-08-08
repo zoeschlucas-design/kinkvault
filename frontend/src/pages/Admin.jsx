@@ -6,6 +6,7 @@ import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
+  Cpu, Server, HardDrive, Clock, Network, Activity,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -16,6 +17,7 @@ const TABS = [
   { id: "content", label: "Content", icon: Film },
   { id: "duplicates", label: "Duplicates", icon: Files },
   { id: "members", label: "Members", icon: Users },
+  { id: "system", label: "System", icon: Activity },
 ];
 
 export default function Admin() {
@@ -29,16 +31,16 @@ export default function Admin() {
   return (
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
       <div className="flex items-center gap-3 mb-1">
-        <Shield className="text-[#1877F2]" size={28} />
-        <h1 className="font-heading text-4xl uppercase tracking-tighter text-white">{isAdmin ? "Admin" : "Mod"} <span className="text-[#1877F2]">Control</span></h1>
+        <Shield className="text-[#0066FF]" size={28} />
+        <h1 className="font-heading text-4xl uppercase tracking-tighter text-white">{isAdmin ? "Admin" : "Mod"} <span className="text-[#0066FF]">Control</span></h1>
       </div>
-      <p className="text-[#B0B3B8] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
+      <p className="text-[#A1A1AA] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
 
-      <div className="flex items-center gap-2 mb-8 border-b border-[#393A3D]">
+      <div className="flex items-center gap-2 mb-8 border-b border-[#1C1C1F]">
         {TABS.map((t) => (
           <button key={t.id} data-testid={`admin-tab-${t.id}`} onClick={() => setTab(t.id)}
             className={`flex items-center gap-2 px-5 py-3 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 -mb-px ${
-              tab === t.id ? "text-white border-[#1877F2]" : "text-[#8A8D91] border-transparent hover:text-[#B0B3B8]"
+              tab === t.id ? "text-white border-[#0066FF]" : "text-[#52525B] border-transparent hover:text-[#A1A1AA]"
             }`}>
             <t.icon size={15} /> {t.label}
           </button>
@@ -49,12 +51,13 @@ export default function Admin() {
       {tab === "content" && <Content />}
       {tab === "duplicates" && <Duplicates />}
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
+      {tab === "system" && <SystemPanel />}
     </div>
   );
 }
 
 function Overview({ stats }) {
-  if (!stats) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#1877F2]" size={28} /></div>;
+  if (!stats) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={28} /></div>;
   const cards = [
     { label: "Users", value: stats.users, icon: Users },
     { label: "Admins", value: stats.admins, icon: Crown },
@@ -70,10 +73,10 @@ function Overview({ stats }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
       {cards.map((c) => (
-        <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-[#393A3D] bg-[#242526] p-5">
-          <c.icon className="text-[#1877F2] mb-3" size={20} />
+        <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-[#1C1C1F] bg-[#0A0A0A] p-5">
+          <c.icon className="text-[#0066FF] mb-3" size={20} />
           <p className="font-heading text-4xl text-white leading-none">{c.value ?? 0}</p>
-          <p className="font-mono text-[10px] text-[#8A8D91] uppercase tracking-wider mt-1">{c.label}</p>
+          <p className="font-mono text-[10px] text-[#52525B] uppercase tracking-wider mt-1">{c.label}</p>
         </div>
       ))}
     </div>
@@ -213,25 +216,25 @@ function Content() {
         jobs={[
           { key: "ai", active: aiBackfilling, prog: jobProgress.ai, label: "AI tagging", color: "#7c3aed" },
           { key: "titles", active: titleBackfilling, prog: jobProgress.titles, label: "AI names", color: "#0ea5e9" },
-          { key: "thumbs", active: backfilling, prog: jobProgress.thumbs, label: "Thumbnails", color: "#1877F2" },
+          { key: "thumbs", active: backfilling, prog: jobProgress.thumbs, label: "Thumbnails", color: "#0066FF" },
         ].filter((j) => j.active)}
       />
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8D91]" size={15} />
-          <input data-testid="admin-content-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, author, tag…" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none font-mono" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" size={15} />
+          <input data-testid="admin-content-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, author, tag…" className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl font-mono" />
         </div>
         <div className="flex gap-1 flex-wrap">
           {FILTERS.map(([f, l]) => (
-            <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}>{l}</button>
+            <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>{l}</button>
           ))}
         </div>
         <label
           data-testid="overnight-toggle-label"
           title="Process slowly, one file at a time with pacing, to completely avoid Cloudflare/rate-limit throttling. Best for very large batches (leave it running)."
-          className="flex items-center gap-2 px-3 py-2 border border-[#4E4F50] text-[10px] font-mono uppercase tracking-wider text-[#B0B3B8] cursor-pointer select-none rounded-none"
+          className="flex items-center gap-2 px-3 py-2 border border-[#2A2A2E] text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] cursor-pointer select-none rounded-xl"
         >
-          <Moon size={13} className={overnight ? "text-[#0ea5e9]" : "text-[#8A8D91]"} />
+          <Moon size={13} className={overnight ? "text-[#0ea5e9]" : "text-[#52525B]"} />
           Overnight
           <Switch data-testid="overnight-toggle" checked={overnight} onCheckedChange={setOvernight} />
         </label>
@@ -240,7 +243,7 @@ function Content() {
           onClick={backfill}
           disabled={backfilling}
           title="Generate thumbnails for media missing one (e.g. older videos)"
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#1877F2] text-[#1877F2] hover:bg-[#1877F2] hover:text-white transition-colors disabled:opacity-50"
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0066FF] text-[#0066FF] hover:bg-[#0066FF] hover:text-white transition-colors disabled:opacity-50"
         >
           {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
           {backfilling ? `Processing…${jobProgress.thumbs ? ` (${jobProgress.thumbs.processed}/${jobProgress.thumbs.total})` : ""}` : `Generate Thumbnails${missing > 0 ? ` (${missing})` : ""}`}
@@ -283,22 +286,22 @@ function Content() {
       )}
 
       <Dialog open={!!skipModal} onOpenChange={(o) => !o && setSkipModal(null)}>
-        <DialogContent className="bg-[#242526] border-[#393A3D] text-[#E4E6EB] max-w-lg" data-testid="skipped-modal">
+        <DialogContent className="bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] max-w-lg" data-testid="skipped-modal">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <AlertTriangle size={18} className="text-[#F1A817]" /> Skipped files{skipModal ? ` — ${KIND_LABELS[skipModal]}` : ""}
             </DialogTitle>
           </DialogHeader>
-          <p className="text-[#B0B3B8] text-sm">
+          <p className="text-[#A1A1AA] text-sm">
             These files couldn't be processed — usually a corrupt upload or a format that can't be read.
             Open one to review or re-upload it. Re-running the job will retry them automatically.
           </p>
-          <div className="max-h-[52vh] overflow-y-auto custom-scrollbar divide-y divide-[#393A3D] -mx-1 px-1">
+          <div className="max-h-[52vh] overflow-y-auto custom-scrollbar divide-y divide-[#1C1C1F] -mx-1 px-1">
             {(skippedItems[skipModal] || []).map((it) => (
               <div key={it.id} className="flex items-center justify-between gap-3 py-2.5" data-testid={`skipped-item-${it.id}`}>
                 <div className="min-w-0">
-                  <p className="text-sm text-[#E4E6EB] truncate">{it.title || "Untitled"}</p>
-                  <p className="text-[11px] text-[#8A8D91] font-mono truncate">{it.media_type} · {it.id}</p>
+                  <p className="text-sm text-[#FFFFFF] truncate">{it.title || "Untitled"}</p>
+                  <p className="text-[11px] text-[#52525B] font-mono truncate">{it.media_type} · {it.id}</p>
                 </div>
                 <Link to={`/media/${it.id}`} target="_blank" rel="noreferrer" className="shrink-0 flex items-center gap-1 text-[#4599FF] text-xs hover:underline">
                   <ExternalLink size={13} /> Open
@@ -307,8 +310,8 @@ function Content() {
             ))}
           </div>
           {(skippedItems[skipModal] || []).length > 0 && (
-            <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#393A3D]">
-              <span className="text-[11px] text-[#8A8D91]">{(skippedItems[skipModal] || []).length} file{(skippedItems[skipModal] || []).length === 1 ? "" : "s"} couldn't be processed</span>
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#1C1C1F]">
+              <span className="text-[11px] text-[#52525B]">{(skippedItems[skipModal] || []).length} file{(skippedItems[skipModal] || []).length === 1 ? "" : "s"} couldn't be processed</span>
               <button
                 data-testid="delete-all-skipped-btn"
                 onClick={() => deleteAllSkipped(skipModal)}
@@ -323,30 +326,30 @@ function Content() {
       </Dialog>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#1877F2]" size={28} /></div>
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={28} /></div>
       ) : media.length === 0 ? (
-        <p className="text-[#8A8D91] font-mono text-sm py-10 text-center">No media found.</p>
+        <p className="text-[#52525B] font-mono text-sm py-10 text-center">No media found.</p>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" data-testid="admin-media-grid">
           {media.map((m) => (
-            <div key={m.id} className={`border bg-[#242526] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#1877F2]" : "border-[#393A3D]"}`}>
+            <div key={m.id} className={`border bg-[#0A0A0A] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#0066FF]" : "border-[#1C1C1F]"}`}>
               <Link to={`/media/${m.id}`} className="block relative">
-                {m.media_type === "video" ? <video src={mediaSrc(m.url)} poster={m.thumb_url ? mediaSrc(m.thumb_url) : undefined} preload="none" className="w-full h-36 object-cover bg-[#242526]" muted /> : <img src={mediaSrc(m.thumb_url || m.url)} alt={m.title} className="w-full h-36 object-cover bg-[#242526]" />}
+                {m.media_type === "video" ? <video src={mediaSrc(m.url)} poster={m.thumb_url ? mediaSrc(m.thumb_url) : undefined} preload="none" className="w-full h-36 object-cover bg-[#0A0A0A]" muted /> : <img src={mediaSrc(m.thumb_url || m.url)} alt={m.title} className="w-full h-36 object-cover bg-[#0A0A0A]" />}
                 <div className="absolute top-1 left-1 flex gap-1">
-                  {m.featured && <span className="bg-[#1877F2] text-white p-1"><Star size={11} fill="white" /></span>}
+                  {m.featured && <span className="bg-[#0066FF] text-white p-1"><Star size={11} fill="white" /></span>}
                   {m.hidden && <span className="bg-[#553300] text-white p-1"><EyeOff size={11} /></span>}
                   {m.comments_locked && <span className="bg-black/70 text-white p-1"><Lock size={11} /></span>}
                 </div>
               </Link>
               <div className="p-2">
                 <p className="text-white text-xs font-semibold line-clamp-1">{m.title}</p>
-                <Link to={`/u/${m.author_username}`} className="font-mono text-[9px] text-[#8A8D91] hover:text-[#1877F2]">@{m.author_username}</Link>
+                <Link to={`/u/${m.author_username}`} className="font-mono text-[9px] text-[#52525B] hover:text-[#0066FF]">@{m.author_username}</Link>
               </div>
-              <div className="grid grid-cols-4 border-t border-[#393A3D]">
-                <button data-testid={`admin-feature-${m.id}`} onClick={() => feature(m)} title="Feature" className={`flex items-center justify-center py-2 hover:bg-[#393A3D] transition-colors ${m.featured ? "text-[#1877F2]" : "text-[#8A8D91]"}`}><Star size={14} /></button>
-                <button data-testid={`admin-hide-${m.id}`} onClick={() => hide(m)} title="Hide/Show" className={`flex items-center justify-center py-2 hover:bg-[#393A3D] transition-colors ${m.hidden ? "text-[#FFB300]" : "text-[#8A8D91]"}`}>{m.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
-                <button data-testid={`admin-lock-${m.id}`} onClick={() => lock(m)} title="Lock comments" className={`flex items-center justify-center py-2 hover:bg-[#393A3D] transition-colors ${m.comments_locked ? "text-[#FFB300]" : "text-[#8A8D91]"}`}>{m.comments_locked ? <Lock size={14} /> : <LockOpen size={14} />}</button>
-                <button data-testid={`admin-delete-${m.id}`} onClick={() => remove(m)} title="Delete" className="flex items-center justify-center py-2 text-[#8A8D91] hover:text-[#1877F2] hover:bg-[#393A3D] transition-colors"><Trash2 size={14} /></button>
+              <div className="grid grid-cols-4 border-t border-[#1C1C1F]">
+                <button data-testid={`admin-feature-${m.id}`} onClick={() => feature(m)} title="Feature" className={`flex items-center justify-center py-2 hover:bg-[#1C1C1F] transition-colors ${m.featured ? "text-[#0066FF]" : "text-[#52525B]"}`}><Star size={14} /></button>
+                <button data-testid={`admin-hide-${m.id}`} onClick={() => hide(m)} title="Hide/Show" className={`flex items-center justify-center py-2 hover:bg-[#1C1C1F] transition-colors ${m.hidden ? "text-[#FFB300]" : "text-[#52525B]"}`}>{m.hidden ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                <button data-testid={`admin-lock-${m.id}`} onClick={() => lock(m)} title="Lock comments" className={`flex items-center justify-center py-2 hover:bg-[#1C1C1F] transition-colors ${m.comments_locked ? "text-[#FFB300]" : "text-[#52525B]"}`}>{m.comments_locked ? <Lock size={14} /> : <LockOpen size={14} />}</button>
+                <button data-testid={`admin-delete-${m.id}`} onClick={() => remove(m)} title="Delete" className="flex items-center justify-center py-2 text-[#52525B] hover:text-[#0066FF] hover:bg-[#1C1C1F] transition-colors"><Trash2 size={14} /></button>
               </div>
             </div>
           ))}
@@ -444,22 +447,22 @@ function Duplicates() {
     <div data-testid="admin-duplicates">
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <button data-testid="dup-scan-btn" onClick={scan} disabled={scanning}
-          className="flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-[11px] border border-[#1877F2] text-[#1877F2] hover:bg-[#1877F2] hover:text-white transition-colors disabled:opacity-50">
+          className="flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-[11px] border border-[#0066FF] text-[#0066FF] hover:bg-[#0066FF] hover:text-white transition-colors disabled:opacity-50">
           {scanning ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
           {scanning ? "Scanning…" : "Scan for duplicates"}
         </button>
         {status && (
-          <span className="font-mono text-[11px] text-[#B0B3B8]" data-testid="dup-status">
+          <span className="font-mono text-[11px] text-[#A1A1AA]" data-testid="dup-status">
             {status.hashed}/{status.total} fingerprinted{status.pending > 0 ? ` · ${status.pending} pending` : ""}
           </span>
         )}
         <div className="flex-1" />
         {groups.length > 0 && (
           <>
-            <button data-testid="dup-select-dupes" onClick={selectDupes} className="font-heading uppercase tracking-widest text-[10px] border border-[#393A3D] text-[#E4E6EB] hover:border-[#1877F2] hover:text-white transition-colors px-3 py-2">Select all duplicates (keep oldest)</button>
-            <button data-testid="dup-clear" onClick={clearSel} className="font-heading uppercase tracking-widest text-[10px] border border-[#393A3D] text-[#B0B3B8] hover:text-white transition-colors px-3 py-2">Clear</button>
+            <button data-testid="dup-select-dupes" onClick={selectDupes} className="font-heading uppercase tracking-widest text-[10px] border border-[#1C1C1F] text-[#FFFFFF] hover:border-[#0066FF] hover:text-white transition-colors px-3 py-2">Select all duplicates (keep oldest)</button>
+            <button data-testid="dup-clear" onClick={clearSel} className="font-heading uppercase tracking-widest text-[10px] border border-[#1C1C1F] text-[#A1A1AA] hover:text-white transition-colors px-3 py-2">Clear</button>
             <button data-testid="dup-delete-selected" onClick={deleteSelected} disabled={deleting || selected.size === 0}
-              className="flex items-center gap-2 px-4 py-2 font-heading uppercase tracking-widest text-[10px] bg-[#1877F2] text-white hover:bg-[#166FE5] transition-colors disabled:opacity-40">
+              className="flex items-center gap-2 px-4 py-2 font-heading uppercase tracking-widest text-[10px] bg-[#0066FF] text-white hover:bg-[#0055CC] transition-colors disabled:opacity-40">
               {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Delete selected ({selected.size})
             </button>
           </>
@@ -467,34 +470,34 @@ function Duplicates() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#1877F2]" size={28} /></div>
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={28} /></div>
       ) : groups.length === 0 ? (
-        <div className="border border-dashed border-[#393A3D] py-20 text-center" data-testid="dup-empty">
-          <Files className="text-[#393A3D] mx-auto mb-3" size={40} />
-          <p className="text-[#8A8D91] font-mono text-xs uppercase tracking-widest">No duplicates found{status && status.pending > 0 ? " yet — finish scanning" : ""}</p>
+        <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="dup-empty">
+          <Files className="text-[#1C1C1F] mx-auto mb-3" size={40} />
+          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">No duplicates found{status && status.pending > 0 ? " yet — finish scanning" : ""}</p>
         </div>
       ) : (
         <>
-          <p className="font-mono text-xs text-[#B0B3B8] mb-4" data-testid="dup-summary">{groups.length} duplicate group(s) · {totalDupes} redundant file(s) can be removed</p>
+          <p className="font-mono text-xs text-[#A1A1AA] mb-4" data-testid="dup-summary">{groups.length} duplicate group(s) · {totalDupes} redundant file(s) can be removed</p>
           <div className="space-y-4">
             {groups.map((g) => (
-              <div key={g.hash} data-testid={`dup-group-${g.hash.slice(0, 8)}`} className="border border-[#393A3D] bg-[#242526] p-3">
-                <p className="font-mono text-[10px] text-[#8A8D91] mb-2 uppercase tracking-wider">{g.count} identical files · {g.hash.slice(0, 12)}</p>
+              <div key={g.hash} data-testid={`dup-group-${g.hash.slice(0, 8)}`} className="border border-[#1C1C1F] bg-[#0A0A0A] p-3">
+                <p className="font-mono text-[10px] text-[#52525B] mb-2 uppercase tracking-wider">{g.count} identical files · {g.hash.slice(0, 12)}</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                   {g.items.map((it) => {
                     const sel = selected.has(it.id);
                     return (
-                      <div key={it.id} data-testid={`dup-item-${it.id}`} className={`relative border bg-black transition-all ${sel ? "border-[#1877F2] ring-1 ring-[#1877F2]" : it.is_original ? "border-[#2f7d32]" : "border-[#393A3D]"}`}>
+                      <div key={it.id} data-testid={`dup-item-${it.id}`} className={`relative border bg-black transition-all ${sel ? "border-[#0066FF] ring-1 ring-[#0066FF]" : it.is_original ? "border-[#2f7d32]" : "border-[#1C1C1F]"}`}>
                         <button onClick={() => toggle(it.id)} data-testid={`dup-check-${it.id}`} className="absolute top-2 left-2 z-10 text-white">
-                          {sel ? <CheckSquare size={20} className="text-[#1877F2]" /> : <Square size={20} className="text-white/70" />}
+                          {sel ? <CheckSquare size={20} className="text-[#0066FF]" /> : <Square size={20} className="text-white/70" />}
                         </button>
                         {it.is_original && <span className="absolute top-2 right-2 z-10 bg-[#2f7d32] text-white px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-wider">Oldest · keep</span>}
                         <Link to={`/media/${it.id}`} className="block">
-                          <img src={mediaSrc(it.thumb_url || it.url)} alt={it.title} className="w-full h-32 object-cover bg-[#242526]" />
+                          <img src={mediaSrc(it.thumb_url || it.url)} alt={it.title} className="w-full h-32 object-cover bg-[#0A0A0A]" />
                         </Link>
                         <div className="p-2">
                           <p className="text-white text-xs font-semibold line-clamp-1">{it.title || "Untitled"}</p>
-                          <p className="font-mono text-[9px] text-[#8A8D91]">@{it.author_username} · {fmtSize(it.size)} · {it.views} views</p>
+                          <p className="font-mono text-[9px] text-[#52525B]">@{it.author_username} · {fmtSize(it.size)} · {it.views} views</p>
                         </div>
                       </div>
                     );
@@ -532,56 +535,56 @@ function Members({ isAdmin, currentUserId }) {
   const ban = (u) => act(async () => { await api.post(`/admin/users/${u.id}/ban`, { value: !u.banned }); patch(u.id, { banned: !u.banned }); toast.success(!u.banned ? "Banned" : "Unbanned"); });
   const purge = (u) => { if (!window.confirm(`Remove ALL media uploaded by @${u.username}?`)) return; act(async () => { const { data } = await api.delete(`/admin/users/${u.id}/media`); patch(u.id, { media_count: 0 }); toast.success(`Removed ${data.removed} items`); }); };
 
-  const ROLE_BADGE = { admin: "text-[#1877F2] border-[#1877F2]", moderator: "text-[#FFB300] border-[#FFB300]", user: "text-[#B0B3B8] border-[#4E4F50]" };
+  const ROLE_BADGE = { admin: "text-[#0066FF] border-[#0066FF]", moderator: "text-[#FFB300] border-[#FFB300]", user: "text-[#A1A1AA] border-[#2A2A2E]" };
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[200px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8A8D91]" size={15} />
-          <input data-testid="admin-members-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username or email…" className="w-full bg-[#3A3B3C] border border-[#393A3D] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#1877F2] rounded-none font-mono" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" size={15} />
+          <input data-testid="admin-members-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search username or email…" className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm pl-9 pr-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl font-mono" />
         </div>
         <div className="flex gap-1">
           {[["", "All"], ["user", "Users"], ["moderator", "Mods"], ["admin", "Admins"]].map(([r, l]) => (
-            <button key={r} data-testid={`members-filter-${r || "all"}`} onClick={() => setRoleFilter(r)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${roleFilter === r ? "bg-white text-black border-white" : "border-[#393A3D] text-[#B0B3B8] hover:text-white"}`}>{l}</button>
+            <button key={r} data-testid={`members-filter-${r || "all"}`} onClick={() => setRoleFilter(r)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${roleFilter === r ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>{l}</button>
           ))}
         </div>
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#1877F2]" size={28} /></div>
+        <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={28} /></div>
       ) : (
-        <div className="border border-[#393A3D]" data-testid="members-list">
-          <div className="hidden sm:grid grid-cols-[2fr_1fr_auto_auto] gap-4 px-4 py-3 bg-[#242526] border-b border-[#393A3D] font-mono text-[9px] uppercase tracking-widest text-[#8A8D91]">
+        <div className="border border-[#1C1C1F]" data-testid="members-list">
+          <div className="hidden sm:grid grid-cols-[2fr_1fr_auto_auto] gap-4 px-4 py-3 bg-[#0A0A0A] border-b border-[#1C1C1F] font-mono text-[9px] uppercase tracking-widest text-[#52525B]">
             <span>Member</span><span>Stats</span><span>Role</span><span>Actions</span>
           </div>
           {users.map((u) => (
-            <div key={u.id} data-testid={`member-row-${u.username}`} className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_auto_auto] gap-3 sm:gap-4 px-4 py-3 border-b border-[#393A3D] items-center hover:bg-[#242526] transition-colors">
+            <div key={u.id} data-testid={`member-row-${u.username}`} className="grid grid-cols-1 sm:grid-cols-[2fr_1fr_auto_auto] gap-3 sm:gap-4 px-4 py-3 border-b border-[#1C1C1F] items-center hover:bg-[#0A0A0A] transition-colors">
               <div className="flex items-center gap-3 min-w-0">
-                <div className={`w-9 h-9 flex items-center justify-center font-heading text-white text-sm shrink-0 ${u.banned ? "bg-[#553300]" : "bg-[#1877F2]"}`}>{u.username?.[0]?.toUpperCase()}</div>
+                <div className={`w-9 h-9 flex items-center justify-center font-heading text-white text-sm shrink-0 ${u.banned ? "bg-[#553300]" : "bg-[#0066FF]"}`}>{u.username?.[0]?.toUpperCase()}</div>
                 <div className="min-w-0">
-                  <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#1877F2] truncate block">{u.display_name}</Link>
-                  <p className="font-mono text-[10px] text-[#8A8D91] truncate">{u.email}</p>
+                  <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#0066FF] truncate block">{u.display_name}</Link>
+                  <p className="font-mono text-[10px] text-[#52525B] truncate">{u.email}</p>
                 </div>
               </div>
-              <div className="font-mono text-[10px] text-[#B0B3B8]">{u.media_count} posts · {u.followers} followers {u.banned && <span className="text-[#1877F2]">· BANNED</span>}</div>
+              <div className="font-mono text-[10px] text-[#A1A1AA]">{u.media_count} posts · {u.followers} followers {u.banned && <span className="text-[#0066FF]">· BANNED</span>}</div>
               <div><span className={`inline-block border px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${ROLE_BADGE[u.role]}`}>{u.role}</span></div>
               <div className="flex items-center gap-1 flex-wrap">
                 {isAdmin ? (
                   <>
-                    {u.role !== "admin" && <button data-testid={`promote-admin-${u.username}`} onClick={() => setRole(u, "admin")} title="Make admin" className="p-1.5 text-[#8A8D91] hover:text-[#1877F2] border border-[#393A3D] hover:border-[#1877F2] transition-colors"><Crown size={13} /></button>}
-                    {u.role !== "moderator" && <button data-testid={`promote-mod-${u.username}`} onClick={() => setRole(u, "moderator")} title="Make moderator" className="p-1.5 text-[#8A8D91] hover:text-[#FFB300] border border-[#393A3D] hover:border-[#FFB300] transition-colors"><ShieldCheck size={13} /></button>}
-                    {u.role !== "user" && u.id !== currentUserId && <button data-testid={`demote-${u.username}`} onClick={() => setRole(u, "user")} title="Demote to user" className="p-1.5 text-[#8A8D91] hover:text-white border border-[#393A3D] transition-colors"><UserCheck size={13} /></button>}
-                    <button data-testid={`purge-${u.username}`} onClick={() => purge(u)} title="Remove all their media" className="p-1.5 text-[#8A8D91] hover:text-[#FFB300] border border-[#393A3D] transition-colors"><Hammer size={13} /></button>
-                    {u.id !== currentUserId && <button data-testid={`ban-${u.username}`} onClick={() => ban(u)} title={u.banned ? "Unban" : "Ban"} className={`p-1.5 border border-[#393A3D] transition-colors ${u.banned ? "text-[#00FF66] hover:text-[#00FF66]" : "text-[#8A8D91] hover:text-[#1877F2]"}`}>{u.banned ? <UserCheck size={13} /> : <UserX size={13} />}</button>}
+                    {u.role !== "admin" && <button data-testid={`promote-admin-${u.username}`} onClick={() => setRole(u, "admin")} title="Make admin" className="p-1.5 text-[#52525B] hover:text-[#0066FF] border border-[#1C1C1F] hover:border-[#0066FF] transition-colors"><Crown size={13} /></button>}
+                    {u.role !== "moderator" && <button data-testid={`promote-mod-${u.username}`} onClick={() => setRole(u, "moderator")} title="Make moderator" className="p-1.5 text-[#52525B] hover:text-[#FFB300] border border-[#1C1C1F] hover:border-[#FFB300] transition-colors"><ShieldCheck size={13} /></button>}
+                    {u.role !== "user" && u.id !== currentUserId && <button data-testid={`demote-${u.username}`} onClick={() => setRole(u, "user")} title="Demote to user" className="p-1.5 text-[#52525B] hover:text-white border border-[#1C1C1F] transition-colors"><UserCheck size={13} /></button>}
+                    <button data-testid={`purge-${u.username}`} onClick={() => purge(u)} title="Remove all their media" className="p-1.5 text-[#52525B] hover:text-[#FFB300] border border-[#1C1C1F] transition-colors"><Hammer size={13} /></button>
+                    {u.id !== currentUserId && <button data-testid={`ban-${u.username}`} onClick={() => ban(u)} title={u.banned ? "Unban" : "Ban"} className={`p-1.5 border border-[#1C1C1F] transition-colors ${u.banned ? "text-[#00FF66] hover:text-[#00FF66]" : "text-[#52525B] hover:text-[#0066FF]"}`}>{u.banned ? <UserCheck size={13} /> : <UserX size={13} />}</button>}
                   </>
                 ) : (
-                  <span className="font-mono text-[9px] text-[#4E4F50] uppercase">View only</span>
+                  <span className="font-mono text-[9px] text-[#2A2A2E] uppercase">View only</span>
                 )}
               </div>
             </div>
           ))}
-          {users.length === 0 && <p className="text-[#8A8D91] font-mono text-sm py-10 text-center">No members found.</p>}
+          {users.length === 0 && <p className="text-[#52525B] font-mono text-sm py-10 text-center">No members found.</p>}
         </div>
       )}
     </div>
@@ -592,10 +595,10 @@ function Members({ isAdmin, currentUserId }) {
 function BackfillProgress({ jobs }) {
   if (!jobs || jobs.length === 0) return null;
   return (
-    <div data-testid="backfill-progress-panel" className="fixed bottom-6 right-6 z-[80] w-[320px] max-w-[calc(100vw-2rem)] bg-[#242526] border border-[#393A3D] rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.5)] p-4 animate-in slide-in-from-bottom-4 fade-in duration-300">
+    <div data-testid="backfill-progress-panel" className="fixed bottom-6 right-6 z-[80] w-[320px] max-w-[calc(100vw-2rem)] bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.5)] p-4 animate-in slide-in-from-bottom-4 fade-in duration-300">
       <div className="flex items-center gap-2 mb-3">
         <Loader2 size={15} className="animate-spin text-[#4599FF]" />
-        <span className="text-[#E4E6EB] font-semibold text-sm">Processing in background…</span>
+        <span className="text-[#FFFFFF] font-semibold text-sm">Processing in background…</span>
       </div>
       <div className="space-y-3">
         {jobs.map((j) => {
@@ -606,20 +609,116 @@ function BackfillProgress({ jobs }) {
           return (
             <div key={j.key} data-testid={`backfill-progress-${j.key}`}>
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="text-[#E4E6EB] font-medium">{j.label}</span>
-                <span className="text-[#B0B3B8] font-mono">
+                <span className="text-[#FFFFFF] font-medium">{j.label}</span>
+                <span className="text-[#A1A1AA] font-mono">
                   {p.processed || 0}/{p.total || 0} · {pct}%
                   {p.failed > 0 ? <span className="text-[#F1A817]"> · {p.failed} skipped</span> : null}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#18191A] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#020202] overflow-hidden">
                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: j.color }} />
               </div>
             </div>
           );
         })}
       </div>
-      <p className="text-[#8A8D91] text-[11px] mt-3 leading-relaxed">You can leave this page — it keeps running on the server.</p>
+      <p className="text-[#52525B] text-[11px] mt-3 leading-relaxed">You can leave this page — it keeps running on the server.</p>
     </div>
   );
 }
+
+function barColor(p) {
+  if (p >= 90) return "#ff3b5c";
+  if (p >= 70) return "#f0a020";
+  return "#00E5FF";
+}
+
+function fmtUptime(s) {
+  if (!s) return "—";
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+function Gauge({ label, percent, sub, icon: Icon }) {
+  const p = Math.min(100, Math.max(0, percent || 0));
+  const col = barColor(p);
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={`sys-gauge-${label.toLowerCase()}`}>
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2 text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">
+          {Icon && <Icon size={15} style={{ color: col }} />} {label}
+        </div>
+        <span className="font-heading text-2xl text-white tabular-nums" style={{ textShadow: `0 0 14px ${col}55` }}>{p.toFixed(0)}<span className="text-sm text-[#52525B]">%</span></span>
+      </div>
+      <div className="h-2.5 bg-[#141414] rounded-full overflow-hidden">
+        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${p}%`, background: col, boxShadow: `0 0 12px ${col}` }} />
+      </div>
+      {sub && <p className="text-[#52525B] text-[11px] mt-2.5 font-mono">{sub}</p>}
+    </div>
+  );
+}
+
+function StatCard({ label, value, sub, icon: Icon }) {
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={`sys-stat-${label.toLowerCase().replace(/\s/g,'-')}`}>
+      <div className="flex items-center gap-2 text-[#A1A1AA] text-xs font-heading uppercase tracking-widest mb-2">
+        {Icon && <Icon size={15} className="text-[#0066FF]" />} {label}
+      </div>
+      <p className="font-heading text-2xl text-white leading-none">{value}</p>
+      {sub && <p className="text-[#52525B] text-[11px] mt-2 font-mono">{sub}</p>}
+    </div>
+  );
+}
+
+function SystemPanel() {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      try {
+        const { data } = await api.get("/admin/system-stats");
+        if (!stop) { setS(data); setErr(false); }
+      } catch (e) {
+        if (!stop) setErr(true);
+      }
+      if (!stop) setTimeout(tick, 4000);
+    };
+    tick();
+    return () => { stop = true; };
+  }, []);
+
+  if (err && !s) return <p className="text-[#ff3b5c] text-sm" data-testid="sys-error">Couldn't load system stats.</p>;
+  if (!s) return <div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Reading VM resources…</div>;
+
+  return (
+    <div className="space-y-4" data-testid="admin-system-panel">
+      <div className="flex items-center gap-2 text-[#52525B] text-[11px] font-mono">
+        <span className="w-2 h-2 rounded-full bg-[#00E5FF] animate-pulse shadow-[0_0_8px_#00E5FF]" /> LIVE · refreshes every 4s
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Gauge label="CPU" percent={s.cpu.percent} icon={Cpu}
+          sub={`${s.cpu.cores} vCPU · load ${s.cpu.load.join(" / ")}`} />
+        <Gauge label="Memory" percent={s.memory.percent} icon={Server}
+          sub={`${s.memory.used_gb} / ${s.memory.total_gb} GB used · ${s.memory.available_gb} GB free`} />
+        <Gauge label="Disk" percent={s.disk.percent} icon={HardDrive}
+          sub={`${s.disk.used_gb} / ${s.disk.total_gb} GB used · ${s.disk.free_gb} GB free`} />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="Uptime" value={fmtUptime(s.uptime_seconds)} icon={Clock} sub="since last VM boot" />
+        <StatCard label="Network" value={`${(s.network.recv_mb/1024).toFixed(1)} GB`} icon={Network} sub={`↓ ${(s.network.recv_mb/1024).toFixed(1)}GB · ↑ ${(s.network.sent_mb/1024).toFixed(1)}GB total`} />
+        <StatCard label="App Process" value={`${s.process.rss_mb} MB`} icon={Activity} sub={`${s.process.threads} threads · ${s.process.cpu_percent.toFixed(0)}% cpu`} />
+        <StatCard label="Swap" value={`${s.swap.percent}%`} icon={Layers} sub={`${s.swap.total_gb} GB total`} />
+      </div>
+      <div className="grid grid-cols-3 gap-4">
+        <StatCard label="Media" value={s.db.media} icon={Film} sub="active items" />
+        <StatCard label="Members" value={s.db.users} icon={Users} sub="registered" />
+        <StatCard label="Imports" value={s.db.import_jobs_running} icon={RefreshCw} sub="running now" />
+      </div>
+    </div>
+  );
+}
+

@@ -16,8 +16,8 @@ function timeAgo(iso) {
 }
 
 function Avatar({ src, name, size = 32 }) {
-  if (src) return <img src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#3A3B3C] shrink-0" />;
-  return <div style={{ width: size, height: size }} className="rounded-full bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
+  if (src) return <img src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#141414] shrink-0" />;
+  return <div style={{ width: size, height: size }} className="rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
 }
 
 function renderText(text) {
@@ -38,20 +38,20 @@ function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop })
             <Award size={11} /> Top comment
           </div>
         )}
-        <div className="bg-[#3A3B3C] rounded-2xl px-3 py-2 inline-block max-w-full">
-          <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#E4E6EB] hover:underline">@{c.username}</Link>
-          <p className="text-sm text-[#E4E6EB] break-words whitespace-pre-wrap">{renderText(c.text)}</p>
+        <div className="bg-[#141414] rounded-2xl px-3 py-2 inline-block max-w-full">
+          <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#FFFFFF] hover:underline">@{c.username}</Link>
+          <p className="text-sm text-[#FFFFFF] break-words whitespace-pre-wrap">{renderText(c.text)}</p>
         </div>
         <div className="flex items-center gap-4 mt-0.5 ml-3 text-[11px] font-semibold">
-          <button data-testid={`comment-like-${c.id}`} onClick={() => onLike(c)} className={`flex items-center gap-1 transition-colors ${c.liked ? "text-[#E60023]" : "text-[#8A8D91] hover:text-[#E4E6EB]"}`}>
+          <button data-testid={`comment-like-${c.id}`} onClick={() => onLike(c)} className={`flex items-center gap-1 transition-colors ${c.liked ? "text-[#E60023]" : "text-[#52525B] hover:text-[#FFFFFF]"}`}>
             <Heart size={13} fill={c.liked ? "#E60023" : "none"} /> {c.likes_count > 0 ? c.likes_count : "Like"}
           </button>
-          <button data-testid={`comment-reply-${c.id}`} onClick={() => onReply(c)} className="text-[#8A8D91] hover:text-[#E4E6EB] transition-colors">Reply</button>
-          <span className="text-[#8A8D91] font-normal">{timeAgo(c.created_at)}</span>
+          <button data-testid={`comment-reply-${c.id}`} onClick={() => onReply(c)} className="text-[#52525B] hover:text-[#FFFFFF] transition-colors">Reply</button>
+          <span className="text-[#52525B] font-normal">{timeAgo(c.created_at)}</span>
         </div>
       </div>
       {canDelete && (
-        <button data-testid={`comment-delete-${c.id}`} onClick={() => onDelete(c)} className="opacity-0 group-hover:opacity-100 text-[#8A8D91] hover:text-[#E60023] transition-all p-1 shrink-0"><Trash2 size={13} /></button>
+        <button data-testid={`comment-delete-${c.id}`} onClick={() => onDelete(c)} className="opacity-0 group-hover:opacity-100 text-[#52525B] hover:text-[#E60023] transition-all p-1 shrink-0"><Trash2 size={13} /></button>
       )}
     </div>
   );
@@ -125,21 +125,21 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
   return (
     <div data-testid={`comment-thread-${mediaId}`}>
       {locked ? (
-        <div data-testid="comments-locked" className="flex items-center gap-2 text-[#B0B3B8] text-sm bg-[#3A3B3C]/40 border border-[#393A3D] rounded-lg px-4 py-3 mb-3"><Lock size={14} /> Comments are locked on this post.</div>
+        <div data-testid="comments-locked" className="flex items-center gap-2 text-[#A1A1AA] text-sm bg-[#141414]/40 border border-[#1C1C1F] rounded-lg px-4 py-3 mb-3"><Lock size={14} /> Comments are locked on this post.</div>
       ) : user ? (
         <form onSubmit={submitTop} className="flex items-center gap-2 mb-3">
           <Avatar src={user.avatar_url} name={user.username} size={32} />
-          <input data-testid={`comment-input-${mediaId}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a comment…" className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-2 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]" />
-          <button data-testid={`comment-submit-${mediaId}`} disabled={posting || !text.trim()} className="w-9 h-9 rounded-full bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">{posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
+          <input data-testid={`comment-input-${mediaId}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a comment…" className="flex-1 min-w-0 bg-[#141414] rounded-full px-4 py-2 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
+          <button data-testid={`comment-submit-${mediaId}`} disabled={posting || !text.trim()} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">{posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
         </form>
       ) : (
         <button onClick={() => nav("/login")} className="text-sm text-[#4599FF] hover:underline mb-3">Log in to join the conversation</button>
       )}
 
       {comments === null ? (
-        <div className="flex justify-center py-3"><Loader2 className="animate-spin text-[#1877F2]" size={18} /></div>
+        <div className="flex justify-center py-3"><Loader2 className="animate-spin text-[#0066FF]" size={18} /></div>
       ) : tree.tops.length === 0 ? (
-        <p className="text-[#8A8D91] text-sm py-1">No comments yet — be the first.</p>
+        <p className="text-[#52525B] text-sm py-1">No comments yet — be the first.</p>
       ) : (
         <div className="space-y-4">
           {tree.tops.map((c) => (
@@ -147,7 +147,7 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
               <CommentRow c={c} canDelete={canDelete(c)} onLike={like} onReply={setReplyTo} onDelete={del} isTop={c.id === tree.topId} />
               {/* replies */}
               {(tree.byParent[c.id] || []).length > 0 && (
-                <div className="ml-8 pl-3 border-l border-[#393A3D] mt-1">
+                <div className="ml-8 pl-3 border-l border-[#1C1C1F] mt-1">
                   {tree.byParent[c.id].map((r) => (
                     <CommentRow key={r.id} c={r} canDelete={canDelete(r)} onLike={like} onReply={() => setReplyTo(c)} onDelete={del} isReply />
                   ))}
@@ -156,11 +156,11 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
               {/* reply composer */}
               {replyTo?.id === c.id && !locked && (
                 <form onSubmit={submitReply} className="flex items-center gap-2 ml-8 mt-2" data-testid={`reply-form-${c.id}`}>
-                  <CornerDownRight size={15} className="text-[#8A8D91] shrink-0" />
+                  <CornerDownRight size={15} className="text-[#52525B] shrink-0" />
                   <Avatar src={user?.avatar_url} name={user?.username} size={26} />
-                  <input autoFocus data-testid={`reply-input-${c.id}`} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder={`Reply to @${c.username}…`} className="flex-1 min-w-0 bg-[#3A3B3C] rounded-full px-4 py-1.5 text-sm text-[#E4E6EB] placeholder:text-[#8A8D91] focus:outline-none focus:ring-1 focus:ring-[#1877F2]" />
-                  <button data-testid={`reply-submit-${c.id}`} disabled={!replyText.trim()} className="w-8 h-8 rounded-full bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-40 flex items-center justify-center text-white shrink-0"><Send size={14} /></button>
-                  <button type="button" onClick={() => { setReplyTo(null); setReplyText(""); }} className="text-[#8A8D91] text-xs hover:text-[#E4E6EB]">Cancel</button>
+                  <input autoFocus data-testid={`reply-input-${c.id}`} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder={`Reply to @${c.username}…`} className="flex-1 min-w-0 bg-[#141414] rounded-full px-4 py-1.5 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
+                  <button data-testid={`reply-submit-${c.id}`} disabled={!replyText.trim()} className="w-8 h-8 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0"><Send size={14} /></button>
+                  <button type="button" onClick={() => { setReplyTo(null); setReplyText(""); }} className="text-[#52525B] text-xs hover:text-[#FFFFFF]">Cancel</button>
                 </form>
               )}
             </div>

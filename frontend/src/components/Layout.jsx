@@ -14,9 +14,9 @@ import {
 } from "./ui/dropdown-menu";
 
 function Avatar({ src, name, size = 36, testid }) {
-  if (src) return <img data-testid={testid} src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#3A3B3C]" />;
+  if (src) return <img data-testid={testid} src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#141414]" />;
   return (
-    <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full bg-[#1877F2] flex items-center justify-center text-white font-semibold">
+    <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">
       {name?.[0]?.toUpperCase() || "?"}
     </div>
   );
@@ -28,10 +28,10 @@ function HeaderIcon({ to, icon: Icon, label, active, badge }) {
       to={to}
       data-testid={`nav-${label.toLowerCase()}`}
       aria-label={label}
-      className="relative w-11 h-11 md:w-14 md:h-11 rounded-lg flex items-center justify-center transition-colors hover:bg-[#3A3B3C]"
+      className="relative w-11 h-11 md:w-14 md:h-11 rounded-lg flex items-center justify-center transition-colors hover:bg-[#141414]"
     >
-      <Icon size={24} className={active ? "text-[#4599FF]" : "text-[#E4E6EB]"} strokeWidth={active ? 2.4 : 2} />
-      {active && <span className="hidden md:block absolute bottom-0 left-2 right-2 h-[3px] bg-[#1877F2] rounded-full" />}
+      <Icon size={24} className={active ? "text-[#00E5FF]" : "text-[#FFFFFF]"} strokeWidth={active ? 2.4 : 2} />
+      {active && <span className="hidden md:block absolute bottom-0 left-2 right-2 h-[3px] bg-[#00E5FF] rounded-full shadow-[0_0_10px_#00E5FF]" />}
       {badge > 0 && (
         <span data-testid="nav-messages-badge" className="absolute top-1 right-1.5 min-w-[18px] h-[18px] px-1 bg-[#E60023] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
           {badge > 99 ? "99+" : badge}
@@ -41,20 +41,20 @@ function HeaderIcon({ to, icon: Icon, label, active, badge }) {
   );
 }
 
-function SidebarItem({ to, icon: Icon, label, testid, accent = "#1877F2", onClick }) {
+function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClick }) {
   return (
     <NavLink
       to={to}
       onClick={onClick}
       data-testid={testid}
       className={({ isActive }) =>
-        `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive ? "bg-[#3A3B3C]" : "hover:bg-[#3A3B3C]"}`
+        `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive ? "bg-[#141414]" : "hover:bg-[#141414]"}`
       }
     >
       <span className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: `${accent}22` }}>
         <Icon size={20} style={{ color: accent }} />
       </span>
-      <span className="text-[#E4E6EB] font-medium text-[15px]">{label}</span>
+      <span className="text-[#FFFFFF] font-medium text-[15px]">{label}</span>
     </NavLink>
   );
 }
@@ -68,26 +68,26 @@ function LeftSidebar({ onNavigate }) {
   return (
     <nav className="flex flex-col gap-1 px-2 py-4">
       {user && (
-        <SidebarItem to={`/u/${user.username}`} icon={User} label={user.display_name || user.username} testid="sidebar-profile" accent="#1877F2" onClick={onNavigate} />
+        <SidebarItem to={`/u/${user.username}`} icon={User} label={user.display_name || user.username} testid="sidebar-profile" accent="#0066FF" onClick={onNavigate} />
       )}
-      <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#1877F2" onClick={onNavigate} />
+      <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
-      {user && <SidebarItem to="/browser" icon={Globe} label="Live browser" testid="sidebar-browser" accent="#1877F2" onClick={onNavigate} />}
+      {user && <SidebarItem to="/browser" icon={Globe} label="Live browser" testid="sidebar-browser" accent="#0066FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
-      {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#1877F2" onClick={onNavigate} />}
+      {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}
       {user && (user.role === "admin" || user.role === "moderator") && (
         <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" accent="#E60023" onClick={onNavigate} />
       )}
       {tags.length > 0 && (
         <>
-          <div className="h-px bg-[#393A3D] my-3 mx-3" />
-          <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#8A8D91]">Trending kinks</div>
+          <div className="h-px bg-[#1C1C1F] my-3 mx-3" />
+          <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">Trending kinks</div>
           <div className="flex flex-wrap gap-2 px-3 pt-1">
             {tags.map((t) => (
-              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-[#3A3B3C] text-[#E4E6EB] text-xs font-medium hover:bg-[#4E4F50] transition-colors flex items-center gap-1">
+              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors flex items-center gap-1">
                 <Hash size={11} className="text-[#4599FF]" />{t.tag}
               </Link>
             ))}
@@ -111,20 +111,20 @@ function MobileBottomNav({ unread }) {
   const nav = useNavigate();
   const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile" }];
   return (
-    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#242526] border-t border-[#393A3D] z-50 flex justify-around items-center">
+    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0A0A0A] border-t border-[#1C1C1F] z-50 flex justify-around items-center">
       {items.map((it) => {
         const active = it.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(it.to.split("?")[0]) && it.to !== "/";
         const go = (e) => { if (it.auth && !user) { e.preventDefault(); nav("/login"); } };
         if (it.center) {
           return (
-            <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="w-12 h-12 -mt-2 rounded-full bg-[#1877F2] flex items-center justify-center text-white shadow-lg active:scale-95 transition-transform">
+            <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="w-12 h-12 -mt-2 rounded-full bg-[#0066FF] flex items-center justify-center text-white shadow-lg active:scale-95 transition-transform">
               <PlusSquare size={24} />
             </Link>
           );
         }
         return (
           <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="relative flex flex-col items-center justify-center w-14 h-full">
-            <it.icon size={22} className={active ? "text-[#4599FF]" : "text-[#B0B3B8]"} />
+            <it.icon size={22} className={active ? "text-[#4599FF]" : "text-[#A1A1AA]"} />
             {it.badge && unread > 0 && (
               <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 bg-[#E60023] text-white text-[9px] font-bold rounded-full flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>
             )}
@@ -155,8 +155,8 @@ function SuggestedPeople() {
   const visible = people.filter((p) => !followed[p.id]);
   if (visible.length === 0) return null;
   return (
-    <div className="bg-[#242526] border border-[#393A3D] rounded-xl p-4" data-testid="rail-suggested-people">
-      <h3 className="text-[#E4E6EB] font-semibold text-[15px] mb-3 flex items-center gap-2"><Users size={17} className="text-[#1877F2]" /> People to follow</h3>
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4" data-testid="rail-suggested-people">
+      <h3 className="text-[#FFFFFF] font-semibold text-[15px] mb-3 flex items-center gap-2"><Users size={17} className="text-[#0066FF]" /> People to follow</h3>
       <div className="flex flex-col gap-3">
         {visible.map((p) => (
           <div key={p.id} className="flex items-center gap-2" data-testid={`suggested-user-${p.id}`}>
@@ -164,10 +164,10 @@ function SuggestedPeople() {
               <Avatar src={p.avatar_url} name={p.username} size={38} />
             </Link>
             <Link to={`/u/${p.username}`} className="flex-1 min-w-0">
-              <p className="text-[13px] font-semibold text-[#E4E6EB] truncate hover:underline">{p.display_name}</p>
-              <p className="text-[11px] text-[#8A8D91] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
+              <p className="text-[13px] font-semibold text-[#FFFFFF] truncate hover:underline">{p.display_name}</p>
+              <p className="text-[11px] text-[#52525B] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
             </Link>
-            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
+            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
               <UserPlus size={13} /> Follow
             </button>
           </div>
@@ -185,21 +185,21 @@ export function RightRail() {
   return (
     <div className="flex flex-col gap-4 py-4">
       <SuggestedPeople />
-      <div className="bg-[#242526] border border-[#393A3D] rounded-xl p-4">
-        <h3 className="text-[#E4E6EB] font-semibold text-[15px] mb-3 flex items-center gap-2"><Flame size={17} className="text-[#E60023]" /> Trending kinks</h3>
+      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4">
+        <h3 className="text-[#FFFFFF] font-semibold text-[15px] mb-3 flex items-center gap-2"><Flame size={17} className="text-[#E60023]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">
-          {tags.length === 0 && <span className="text-[#8A8D91] text-sm">Nothing trending yet.</span>}
+          {tags.length === 0 && <span className="text-[#52525B] text-sm">Nothing trending yet.</span>}
           {tags.map((t) => (
-            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-[#3A3B3C] text-[#E4E6EB] text-xs font-medium hover:bg-[#4E4F50] transition-colors flex items-center gap-1">
-              #{t.tag}<span className="text-[#8A8D91]">{t.count}</span>
+            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors flex items-center gap-1">
+              #{t.tag}<span className="text-[#52525B]">{t.count}</span>
             </Link>
           ))}
         </div>
       </div>
-      <div className="bg-[#242526] border border-[#393A3D] rounded-xl overflow-hidden">
+      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl overflow-hidden">
         <AdSlot />
       </div>
-      <p className="px-2 text-[11px] text-[#8A8D91] leading-relaxed">
+      <p className="px-2 text-[11px] text-[#52525B] leading-relaxed">
         KinkVault · 18+ only · Upload, tag &amp; discover. All content is user-submitted.
       </p>
     </div>
@@ -222,13 +222,13 @@ function Header({ unread }) {
   const p = loc.pathname;
   const doLogout = async () => { await logout(); nav("/"); };
   return (
-    <header data-testid="app-header" className="sticky top-0 z-50 h-14 bg-[#242526] border-b border-[#393A3D] flex items-center justify-between gap-2 px-2 sm:px-4">
+    <header data-testid="app-header" className="sticky top-0 z-50 h-14 bg-[#0A0A0A] border-b border-[#1C1C1F] flex items-center justify-between gap-2 px-2 sm:px-4">
       {/* left: logo + search */}
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB]"><Menu size={22} /></button>
+        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="flex items-center gap-2 shrink-0">
-          <span className="w-10 h-10 rounded-full bg-[#1877F2] flex items-center justify-center"><Flame size={22} className="text-white" fill="white" /></span>
-          <span className="hidden sm:inline font-bold text-xl text-[#E4E6EB] tracking-tight">Kink<span className="text-[#4599FF]">Vault</span></span>
+          <span className="w-10 h-10 rounded-full bg-[#0066FF] flex items-center justify-center"><Flame size={22} className="text-white" fill="white" /></span>
+          <span className="hidden sm:inline font-bold text-xl tracking-tight text-[#FFFFFF]">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
         </Link>
         <div className="hidden sm:block max-w-[260px] w-full ml-1"><SearchBox variant="nav" /></div>
       </div>
@@ -247,33 +247,33 @@ function Header({ unread }) {
           <>
           <NotificationBell />
           <DropdownMenu>
-            <DropdownMenuTrigger data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#1877F2]">
+            <DropdownMenuTrigger data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#0066FF]">
               <Avatar src={user.avatar_url} name={user.username} size={40} testid="account-avatar" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="bg-[#242526] border-[#393A3D] text-[#E4E6EB] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
+            <DropdownMenuContent align="end" className="bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
               <DropdownMenuItem asChild>
-                <Link to={`/u/${user.username}`} data-testid="menu-profile" className="cursor-pointer focus:bg-[#3A3B3C]"><User size={16} className="mr-2" /> Your Profile</Link>
+                <Link to={`/u/${user.username}`} data-testid="menu-profile" className="cursor-pointer focus:bg-[#141414]"><User size={16} className="mr-2" /> Your Profile</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link to="/upload" data-testid="menu-upload" className="cursor-pointer focus:bg-[#3A3B3C]"><UploadIcon size={16} className="mr-2" /> Upload</Link>
+                <Link to="/upload" data-testid="menu-upload" className="cursor-pointer focus:bg-[#141414]"><UploadIcon size={16} className="mr-2" /> Upload</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-[#3A3B3C]"><Link2 size={16} className="mr-2" /> Import</Link>
+                <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-[#141414]"><Link2 size={16} className="mr-2" /> Import</Link>
               </DropdownMenuItem>
               {(user.role === "admin" || user.role === "moderator") && (
                 <DropdownMenuItem asChild>
-                  <Link to="/admin" data-testid="menu-admin" className="cursor-pointer focus:bg-[#3A3B3C]"><Shield size={16} className="mr-2" /> {user.role === "admin" ? "Admin panel" : "Moderator"}</Link>
+                  <Link to="/admin" data-testid="menu-admin" className="cursor-pointer focus:bg-[#141414]"><Shield size={16} className="mr-2" /> {user.role === "admin" ? "Admin panel" : "Moderator"}</Link>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator className="bg-[#393A3D]" />
-              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-[#3A3B3C] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
+              <DropdownMenuSeparator className="bg-[#1C1C1F]" />
+              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-[#141414] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           </>
         ) : (
           <>
-            <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-md text-[#E4E6EB] font-semibold hover:bg-[#3A3B3C] transition-colors text-sm">Log in</Link>
-            <Link to="/register" data-testid="header-join" className="px-4 py-2 rounded-md bg-[#1877F2] hover:bg-[#166FE5] text-white font-semibold transition-colors text-sm">Join</Link>
+            <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-md text-[#FFFFFF] font-semibold hover:bg-[#141414] transition-colors text-sm">Log in</Link>
+            <Link to="/register" data-testid="header-join" className="px-4 py-2 rounded-md bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold transition-colors text-sm">Join</Link>
           </>
         )}
       </div>
@@ -282,9 +282,9 @@ function Header({ unread }) {
       {drawer && (
         <div className="lg:hidden fixed inset-0 z-[60]" data-testid="mobile-drawer">
           <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
-          <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#242526] border-r border-[#393A3D] overflow-y-auto animate-in slide-in-from-left duration-200">
-            <div className="h-14 flex items-center px-4 border-b border-[#393A3D]">
-              <span className="font-bold text-lg text-[#E4E6EB]">Kink<span className="text-[#4599FF]">Vault</span></span>
+          <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0A0A0A] border-r border-[#1C1C1F] overflow-y-auto animate-in slide-in-from-left duration-200">
+            <div className="h-14 flex items-center px-4 border-b border-[#1C1C1F]">
+              <span className="font-bold text-lg text-[#FFFFFF]">Kink<span className="text-[#4599FF]">Vault</span></span>
             </div>
             <LeftSidebar onNavigate={() => setDrawer(false)} />
           </div>
@@ -307,7 +307,7 @@ export default function Layout({ children }) {
   }, [user]);
 
   return (
-    <div className="min-h-screen bg-[#18191A]">
+    <div className="min-h-screen bg-[#020202]">
       <Header unread={unread} />
       <div className="max-w-[1600px] mx-auto flex">
         <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar">

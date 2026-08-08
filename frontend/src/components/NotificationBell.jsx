@@ -21,7 +21,7 @@ const ICON = {
   comment: { Icon: MessageCircle, color: "#4599FF" },
   reply: { Icon: MessageCircle, color: "#4599FF" },
   follow: { Icon: UserPlus, color: "#31A24C" },
-  message: { Icon: MessageSquare, color: "#1877F2" },
+  message: { Icon: MessageSquare, color: "#0066FF" },
   mention: { Icon: AtSign, color: "#A855F7" },
 };
 
@@ -69,7 +69,7 @@ export default function NotificationBell() {
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
-      <DropdownMenuTrigger data-testid="notif-bell" className="relative w-10 h-10 rounded-full hover:bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB] outline-none focus:ring-2 focus:ring-[#1877F2]">
+      <DropdownMenuTrigger data-testid="notif-bell" className="relative w-10 h-10 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF] outline-none focus:ring-2 focus:ring-[#0066FF]">
         <Bell size={21} />
         {unread > 0 && (
           <span data-testid="notif-badge" className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 bg-[#E60023] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
@@ -77,18 +77,18 @@ export default function NotificationBell() {
           </span>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="bg-[#242526] border-[#393A3D] text-[#E4E6EB] w-[360px] max-w-[calc(100vw-1rem)] p-0 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#393A3D]">
+      <DropdownMenuContent align="end" className="bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] w-[360px] max-w-[calc(100vw-1rem)] p-0 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#1C1C1F]">
           <span className="font-bold text-lg">Notifications</span>
           <button data-testid="notif-mark-all" onClick={markAll} className="text-xs text-[#4599FF] hover:underline flex items-center gap-1"><CheckCheck size={13} /> Mark all read</button>
         </div>
         <div className="max-h-[70vh] overflow-y-auto custom-scrollbar">
           {loading ? (
-            <div className="flex justify-center py-8"><Loader2 className="animate-spin text-[#1877F2]" size={22} /></div>
+            <div className="flex justify-center py-8"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
           ) : items.length === 0 ? (
             <div className="text-center py-10 px-4">
-              <Bell size={26} className="text-[#4E4F50] mx-auto mb-2" />
-              <p className="text-[#8A8D91] text-sm">No notifications yet.</p>
+              <Bell size={26} className="text-[#2A2A2E] mx-auto mb-2" />
+              <p className="text-[#52525B] text-sm">No notifications yet.</p>
             </div>
           ) : (
             items.map((n) => {
@@ -99,25 +99,25 @@ export default function NotificationBell() {
                   key={n.id}
                   data-testid={`notif-item-${n.id}`}
                   onClick={() => clickItem(n)}
-                  className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[#3A3B3C] ${n.read ? "" : "bg-[#1877F2]/10"}`}
+                  className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[#141414] ${n.read ? "" : "bg-[#0066FF]/10"}`}
                 >
                   <div className="relative shrink-0">
                     {n.actor_avatar ? (
-                      <img src={avatarSrc(n.actor_avatar)} alt="" className="w-11 h-11 rounded-full object-cover bg-[#3A3B3C]" />
+                      <img src={avatarSrc(n.actor_avatar)} alt="" className="w-11 h-11 rounded-full object-cover bg-[#141414]" />
                     ) : (
-                      <div className="w-11 h-11 rounded-full bg-[#3A3B3C] flex items-center justify-center text-[#E4E6EB] font-semibold">{n.actor_username?.[0]?.toUpperCase()}</div>
+                      <div className="w-11 h-11 rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF] font-semibold">{n.actor_username?.[0]?.toUpperCase()}</div>
                     )}
-                    <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#242526]" style={{ background: cfg.color }}>
+                    <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-[#0A0A0A]" style={{ background: cfg.color }}>
                       <Ic size={11} className="text-white" fill={cfg.fill ? "white" : "none"} />
                     </span>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-[#E4E6EB] leading-snug">
+                    <p className="text-sm text-[#FFFFFF] leading-snug">
                       <span className="font-semibold">@{n.actor_username}</span> {n.text}
                     </p>
-                    <span className="text-[11px] text-[#8A8D91]">{timeAgo(n.created_at)}</span>
+                    <span className="text-[11px] text-[#52525B]">{timeAgo(n.created_at)}</span>
                   </div>
-                  {!n.read && <span className="w-2.5 h-2.5 rounded-full bg-[#1877F2] shrink-0" />}
+                  {!n.read && <span className="w-2.5 h-2.5 rounded-full bg-[#0066FF] shrink-0" />}
                 </button>
               );
             })

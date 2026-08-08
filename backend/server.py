@@ -2319,6 +2319,75 @@ async def admin_stats(staff: dict = Depends(require_staff)):
         "comments": await db.comments.count_documents({}),
     }
 
+@api_router.get("/admin/system-stats")
+async def admin_system_stats(staff: dict = Depends(require_staff)):
+    """Live VM resource usage (CPU / memory / disk / network / uptime + this process)."""
+    import psutil
+    import time as _time
+
+    def _collect():
+        p = psutil.Process()
+        with p.oneshot():
+            proc_rss = p.memory_info().rss
+            proc_cpu = p.cpu_percent(interval=None)
+            proc_threads = p.num_threads()
+        cpu_percent = psutil.cpu_percent(interval=0.4)
+        try:
+            per_cpu = psutil.cpu_percent(interval=None, percpu=True)
+        except Exception:
+            per_cpu = []
+        vm = psutil.virtual_memory()
+        sm = psutil.swap_memory()
+        du = psutil.disk_usage("/")
+        try:
+            load = list(psutil.getloadavg())
+        except Exception:
+            load = [0, 0, 0]
+        try:
+            nio = psutil.net_io_counters()
+            net = {"sent_mb": round(nio.bytes_sent / 1048576, 1), "recv_mb": round(nio.bytes_recv / 1048576, 1)}
+        except Exception:
+            net = {"sent_mb": 0, "recv_mb": 0}
+        boot = psutil.boot_time()
+        return {
+            "cpu": {
+                "percent": cpu_percent,
+                "cores": psutil.cpu_count(logical=True) or 1,
+                "physical_cores": psutil.cpu_count(logical=False) or 1,
+                "load": [round(x, 2) for x in load],
+                "per_core": [round(x, 1) for x in per_cpu],
+            },
+            "memory": {
+                "total_gb": round(vm.total / 1073741824, 2),
+                "used_gb": round(vm.used / 1073741824, 2),
+                "available_gb": round(vm.available / 1073741824, 2),
+                "percent": vm.percent,
+            },
+            "swap": {"total_gb": round(sm.total / 1073741824, 2), "percent": sm.percent},
+            "disk": {
+                "total_gb": round(du.total / 1073741824, 2),
+                "used_gb": round(du.used / 1073741824, 2),
+                "free_gb": round(du.free / 1073741824, 2),
+                "percent": du.percent,
+            },
+            "network": net,
+            "uptime_seconds": int(_time.time() - boot),
+            "process": {
+                "rss_mb": round(proc_rss / 1048576, 1),
+                "cpu_percent": proc_cpu,
+                "threads": proc_threads,
+            },
+        }
+
+    stats = await run_in_threadpool(_collect)
+    stats["db"] = {
+        "media": await db.media.count_documents({"is_deleted": {"$ne": True}}),
+        "users": await db.users.count_documents({}),
+        "import_jobs_running": await db.import_jobs.count_documents({"status": "running"}),
+    }
+    stats["server_time"] = datetime.now(timezone.utc).isoformat()
+    return stats
+
 @api_router.get("/admin/media")
 async def admin_list_media(staff: dict = Depends(require_staff), q: Optional[str] = None,
                            filter: str = "all", limit: int = 200):

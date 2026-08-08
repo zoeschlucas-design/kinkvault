@@ -64,18 +64,18 @@ export default function PostCard({ item: initial }) {
   const name = item.author_username;
 
   return (
-    <article data-testid={`post-card-${item.id}`} className="bg-[#242526] border border-[#393A3D] rounded-xl overflow-hidden mb-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
+    <article data-testid={`post-card-${item.id}`} className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl overflow-hidden mb-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
       {/* header */}
       <div className="flex items-center justify-between p-3 sm:p-4">
         <Link to={`/u/${name}`} data-testid={`post-author-${item.id}`} className="flex items-center gap-3 group min-w-0">
           {item.author_avatar ? (
-            <img src={avatarSrc(item.author_avatar)} alt={name} className="w-10 h-10 rounded-full object-cover bg-[#3A3B3C]" />
+            <img src={avatarSrc(item.author_avatar)} alt={name} className="w-10 h-10 rounded-full object-cover bg-[#141414]" />
           ) : (
-            <div className="w-10 h-10 rounded-full bg-[#1877F2] flex items-center justify-center text-white font-semibold">{name?.[0]?.toUpperCase()}</div>
+            <div className="w-10 h-10 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">{name?.[0]?.toUpperCase()}</div>
           )}
           <div className="min-w-0">
-            <p className="text-[#E4E6EB] font-semibold text-[15px] leading-tight truncate group-hover:underline">@{name}</p>
-            <p className="text-[#8A8D91] text-xs flex items-center gap-1.5">
+            <p className="text-[#FFFFFF] font-semibold text-[15px] leading-tight truncate group-hover:underline">@{name}</p>
+            <p className="text-[#52525B] text-xs flex items-center gap-1.5">
               {timeAgo(item.created_at)}
               {item.category && <span className="text-[#4599FF]">· {item.category}</span>}
             </p>
@@ -91,9 +91,9 @@ export default function PostCard({ item: initial }) {
       {/* title / caption */}
       {(item.title || item.ai_caption || item.description) && (
         <div className="px-3 sm:px-4 pb-3">
-          {item.title && <h2 className="text-[#E4E6EB] font-semibold text-lg leading-snug">{item.title}</h2>}
+          {item.title && <h2 className="text-[#FFFFFF] font-semibold text-lg leading-snug">{item.title}</h2>}
           {(item.description || item.ai_caption) && (
-            <p className="text-[#B0B3B8] text-sm mt-1 leading-relaxed">{item.description || item.ai_caption}</p>
+            <p className="text-[#A1A1AA] text-sm mt-1 leading-relaxed">{item.description || item.ai_caption}</p>
           )}
         </div>
       )}
@@ -132,13 +132,13 @@ export default function PostCard({ item: initial }) {
       {item.tags?.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 sm:px-4 pt-3">
           {item.tags.slice(0, 6).map((t) => (
-            <Link key={t} to={`/explore?tag=${t}`} className="px-2.5 py-1 rounded-full bg-[#3A3B3C] text-[#E4E6EB] text-xs font-medium hover:bg-[#4E4F50] transition-colors">#{t}</Link>
+            <Link key={t} to={`/explore?tag=${t}`} className="px-2.5 py-1 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors">#{t}</Link>
           ))}
         </div>
       )}
 
       {/* counts */}
-      <div className="flex items-center justify-between px-4 pt-3 pb-1 text-[#8A8D91] text-[13px]">
+      <div className="flex items-center justify-between px-4 pt-3 pb-1 text-[#52525B] text-[13px]">
         <span className="flex items-center gap-1">{item.likes_count > 0 && (<><Heart size={13} className="text-[#E60023]" fill="#E60023" /> {item.likes_count}</>)}</span>
         <span className="flex items-center gap-3">
           {item.comments_count > 0 && <span>{item.comments_count} comments</span>}
@@ -147,20 +147,20 @@ export default function PostCard({ item: initial }) {
       </div>
 
       {/* action bar */}
-      <div className="flex items-center justify-between px-2 py-1 mx-2 border-t border-[#393A3D]">
-        <button data-testid={`post-like-${item.id}`} onClick={like} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm ${item.liked ? "text-[#E60023]" : "text-[#B0B3B8]"}`}>
+      <div className="flex items-center justify-between px-2 py-1 mx-2 border-t border-[#1C1C1F]">
+        <button data-testid={`post-like-${item.id}`} onClick={like} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm ${item.liked ? "text-[#E60023]" : "text-[#A1A1AA]"}`}>
           <Heart size={19} fill={item.liked ? "#E60023" : "none"} /> Like
         </button>
-        <button data-testid={`post-comment-${item.id}`} onClick={() => setShowComments((s) => !s)} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm ${showComments ? "text-[#4599FF]" : "text-[#B0B3B8]"}`}>
+        <button data-testid={`post-comment-${item.id}`} onClick={() => setShowComments((s) => !s)} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm ${showComments ? "text-[#4599FF]" : "text-[#A1A1AA]"}`}>
           <MessageCircle size={19} /> Comment
         </button>
-        <button data-testid={`post-share-${item.id}`} onClick={share} className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#3A3B3C] transition-colors font-semibold text-sm text-[#B0B3B8]">
+        <button data-testid={`post-share-${item.id}`} onClick={share} className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm text-[#A1A1AA]">
           <Share2 size={19} /> Share
         </button>
       </div>
 
       {showComments && (
-        <div className="border-t border-[#393A3D] px-3 sm:px-4 py-3" data-testid={`comments-section-${item.id}`}>
+        <div className="border-t border-[#1C1C1F] px-3 sm:px-4 py-3" data-testid={`comments-section-${item.id}`}>
           <CommentThread mediaId={item.id} onCountChange={changeCount} />
         </div>
       )}
