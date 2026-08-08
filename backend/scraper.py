@@ -194,6 +194,7 @@ def preview(url: str, cookies_text=None, limit: int = 30, username=None, passwor
         "quiet": True, "skip_download": True, "ignoreerrors": True,
         "noprogress": True, "playlistend": limit, "http_headers": {"User-Agent": _UA},
         "extract_flat": "in_playlist",
+        "socket_timeout": 30, "retries": 2, "extractor_retries": 1,
     }
     if cookiefile:
         opts["cookiefile"] = cookiefile
@@ -295,6 +296,7 @@ def download_media(item: dict, cookies_text=None, dest_dir=None, username=None, 
         "quiet": True, "noprogress": True, "ignoreerrors": True,
         "outtmpl": outtmpl, "format": "best[ext=mp4]/mp4/bestvideo+bestaudio/best",
         "merge_output_format": "mp4", "http_headers": {"User-Agent": _UA},
+        "socket_timeout": 30, "retries": 2, "fragment_retries": 2, "extractor_retries": 1,
     }
     ff = _ffmpeg_location()
     if ff:

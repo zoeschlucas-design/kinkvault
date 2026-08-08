@@ -1230,6 +1230,43 @@ async def list_import_jobs(user: dict = Depends(get_current_user), limit: int = 
     cur = db.import_jobs.find({"user_id": str(user["_id"])}).sort("created_at", -1).limit(min(limit, 20))
     return [_serialize_job(j) async for j in cur]
 
+@api_router.post("/import-jobs/{job_id}/cancel")
+async def cancel_import_job(job_id: str, user: dict = Depends(get_current_user)):
+    """Force-stop a running import. The worker checks this flag between items and
+    aborts; yt-dlp's socket timeout ensures a single stuck download can't hang."""
+    try:
+        j = await db.import_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j:
+        raise HTTPException(status_code=404, detail="Import job not found")
+    if j.get("user_id") != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    if j.get("status") in ("completed", "cancelled", "failed"):
+        return {"ok": True, "status": j.get("status")}
+    # If the job hasn't updated in a while its worker is stuck/dead — finalize it
+    # directly. Otherwise flag it and let the live worker stop after the current item.
+    stale = False
+    try:
+        last = datetime.fromisoformat(j.get("updated_at") or j.get("created_at"))
+        stale = (datetime.now(timezone.utc) - last).total_seconds() > 120
+    except Exception:
+        stale = True
+    new_status = "cancelled" if stale else "cancelling"
+    await db.import_jobs.update_one({"_id": ObjectId(job_id)},
+        {"$set": {"cancel_requested": True, "status": new_status,
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True, "status": new_status}
+
+@api_router.post("/admin/import-jobs/stop-all")
+async def admin_stop_all_imports(admin: dict = Depends(require_admin)):
+    """Admin: flag every running/queued import for cancellation (frees resources)."""
+    r = await db.import_jobs.update_many(
+        {"status": {"$in": ["running", "cancelling"]}},
+        {"$set": {"cancel_requested": True, "status": "cancelling",
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True, "flagged": r.modified_count}
+
 class PageScanReq(BaseModel):
     url: str
     cookies: Optional[str] = None
@@ -1464,7 +1501,17 @@ def _scrape_import_job(items, cookies, tags, user_id, username, private=False, s
             upd["$inc"] = inc
         sync.import_jobs.update_one({"_id": job_oid}, upd)
 
+    def _is_cancelled():
+        if not job_oid:
+            return False
+        j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1, "status": 1})
+        return bool(j and (j.get("cancel_requested") or j.get("status") in ("cancelling", "cancelled")))
+
     for i, it in enumerate(items):
+        if _is_cancelled():
+            _job_set({"status": "cancelled"})
+            logger.info(f"URL import job {job_id} cancelled at item {i}/{len(items)}")
+            return
         tmpdir = tempfile.mkdtemp(prefix="urlimp_")
         _job_item(i, "downloading")
         try:
@@ -3554,6 +3601,18 @@ async def startup():
     await db.notifications.create_index([("user_id", 1), ("read", 1)])
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.comments.create_index([("media_id", 1), ("parent_id", 1)])
+    await db.saved.create_index([("user_id", 1), ("media_id", 1)], unique=True)
+    await db.password_resets.create_index("token_hash")
+    await db.email_verifications.create_index("token_hash")
+    # Any import jobs still "running"/"cancelling" at startup are orphans — their
+    # background workers died with the previous process. Mark them stopped so they
+    # stop showing as active and stop counting against resources.
+    orphaned = await db.import_jobs.update_many(
+        {"status": {"$in": ["running", "cancelling"]}},
+        {"$set": {"status": "cancelled", "cancelled_reason": "server restart",
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    if orphaned.modified_count:
+        logger.info(f"startup: cleared {orphaned.modified_count} orphaned import job(s)")
     await seed_admin()
     try:
         init_storage()

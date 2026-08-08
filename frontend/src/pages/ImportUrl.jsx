@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag, StopCircle } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -46,7 +46,7 @@ export default function ImportUrl() {
   useEffect(() => {
     api.get("/import-jobs", { params: { limit: 5 } })
       .then(({ data }) => {
-        const running = (data || []).find((j) => j.status === "running");
+        const running = (data || []).find((j) => ["running", "cancelling"].includes(j.status));
         if (running) { setJob(running); setJobId(running.id); }
       })
       .catch(() => {});
@@ -56,18 +56,34 @@ export default function ImportUrl() {
   useEffect(() => {
     if (!jobId) return;
     let stop = false;
+    const done = (s) => ["completed", "cancelled", "failed"].includes(s);
     const tick = async () => {
       try {
         const { data } = await api.get(`/import-jobs/${jobId}`);
         if (stop) return;
         setJob(data);
-        if (data.status === "completed") return;
+        if (done(data.status)) return;
       } catch { /* ignore transient */ }
       if (!stop) setTimeout(tick, 1500);
     };
     tick();
     return () => { stop = true; };
   }, [jobId]);
+
+  const [cancelling, setCancelling] = useState(false);
+  const forceStop = async () => {
+    if (!jobId) return;
+    setCancelling(true);
+    try {
+      await api.post(`/import-jobs/${jobId}/cancel`);
+      toast.success("Stopping import… it'll halt after the current item");
+      setJob((j) => (j ? { ...j, status: "cancelling" } : j));
+    } catch {
+      toast.error("Couldn't stop the import");
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
   const switchMode = (m) => { setMode(m); reset(); };
@@ -246,16 +262,29 @@ export default function ImportUrl() {
       {job && (
         <div className="border border-[#1C1C1F] bg-[#0A0A0A] mb-6" data-testid="import-progress-panel">
           <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1C1C1F]">
-            <div className="flex items-center gap-2">
-              {job.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" /> : <Loader2 size={18} className="animate-spin text-[#0066FF]" />}
+            <div className="flex items-center gap-2 min-w-0">
+              {job.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" />
+                : job.status === "cancelled" ? <XCircle size={18} className="text-[#e57373]" />
+                : <Loader2 size={18} className="animate-spin text-[#0066FF]" />}
               <span className="font-heading uppercase tracking-widest text-xs text-white">
-                {job.status === "completed" ? "Import finished" : "Importing…"}
+                {job.status === "completed" ? "Import finished"
+                  : job.status === "cancelled" ? "Import stopped"
+                  : job.status === "cancelling" ? "Stopping…"
+                  : "Importing…"}
               </span>
               <span className="font-mono text-[11px] text-[#A1A1AA]" data-testid="import-progress-count">
                 {job.done + job.failed} / {job.total} done{job.failed ? ` · ${job.failed} failed` : ""}
               </span>
             </div>
-            <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#52525B] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
+            <div className="flex items-center gap-3 shrink-0">
+              {["running", "cancelling"].includes(job.status) && (
+                <button onClick={forceStop} disabled={cancelling || job.status === "cancelling"} data-testid="import-force-stop"
+                  className="flex items-center gap-1.5 bg-[#e5484d] text-white font-heading uppercase tracking-widest text-[10px] px-3 py-1.5 rounded-md hover:bg-[#d13438] transition-colors disabled:opacity-50">
+                  <StopCircle size={13} /> {job.status === "cancelling" ? "Stopping…" : "Force stop"}
+                </button>
+              )}
+              <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#52525B] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
+            </div>
           </div>
           <div className="px-4 pt-3">
             <div className="h-1.5 bg-[#1C1C1F] rounded-full overflow-hidden">
@@ -274,7 +303,7 @@ export default function ImportUrl() {
               </div>
             ))}
           </div>
-          {job.status === "completed" && user && (
+          {["completed", "cancelled"].includes(job.status) && user && (job.done > 0) && (
             <div className="px-4 py-3 border-t border-[#1C1C1F]">
               <button onClick={() => nav(job.private ? `/u/${user.username}` : "/explore")} data-testid="import-progress-view" className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 hover:bg-[#0055CC] transition-colors flex items-center gap-2">
                 <Check size={14} /> View imported {job.private ? "drafts" : "media"}
