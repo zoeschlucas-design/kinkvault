@@ -13,6 +13,7 @@ import re
 import bcrypt
 import jwt
 import requests
+import resend
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional, Annotated
 
@@ -35,6 +36,12 @@ from bson import ObjectId, Binary
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
+
+# Transactional email (Resend) — used for password-reset emails.
+RESEND_API_KEY = os.environ.get('RESEND_API_KEY', '')
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'no-reply@kinkvault.online')
+if RESEND_API_KEY:
+    resend.api_key = RESEND_API_KEY
 
 _sync_client = None
 def sync_db():
@@ -3060,6 +3067,105 @@ async def download_chat_file(path: str, request: Request):
 @api_router.get("/")
 async def root():
     return {"message": "KinkVault API"}
+
+@api_router.get("/health")
+async def health():
+    return {"ok": True}
+
+# ---------------------------------------------------------------------------
+# Password reset (forgot password) — Resend transactional email
+# ---------------------------------------------------------------------------
+class ForgotPasswordReq(BaseModel):
+    email: EmailStr
+
+class ResetPasswordReq(BaseModel):
+    token: str
+    password: str
+
+def _send_email_sync(to: str, subject: str, html: str):
+    return resend.Emails.send({"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": html})
+
+def _reset_email_html(name: str, link: str) -> str:
+    return f"""\
+<div style="background:#020202;padding:32px 0;font-family:Arial,Helvetica,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+    <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#0A0A0A;border:1px solid #1C1C1F;border-radius:16px;overflow:hidden;">
+      <tr><td style="padding:28px 32px 8px;">
+        <div style="font-size:22px;font-weight:800;letter-spacing:-0.5px;color:#ffffff;">KINK<span style="color:#00E5FF;">VAULT</span></div>
+      </td></tr>
+      <tr><td style="padding:8px 32px 0;">
+        <h1 style="color:#ffffff;font-size:20px;margin:16px 0 8px;">Reset your password</h1>
+        <p style="color:#A1A1AA;font-size:14px;line-height:1.6;margin:0 0 20px;">Hi {name}, we got a request to reset your KinkVault password. Tap the button below to set a new one. This link expires in 30 minutes.</p>
+        <a href="{link}" style="display:inline-block;background:#00E5FF;color:#000000;font-weight:700;text-decoration:none;padding:13px 28px;border-radius:10px;font-size:14px;">Reset password</a>
+        <p style="color:#52525B;font-size:12px;line-height:1.6;margin:22px 0 0;">If the button doesn't work, paste this link into your browser:<br><a href="{link}" style="color:#00E5FF;word-break:break-all;">{link}</a></p>
+        <p style="color:#52525B;font-size:12px;line-height:1.6;margin:18px 0 0;">Didn't request this? You can safely ignore this email — your password won't change.</p>
+      </td></tr>
+      <tr><td style="padding:24px 32px 28px;">
+        <div style="border-top:1px solid #1C1C1F;padding-top:16px;color:#52525B;font-size:11px;">KinkVault · 18+ only</div>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</div>"""
+
+def _origin_from_request(request: Request) -> str:
+    origin = request.headers.get("origin") or request.headers.get("referer") or "https://kinkvault.online"
+    try:
+        from urllib.parse import urlparse
+        p = urlparse(origin)
+        if p.scheme and p.netloc:
+            return f"{p.scheme}://{p.netloc}"
+    except Exception:
+        pass
+    return origin.rstrip("/")
+
+@api_router.post("/auth/forgot-password")
+async def forgot_password(req: ForgotPasswordReq, request: Request):
+    """Emails a single-use, 30-min reset link. Always returns ok so we never
+    reveal which emails are registered."""
+    email = req.email.lower().strip()
+    user = await db.users.find_one({"email": email})
+    resp = {"ok": True}
+    if user and not user.get("banned"):
+        raw = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw.encode()).hexdigest()
+        expires = datetime.now(timezone.utc) + timedelta(minutes=30)
+        await db.password_resets.insert_one({
+            "user_id": str(user["_id"]),
+            "token_hash": token_hash,
+            "expires_at": expires.isoformat(),
+            "used": False,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        link = f"{_origin_from_request(request)}/reset-password?token={raw}"
+        if RESEND_API_KEY:
+            html = _reset_email_html(user.get("display_name") or user.get("username") or "there", link)
+            try:
+                await run_in_threadpool(_send_email_sync, email, "Reset your KinkVault password", html)
+            except Exception as e:
+                logger.error(f"reset email failed: {e}")
+        else:
+            # Dev/preview convenience: no email provider configured -> surface the link.
+            logger.warning("RESEND_API_KEY not set — reset link: %s", link)
+            resp["dev_reset_link"] = link
+    return resp
+
+@api_router.post("/auth/reset-password")
+async def reset_password(req: ResetPasswordReq):
+    if len(req.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    token_hash = hashlib.sha256(req.token.encode()).hexdigest()
+    rec = await db.password_resets.find_one({"token_hash": token_hash})
+    if not rec or rec.get("used"):
+        raise HTTPException(status_code=400, detail="This reset link is invalid or has already been used.")
+    try:
+        exp = datetime.fromisoformat(rec["expires_at"])
+    except Exception:
+        exp = datetime.now(timezone.utc) - timedelta(seconds=1)
+    if exp < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="This reset link has expired. Please request a new one.")
+    await db.users.update_one({"_id": ObjectId(rec["user_id"])}, {"$set": {"password_hash": hash_password(req.password)}})
+    await db.password_resets.update_one({"_id": rec["_id"]}, {"$set": {"used": True, "used_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True}
 
 # ---------------------------------------------------------------------------
 # Startup

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/context/AuthContext";
 import AgeGate from "@/components/AgeGate";
+import ConnectionGuard from "@/components/ConnectionGuard";
 import Layout from "@/components/Layout";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Feed from "@/pages/Feed";
@@ -44,10 +45,13 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <AgeGate />
+        <ConnectionGuard />
         <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#242526", border: "1px solid #393A3D", color: "#E4E6EB", borderRadius: 12 } }} />
         <Routes>
           <Route path="/login" element={<Auth mode="login" />} />
           <Route path="/register" element={<Auth mode="register" />} />
+          <Route path="/forgot-password" element={<Auth mode="forgot" />} />
+          <Route path="/reset-password" element={<Auth mode="reset" />} />
           <Route path="/auth/callback" element={<OAuthCallback />} />
           <Route path="/*" element={<Shell />} />
         </Routes>
