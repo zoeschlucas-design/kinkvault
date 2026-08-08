@@ -292,3 +292,8 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Admin UI (Admin.jsx SystemPanel > CompressionCard, testids admin-compress-card, compress-start, compress-progress): shows Total Saved / Compressed / Pending / Library + a "Compress library" button + live progress bar. fmtBytes helper added.
 - VERIFIED on preview: backfill ran over 48 items -> 11 shrunk, 92.8 MB freed; a 118MB video -> 20.8MB (82% smaller) and still streams (HTTP 206, video/mp4, seekable); a compressed image serves image/jpeg. Compile clean (had to import lucide Check + Archive).
 - STATUS: Goes live on redeploy. User can then run "Compress library" from Admin > System on the ~500+ production items.
+
+### 2026-08-08 — Stats black-page fix + compression on ALL ingestion paths
+- FIX (P0, production black stats page): Admin.jsx SystemPanel/CompressionCard used lucide `Archive` and `Check` that weren't imported -> "Archive is not defined" / "Check is not defined" ReferenceError crashed the /admin System tab a second after load (the buggy build reached production). Added both to the lucide import. Verified preview System tab stable 14s+, no overlay. (The `adsbyjuicy` pageerror is the JuicyAds script, unrelated/harmless.)
+- COMPRESSION COVERAGE: Previously only chunked upload + page-import(video) ran compression. Now every ingestion path routes videos through process_video_media and images through process_image_media: direct POST /media, chunked upload/complete, page_import, URL import (yt-dlp /scrape/import — the main bulk-video path, was UNcompressed before), and gdrive_import. Import workers are sync (call process_*_media directly). Verified backend healthy after change.
+- Both fixes go live on redeploy.

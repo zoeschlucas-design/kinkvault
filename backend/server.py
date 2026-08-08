@@ -1018,10 +1018,8 @@ async def upload_media(
         background_tasks.add_task(process_video_media, str(res.inserted_id),
                                  str(user["_id"]), result["path"], ext)
     else:
-        background_tasks.add_task(generate_and_store_thumb, str(res.inserted_id),
-                                 str(user["_id"]), media_type, result["path"], ext)
-        background_tasks.add_task(analyze_media_ai, str(res.inserted_id),
-                                 result["path"], media_type, ext)
+        background_tasks.add_task(process_image_media, str(res.inserted_id),
+                                 str(user["_id"]), result["path"], ext)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
     return out
@@ -1297,13 +1295,9 @@ def _page_import_job(urls, cookies, tags, user_id, username, private, source_url
                     logger.error(f"Page import video processing failed for {mid}: {e}")
             else:
                 try:
-                    generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+                    process_image_media(mid, user_id, result["path"], ext)
                 except Exception as e:
-                    logger.error(f"Page import thumb failed for {mid}: {e}")
-                try:
-                    analyze_media_ai(mid, result["path"], mtype, ext)
-                except Exception as e:
-                    logger.error(f"Page import AI failed for {mid}: {e}")
+                    logger.error(f"Page import image processing failed for {mid}: {e}")
             logger.info(f"Page import OK: {mid} ({mtype}) from {u}")
         except Exception as e:
             logger.error(f"Page import failed for {u}: {e}")
@@ -1502,13 +1496,12 @@ def _scrape_import_job(items, cookies, tags, user_id, username, private=False, s
             res = sync.media.insert_one(doc)
             mid = str(res.inserted_id)
             try:
-                generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+                if mtype == "video":
+                    process_video_media(mid, user_id, result["path"], ext)
+                else:
+                    process_image_media(mid, user_id, result["path"], ext)
             except Exception as e:
-                logger.error(f"URL import thumb failed for {mid}: {e}")
-            try:
-                analyze_media_ai(mid, result["path"], mtype, ext)
-            except Exception as e:
-                logger.error(f"URL import AI failed for {mid}: {e}")
+                logger.error(f"URL import processing failed for {mid}: {e}")
             logger.info(f"URL import OK: {mid} ({mtype}) from {it.get('webpage_url') or it.get('source')}")
             _job_item(i, "done", media_id=mid, inc={"done": 1})
         except Exception as e:
@@ -1593,13 +1586,12 @@ def _drive_import_job(items, tags, user_id, username, private=False):
             res = sync.media.insert_one(doc)
             mid = str(res.inserted_id)
             try:
-                generate_and_store_thumb(mid, user_id, mtype, result["path"], ext)
+                if mtype == "video":
+                    process_video_media(mid, user_id, result["path"], ext)
+                else:
+                    process_image_media(mid, user_id, result["path"], ext)
             except Exception as e:
-                logger.error(f"Drive import thumb failed for {mid}: {e}")
-            try:
-                analyze_media_ai(mid, result["path"], mtype, ext)
-            except Exception as e:
-                logger.error(f"Drive import AI failed for {mid}: {e}")
+                logger.error(f"Drive import processing failed for {mid}: {e}")
             logger.info(f"Drive import OK: {mid} ({mtype}) from {it.get('file_id')}")
         except Exception as e:
             logger.error(f"Drive import failed for {it.get('file_id')}: {e}")
