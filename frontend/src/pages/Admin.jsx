@@ -6,7 +6,7 @@ import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
-  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check,
+  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -18,6 +18,7 @@ const TABS = [
   { id: "content", label: "Content", icon: Film },
   { id: "duplicates", label: "Duplicates", icon: Files },
   { id: "members", label: "Members", icon: Users },
+  { id: "upscale", label: "Upscale", icon: Wand2 },
   { id: "system", label: "System", icon: Activity },
 ];
 
@@ -52,6 +53,7 @@ export default function Admin() {
       {tab === "content" && <Content />}
       {tab === "duplicates" && <Duplicates />}
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
+      {tab === "upscale" && <UpscalePanel />}
       {tab === "system" && <SystemPanel />}
     </div>
   );
@@ -762,6 +764,116 @@ function fmtBytes(n) {
   let v = n / 1024, i = 0;
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${v.toFixed(1)} ${u[i]}`;
+}
+
+function UpscalePanel() {
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState([]);
+  const [selected, setSelected] = useState(null);
+  const [target, setTarget] = useState("1080p");
+  const [jobs, setJobs] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const search = async () => {
+    try { const { data } = await api.get("/admin/media", { params: { filter: "video", q, limit: 30 } }); setResults(data || []); }
+    catch { toast.error("Search failed"); }
+  };
+  const loadStatus = useCallback(async () => {
+    try { const { data } = await api.get("/admin/upscale/status"); setJobs(data.jobs || []); setBusy(data.busy); } catch {}
+  }, []);
+  useEffect(() => { loadStatus(); const t = setInterval(loadStatus, 3000); return () => clearInterval(t); }, [loadStatus]);
+
+  const start = async () => {
+    if (!selected) return;
+    setStarting(true);
+    try {
+      await api.post("/admin/upscale", { media_id: selected.id, target });
+      toast.success("Upscale started — runs in the background");
+      loadStatus();
+    } catch (e) { toast.error(e.response?.data?.detail || "Couldn't start"); }
+    finally { setStarting(false); }
+  };
+  const cancel = async (id) => {
+    try { await api.post(`/admin/upscale/${id}/cancel`); toast.success("Stopping…"); loadStatus(); } catch {}
+  };
+
+  const ACTIVE = ["queued", "downloading", "upscaling", "uploading", "cancelling"];
+  const LABELS = { queued: "Queued", downloading: "Downloading source", upscaling: "Upscaling…", uploading: "Saving result", completed: "Done", cancelled: "Stopped", failed: "Failed", cancelling: "Stopping…" };
+
+  return (
+    <div className="space-y-4" data-testid="admin-upscale-panel">
+      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5">
+        <div className="flex items-center gap-2 mb-2">
+          <Wand2 size={18} className="text-[#00E5FF]" />
+          <span className="text-white font-heading uppercase tracking-widest text-xs">Video upscaler</span>
+        </div>
+        <p className="text-[#52525B] text-xs mb-4">Sharpens & enlarges a video (Lanczos + smart sharpen) on the server. Handles large files (up to ~5&nbsp;GB), runs in the background, and saves the result as a <span className="text-[#A1A1AA]">new post</span> so your original stays untouched.</p>
+
+        <div className="flex gap-2 mb-3">
+          <input data-testid="upscale-search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} placeholder="Search your videos by title / uploader / tag" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 rounded-lg focus:outline-none focus:border-[#00E5FF]" />
+          <button data-testid="upscale-search-btn" onClick={search} className="bg-[#141414] border border-[#1C1C1F] text-[#A1A1AA] hover:text-white px-4 rounded-lg text-sm">Search</button>
+        </div>
+
+        {results.length > 0 && (
+          <div className="max-h-52 overflow-y-auto custom-scrollbar grid grid-cols-2 md:grid-cols-3 gap-2 mb-4" data-testid="upscale-results">
+            {results.map((m) => (
+              <button key={m.id} data-testid={`upscale-pick-${m.id}`} onClick={() => setSelected(m)}
+                className={`text-left rounded-lg overflow-hidden border transition-colors ${selected?.id === m.id ? "border-[#00E5FF]" : "border-[#1C1C1F] hover:border-[#2A2A2E]"}`}>
+                <div className="aspect-video bg-black relative">
+                  {m.thumb_url && <img src={m.thumb_url} alt="" className="w-full h-full object-cover" />}
+                  <span className="absolute top-1 left-1 bg-black/70 rounded px-1"><Film size={10} className="text-white" /></span>
+                </div>
+                <div className="p-1.5 text-[11px] text-white truncate">{m.title || "Untitled"}</div>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            {Object.keys({ "720p": 0, "1080p": 0, "1440p": 0, "2160p": 0 }).map((t) => (
+              <button key={t} data-testid={`upscale-target-${t}`} onClick={() => setTarget(t)}
+                className={`px-3 py-1.5 rounded-md text-[11px] font-heading uppercase tracking-wider transition-colors ${target === t ? "bg-[#00E5FF] text-black" : "bg-[#141414] text-[#A1A1AA] hover:text-white"}`}>
+                {t === "2160p" ? "4K" : t}
+              </button>
+            ))}
+          </div>
+          <button data-testid="upscale-start" onClick={start} disabled={!selected || busy || starting}
+            className="ml-auto inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40">
+            {starting ? <Loader2 className="animate-spin" size={13} /> : <Wand2 size={13} />}
+            {busy ? "Busy…" : selected ? `Upscale “${(selected.title || "video").slice(0, 20)}”` : "Pick a video"}
+          </button>
+        </div>
+      </div>
+
+      {jobs.length > 0 && (
+        <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="upscale-jobs">
+          <span className="text-white font-heading uppercase tracking-widest text-xs">Recent upscales</span>
+          <div className="mt-3 space-y-2">
+            {jobs.map((j) => {
+              const active = ACTIVE.includes(j.status);
+              return (
+                <div key={j.id} data-testid={`upscale-job-${j.id}`} className="flex items-center gap-3 bg-[#141414] rounded-lg px-3 py-2">
+                  {active ? <Loader2 size={15} className="animate-spin text-[#00E5FF]" /> : j.status === "completed" ? <Check size={15} className="text-[#3fb950]" /> : <Clock size={15} className="text-[#e57373]" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-white text-sm truncate">{j.source_title} <span className="text-[#52525B] text-[11px]">→ {j.target === "2160p" ? "4K" : j.target}</span></div>
+                    <div className="text-[11px] font-mono text-[#A1A1AA]">{LABELS[j.status] || j.status}{j.output_size ? ` · ${fmtBytes(j.output_size)}` : ""}{j.error ? ` · ${j.error}` : ""}</div>
+                  </div>
+                  {j.status === "completed" && j.new_media_id && (
+                    <a href={`/media/${j.new_media_id}`} className="text-[#00E5FF] hover:text-white text-[11px] font-semibold whitespace-nowrap">View</a>
+                  )}
+                  {active && (
+                    <button data-testid={`upscale-cancel-${j.id}`} onClick={() => cancel(j.id)} className="text-[#e5484d] hover:text-[#ff6b6b]"><StopCircle size={16} /></button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function CompressionCard() {

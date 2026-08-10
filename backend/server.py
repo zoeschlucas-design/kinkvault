@@ -219,6 +219,7 @@ def _invalidate_cache(storage_path: str):
 # ---------------------------------------------------------------------------
 import subprocess
 import tempfile
+import time
 from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
@@ -2742,6 +2743,164 @@ async def admin_compress_status(staff: dict = Depends(require_staff)):
         "used_bytes": used_bytes, "measured": measured, "unmeasured": max(0, total_media - measured),
     }}
 
+# ---------------------------------------------------------------------------
+# Video upscaler (on-server ffmpeg Lanczos + sharpen). Built to handle large
+# files: streams to a dedicated temp dir (NOT the 4GB LRU cache), runs as a
+# cancellable background job, and saves the result as a NEW post (keeps original).
+# ---------------------------------------------------------------------------
+UPSCALE_DIR = Path("/tmp/kv_upscale")
+UPSCALE_DIR.mkdir(parents=True, exist_ok=True)
+UPSCALE_TARGETS = {"720p": 720, "1080p": 1080, "1440p": 1440, "2160p": 2160}
+UPSCALE_JOB = {"running": False}
+
+class UpscaleReq(BaseModel):
+    media_id: str
+    target: str = "1080p"
+
+def _upscale_worker(job_id: str, media_id: str, source_path: str, ext: str, author_id: str, target_h: int):
+    jid = ObjectId(job_id)
+    sync = sync_db()
+    def jset(d):
+        d["updated_at"] = datetime.now(timezone.utc).isoformat()
+        sync.upscale_jobs.update_one({"_id": jid}, {"$set": d})
+    def cancelled():
+        j = sync.upscale_jobs.find_one({"_id": jid}, {"cancel_requested": 1, "status": 1})
+        return bool(j and (j.get("cancel_requested") or j.get("status") in ("cancelling", "cancelled")))
+    tag = uuid.uuid4().hex
+    src = UPSCALE_DIR / f"{tag}_src.{ext or 'mp4'}"
+    out = UPSCALE_DIR / f"{tag}_out.mp4"
+    try:
+        jset({"status": "downloading"})
+        stream_object_to_file(source_path, src)
+        if cancelled():
+            jset({"status": "cancelled"}); return
+        jset({"status": "upscaling"})
+        ff = _ffmpeg_bin()
+        vf = f"scale=-2:{target_h}:flags=lanczos,unsharp=5:5:0.8:3:3:0.4"
+        proc = subprocess.Popen(
+            [ff, "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+             "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+             "-movflags", "+faststart", str(out)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        while proc.poll() is None:
+            if cancelled():
+                proc.kill()
+                jset({"status": "cancelled"}); return
+            time.sleep(2)
+        if proc.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+            jset({"status": "failed", "error": "ffmpeg upscale failed"}); return
+        if cancelled():
+            jset({"status": "cancelled"}); return
+        jset({"status": "uploading"})
+        new_path = f"{APP_NAME}/uploads/{author_id}/{uuid.uuid4()}.mp4"
+        size = out.stat().st_size
+        with open(out, "rb") as f:
+            put_object_stream(new_path, f, "video/mp4", size)
+        src_doc = sync.media.find_one({"_id": ObjectId(media_id)}) or {}
+        author = sync.users.find_one({"_id": ObjectId(author_id)}) if author_id else None
+        new_doc = {
+            "title": (src_doc.get("title") or "Video") + f" ({target_h}p upscaled)",
+            "description": src_doc.get("description", ""),
+            "media_type": "video",
+            "storage_path": new_path,
+            "content_type": "video/mp4",
+            "tags": src_doc.get("tags", []),
+            "category": src_doc.get("category"),
+            "author_id": author_id,
+            "author_username": (author or {}).get("username", src_doc.get("author_username", "")),
+            "likes_count": 0, "comments_count": 0, "views": 0,
+            "is_private": src_doc.get("is_private", False),
+            "is_deleted": False,
+            "compressed": "skipped",  # never re-compress an upscaled file
+            "size_bytes": size,
+            "upscaled_from": media_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        res = sync.media.insert_one(new_doc)
+        new_id = str(res.inserted_id)
+        try:
+            generate_and_store_thumb(new_id, author_id, "video", new_path, "mp4")
+        except Exception as e:
+            logger.error(f"upscale thumb failed {new_id}: {e}")
+        jset({"status": "completed", "new_media_id": new_id, "output_size": size})
+        logger.info(f"upscale done {media_id} -> {new_id} ({target_h}p, {size} bytes)")
+    except Exception as e:
+        logger.error(f"upscale worker failed {media_id}: {e}")
+        jset({"status": "failed", "error": str(e)[:200]})
+    finally:
+        UPSCALE_JOB["running"] = False
+        for p in (src, out):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+@api_router.post("/admin/upscale")
+async def admin_upscale(req: UpscaleReq, admin: dict = Depends(require_admin)):
+    if UPSCALE_JOB.get("running"):
+        raise HTTPException(status_code=409, detail="An upscale job is already running. Let it finish or stop it first.")
+    target_h = UPSCALE_TARGETS.get(req.target)
+    if not target_h:
+        raise HTTPException(status_code=400, detail="Invalid target resolution")
+    try:
+        m = await db.media.find_one({"_id": ObjectId(req.media_id), "is_deleted": {"$ne": True}})
+    except Exception:
+        m = None
+    if not m or m.get("media_type") != "video":
+        raise HTTPException(status_code=404, detail="Video not found")
+    sp = m["storage_path"]
+    ext = (sp.rsplit(".", 1)[-1] if "." in sp else "mp4").lower()
+    job = {
+        "media_id": req.media_id, "source_title": m.get("title") or "Video",
+        "target": req.target, "status": "queued", "cancel_requested": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.upscale_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
+    UPSCALE_JOB["running"] = True
+    asyncio.get_event_loop().run_in_executor(
+        None, _upscale_worker, job_id, req.media_id, sp, ext, m.get("author_id", ""), target_h)
+    return {"started": True, "job_id": job_id}
+
+@api_router.get("/admin/upscale/status")
+async def admin_upscale_status(staff: dict = Depends(require_staff)):
+    rows = await db.upscale_jobs.find().sort("created_at", -1).limit(8).to_list(8)
+    jobs = []
+    for j in rows:
+        jobs.append({
+            "id": str(j["_id"]), "media_id": j.get("media_id"),
+            "source_title": j.get("source_title"), "target": j.get("target"),
+            "status": j.get("status"), "new_media_id": j.get("new_media_id"),
+            "error": j.get("error"), "output_size": j.get("output_size"),
+            "created_at": j.get("created_at"), "updated_at": j.get("updated_at"),
+        })
+    return {"jobs": jobs, "busy": UPSCALE_JOB.get("running", False)}
+
+@api_router.post("/admin/upscale/{job_id}/cancel")
+async def admin_upscale_cancel(job_id: str, admin: dict = Depends(require_admin)):
+    try:
+        j = await db.upscale_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if j.get("status") in ("completed", "cancelled", "failed"):
+        return {"ok": True, "status": j.get("status")}
+    stale = False
+    try:
+        last = datetime.fromisoformat(j.get("updated_at") or j.get("created_at"))
+        stale = (datetime.now(timezone.utc) - last).total_seconds() > 180
+    except Exception:
+        stale = True
+    new_status = "cancelled" if stale else "cancelling"
+    if stale:
+        UPSCALE_JOB["running"] = False
+    await db.upscale_jobs.update_one({"_id": ObjectId(job_id)},
+        {"$set": {"cancel_requested": True, "status": new_status,
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True, "status": new_status}
+
 @api_router.get("/admin/users")
 async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = None,
                       role: Optional[str] = None, limit: int = 500):
@@ -3613,6 +3772,12 @@ async def startup():
                   "updated_at": datetime.now(timezone.utc).isoformat()}})
     if orphaned.modified_count:
         logger.info(f"startup: cleared {orphaned.modified_count} orphaned import job(s)")
+    up_orphan = await db.upscale_jobs.update_many(
+        {"status": {"$in": ["queued", "downloading", "upscaling", "uploading", "cancelling"]}},
+        {"$set": {"status": "cancelled", "error": "server restart",
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    if up_orphan.modified_count:
+        logger.info(f"startup: cleared {up_orphan.modified_count} orphaned upscale job(s)")
     await seed_admin()
     try:
         init_storage()
