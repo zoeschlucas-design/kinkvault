@@ -91,7 +91,7 @@ export default function ImportUrl() {
   const switchMode = (m) => { setMode(m); reset(); setHtmlFiles([]); };
 
   const parseHtml = async (fileList) => {
-    const files = Array.from(fileList || []).filter((f) => /\.(html?|mhtml)$/i.test(f.name));
+    const files = Array.from(fileList || []).filter((f) => /\.html?$/i.test(f.name));
     if (!files.length) { toast.error("Drop .html file(s) saved from a webpage"); return; }
     setScanning(true); reset(); setHtmlFiles(files);
     try {
@@ -246,7 +246,7 @@ export default function ImportUrl() {
             onDrop={(e) => { e.preventDefault(); setDragOver(false); parseHtml(e.dataTransfer.files); }}
             className={`flex flex-col items-center justify-center gap-3 border-2 border-dashed rounded-xl py-16 px-6 cursor-pointer transition-colors ${dragOver ? "border-[#0066FF] bg-[#0A2540]" : "border-[#1C1C1F] bg-[#0A0A0A] hover:border-[#52525B]"}`}
           >
-            <input data-testid="import-html-input" type="file" accept=".html,.htm,.mhtml,text/html" multiple className="hidden" onChange={(e) => parseHtml(e.target.files)} />
+            <input data-testid="import-html-input" type="file" accept=".html,.htm,text/html" multiple className="hidden" onChange={(e) => parseHtml(e.target.files)} />
             {scanning ? <Loader2 className="animate-spin text-[#0066FF]" size={34} /> : <UploadCloud className="text-[#0066FF]" size={34} />}
             <p className="font-heading uppercase tracking-widest text-xs text-white">Drop .html file(s) here, or click to browse</p>
             <p className="text-[#52525B] font-mono text-[11px]">We read the saved page and extract its video links</p>

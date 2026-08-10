@@ -1184,7 +1184,7 @@ async def scrape_parse_html(files: List[UploadFile] = File(...), user: dict = De
     combined, seen = [], set()
     for f in files:
         name = (f.filename or "").lower()
-        if not (name.endswith(".html") or name.endswith(".htm") or name.endswith(".mhtml")):
+        if not (name.endswith(".html") or name.endswith(".htm")):
             continue
         raw = await f.read()
         if len(raw) > 30 * 1024 * 1024:
