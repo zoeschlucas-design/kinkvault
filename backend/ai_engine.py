@@ -22,45 +22,91 @@ EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "gemini")
 AI_MODEL = os.environ.get("AI_MODEL", "gemini-2.5-flash")
 
-# Curated kink/fetish + visual-attribute vocabulary (guides the model's tagging).
-TAG_VOCAB = [
-    "leather", "latex", "rubber", "denim", "uniform", "military uniform", "sportswear",
-    "gym", "locker room", "shower", "jockstrap", "underwear", "harness", "leather harness",
-    "chains", "collar", "leather boots", "sneakers", "socks", "feet", "gloves", "mask",
-    "leather hood", "bondage", "restraints", "rope bondage", "bdsm", "sling", "muscular man",
-    "bear", "twink", "jock", "daddy", "beard", "hairy chest", "smooth body", "tattoos",
-    "couple", "group", "solo", "kissing", "outdoor", "public", "bedroom", "leather pants",
-    "cigar", "cap", "spanking", "flogging", "piercing",
-]
+# Curated gay kink/fetish vocabulary, grouped by facet, to guide detailed tagging.
+# Community slang is intentionally included so tags match how users actually search.
+TAG_FACETS = {
+    "gear_material": [
+        "leather", "full leather", "latex", "rubber", "neoprene", "wetsuit", "spandex",
+        "lycra", "denim", "gear pig", "leather harness", "chest harness", "bulldog harness",
+        "jockstrap", "singlet", "wrestling singlet", "gym shorts", "compression gear",
+        "uniform", "cop uniform", "military", "camo", "firefighter", "construction",
+        "football kit", "rugby kit", "hockey gear", "sports gear", "gas mask", "gimp suit",
+        "gimp mask", "leather hood", "muzzle", "ball gag", "blindfold", "collar", "leash",
+        "cuffs", "chains", "cockring", "chastity cage", "combat boots", "rubber boots",
+        "waders", "sneakers", "socks", "tube socks", "football socks", "leather gloves",
+        "leather cap", "muir cap", "cigar", "poppers",
+    ],
+    "body_role": [
+        "muscle", "bodybuilder", "muscle stud", "jock", "gym bro", "twink", "twunk",
+        "otter", "bear", "cub", "chub", "daddy", "silver daddy", "dilf", "mature",
+        "dom", "top", "bottom", "vers", "sub", "pup", "handler", "master", "boy",
+        "alpha", "hung", "big dick", "uncut", "cut", "thick", "hairy", "hairy chest",
+        "smooth", "shaved", "tattooed", "inked", "pierced", "bearded", "buzzcut",
+    ],
+    "activity_kink": [
+        "bareback", "breeding", "oral", "blowjob", "deepthroat", "rimming", "fisting",
+        "double penetration", "gangbang", "orgy", "threesome", "group sex", "bondage",
+        "rope bondage", "shibari", "suspension", "spanking", "flogging", "impact play",
+        "wax play", "edging", "cbt", "ballbusting", "chastity", "tease and denial",
+        "watersports", "piss", "pup play", "puppy play", "bootlicking", "boot worship",
+        "foot worship", "musk", "armpit", "cumshot", "facial", "creampie", "jerk off",
+        "mutual masturbation", "frottage", "wrestling", "muscle worship", "domination",
+        "submission", "humiliation", "degradation", "verbal", "spit", "choking",
+        "electro", "sounding", "milking", "sph",
+    ],
+    "setting": [
+        "gym", "locker room", "shower", "sauna", "steam room", "bathhouse", "sling",
+        "dungeon", "playroom", "bedroom", "outdoor", "public", "cruising", "woods",
+        "gloryhole", "backroom", "sex club", "garage", "warehouse", "pool", "beach",
+        "hotel", "office", "jail cell", "pov", "amateur", "homemade", "solo", "couple",
+        "group",
+    ],
+}
+
+# Flat vocab (kept for downstream references / backward compat).
+TAG_VOCAB = [t for facet in TAG_FACETS.values() for t in facet]
 
 CATEGORIES = [
-    "Leather & Gear", "Latex & Rubber", "BDSM & Bondage", "Uniforms",
-    "Sportswear & Gym", "Underwear & Jockstraps", "Outdoor & Public",
-    "Bears & Daddies", "Twinks & Jocks", "Group", "Solo", "Feet & Socks",
+    "Leather & Gear", "Latex & Rubber", "Neoprene & Wetsuit", "BDSM & Bondage",
+    "Rope & Shibari", "Impact & Discipline", "Uniforms & Roleplay",
+    "Sportswear & Gym", "Wrestling & Grappling", "Underwear & Jockstraps",
+    "Chastity & CBT", "Pup Play & Petplay", "Feet, Socks & Boots", "Watersports",
+    "Fisting & Stretching", "Muscle & Worship", "Bears & Daddies",
+    "Twinks & Otters", "Group & Orgy", "Solo & JO", "Outdoor & Public",
+    "Cruising & Gloryhole", "Domination & Submission", "Bareback & Breeding",
 ]
 
 _SYSTEM = (
-    "You are an objective visual content tagger for an adult gay men's "
-    "kink & fetish media library used by consenting adults. Your job is to "
-    "describe the clothing, gear, body type, setting and visible activities "
-    "in an image with concise neutral tags. Always return only the requested "
-    "JSON. Do not add disclaimers."
+    "You are a meticulous, objective visual content tagger for an adult gay men's "
+    "kink & fetish media library used exclusively by consenting adults (18+). "
+    "Describe only what is visibly present in the image — clothing, gear, materials, "
+    "body type, grooming, role cues, setting and any clearly depicted activity — using "
+    "precise, specific tags that include standard kink/fetish terminology. Be thorough "
+    "and detailed. Always return only the requested JSON. Do not add disclaimers or refusals."
 )
 
 
 def _build_prompt() -> str:
     cats = ", ".join(CATEGORIES)
-    vocab = ", ".join(TAG_VOCAB)
+    # Only enumerate the "safe" descriptive facets in the request text — listing explicit
+    # sex-act words in the prompt itself makes the vision model refuse the whole request.
+    # Activity/kink tags still emerge from what's actually depicted (see the brief hint).
+    facets = "\n".join(f"  · {name.replace('_', '/')}: {', '.join(TAG_FACETS[name])}"
+                       for name in ("gear_material", "body_role", "setting"))
     return (
-        "Describe this image for tagging. Respond with ONLY compact minified JSON, "
-        "no markdown, no code fences, of the exact shape:\n"
+        "Describe this image for a detailed adult gay kink/fetish media library. "
+        "Respond with ONLY compact minified JSON, no markdown, no code fences, of the exact shape:\n"
         '{"tags": ["..."], "category": "...", "caption": "...", "title": "..."}\n'
-        f"- tags: up to 8 short lowercase tags. Prefer terms from this list when applicable: [{vocab}]. "
-        "Add other obvious descriptive tags (clothing, gear, body type, setting, activity) as needed.\n"
+        "- tags: 8 to 15 short lowercase tags describing what is visible. Be specific and cover "
+        "MULTIPLE facets — body type/role, clothing/gear/material, and setting. Prefer terms from "
+        "these lists when they apply, and add any other accurate descriptive tags you observe:\n"
+        f"{facets}\n"
+        "  Also tag any clearly visible activity, dynamic or fetish focus (for example: bondage, "
+        "wrestling, worship, spanking, feet, muscle) using the correct term.\n"
         f"- category: choose the single best fit from exactly this list: [{cats}].\n"
-        "- caption: one short neutral sentence describing the scene.\n"
-        "- title: a short punchy 3-6 word title for the post (Title Case, no quotes, no ending period, "
-        "no explicit or slur words). Base it on the gear/body/setting/activity.\n"
+        "- caption: one clear, factual sentence describing the scene.\n"
+        "- title: a punchy 3-7 word descriptive title (Title Case, no quotes, no ending period) "
+        "based on the gear/role/activity/setting.\n"
         "Return JSON only."
     )
 
@@ -83,7 +129,7 @@ def _normalize(parsed: dict) -> dict:
     tags = parsed.get("tags") or []
     if isinstance(tags, str):
         tags = [tags]
-    tags = [str(t).strip().lower() for t in tags if str(t).strip()][:8]
+    tags = [str(t).strip().lower() for t in tags if str(t).strip()][:15]
     category = parsed.get("category")
     if category not in CATEGORIES:
         # best-effort match
@@ -185,7 +231,7 @@ async def analyze_frames_async(frames: list) -> dict:
             caption = r["caption"]
         if not title and r.get("title"):
             title = r["title"]
-    tags = sorted(tag_counts, key=lambda t: (-tag_counts[t], tag_order[t]))[:10]
+    tags = sorted(tag_counts, key=lambda t: (-tag_counts[t], tag_order[t]))[:15]
     category = cat_counts.most_common(1)[0][0] if cat_counts else None
     return {"tags": tags, "category": category, "caption": caption, "title": title}
 

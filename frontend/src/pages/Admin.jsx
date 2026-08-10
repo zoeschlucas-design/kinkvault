@@ -94,6 +94,7 @@ function Content() {
   const [missing, setMissing] = useState(0);
   const [backfilling, setBackfilling] = useState(false);
   const [aiMissing, setAiMissing] = useState(0);
+  const [aiTotal, setAiTotal] = useState(0);
   const [aiBackfilling, setAiBackfilling] = useState(false);
   const [genericTitles, setGenericTitles] = useState(0);
   const [titleBackfilling, setTitleBackfilling] = useState(false);
@@ -112,7 +113,7 @@ function Content() {
 
   const loadMissing = useCallback(() => {
     api.get("/admin/thumbnails-missing").then(({ data }) => setMissing(data.missing)).catch(() => {});
-    api.get("/admin/ai-missing").then(({ data }) => setAiMissing(data.missing)).catch(() => {});
+    api.get("/admin/ai-missing").then(({ data }) => { setAiMissing(data.missing); setAiTotal(data.total || 0); }).catch(() => {});
     api.get("/admin/generic-titles-count").then(({ data }) => setGenericTitles(data.missing)).catch(() => {});
   }, []);
 
@@ -152,12 +153,16 @@ function Content() {
     }, 4000);
   };
 
-  const startJob = async (endpoint, kind, setActive, label, noneMsg) => {
+  const startJob = async (endpoint, kind, setActive, label, noneMsg, extra = {}) => {
     setActive(true);
     setSkippedItems((s) => ({ ...s, [kind]: [] }));
     setJobProgress((p) => ({ ...p, [kind]: { total: 0, processed: 0, failed: 0 } }));
     try {
-      const url = overnight ? `${endpoint}?pace=1` : endpoint;
+      const params = new URLSearchParams();
+      if (overnight) params.set("pace", "1");
+      Object.entries(extra).forEach(([k, v]) => params.set(k, v));
+      const qs = params.toString();
+      const url = qs ? `${endpoint}?${qs}` : endpoint;
       const { data } = await api.post(url);
       if (data.queued === 0) {
         toast.info(noneMsg);
@@ -177,6 +182,10 @@ function Content() {
 
   const backfill = () => startJob("/admin/backfill-thumbnails", "thumbs", setBackfilling, "Thumbnails", "All media already have thumbnails ✓");
   const backfillAi = () => startJob("/admin/backfill-ai", "ai", setAiBackfilling, "AI tagging", "Everything's already AI-analyzed ✓");
+  const backfillAiAll = () => {
+    if (!window.confirm(`Re-run AI tagging & descriptions on ALL ${aiTotal || ""} media with the improved kink vocabulary? This is resource-intensive and may take a while — turn on Overnight mode for very large libraries.`)) return;
+    startJob("/admin/backfill-ai", "ai", setAiBackfilling, "AI re-tagging (all)", "No media to re-tag", { force: 1 });
+  };
   const backfillTitles = () => startJob("/admin/backfill-titles", "titles", setTitleBackfilling, "AI names", "No generic filenames found — all titled ✓");
 
   const act = async (id, fn) => {
@@ -260,6 +269,16 @@ function Content() {
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
           {aiBackfilling ? `Analyzing…${jobProgress.ai ? ` (${jobProgress.ai.processed}/${jobProgress.ai.total})` : ""}` : `Generate AI Tags${aiMissing > 0 ? ` (${aiMissing})` : ""}`}
+        </button>
+        <button
+          data-testid="retag-all-ai-btn"
+          onClick={backfillAiAll}
+          disabled={aiBackfilling}
+          title="RE-RUN AI tagging + descriptions on the ENTIRE library with the improved kink/fetish vocabulary. Resource-intensive — use Overnight mode for large libraries."
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#c026d3] text-[#e879f9] hover:bg-[#c026d3] hover:text-white transition-colors disabled:opacity-50"
+        >
+          {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+          Re-tag All{aiTotal > 0 ? ` (${aiTotal})` : ""}
         </button>
         <button
           data-testid="generate-ai-names-btn"

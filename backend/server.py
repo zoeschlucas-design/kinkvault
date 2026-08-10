@@ -425,13 +425,14 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
             return
         existing = doc.get("tags", []) or []
         merged = list(dict.fromkeys([*existing, *result["tags"]]))
-        updates = {
-            "ai_tags": result["tags"],
-            "ai_caption": result["caption"],
-            "category": result["category"],
-            "tags": merged,
-            "ai_analyzed": True,
-        }
+        updates = {"tags": merged, "ai_analyzed": True}
+        # Never clobber previously-good data with blanks (e.g. a per-image refusal on re-tag).
+        if result["tags"]:
+            updates["ai_tags"] = result["tags"]
+        if result.get("category"):
+            updates["category"] = result["category"]
+        if (result.get("caption") or "").strip():
+            updates["ai_caption"] = result["caption"]
         ai_title = (result.get("title") or "").strip()
         if ai_title and _is_generic_title(doc.get("title", "")):
             updates["title"] = ai_title[:200]
@@ -3071,13 +3072,16 @@ async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
     return {"missing": count}
 
 @api_router.post("/admin/backfill-ai")
-async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000, pace: bool = False):
-    items = await db.media.find(
-        {"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}}
-    ).limit(limit).to_list(limit)
+async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 5000, pace: bool = False, force: bool = False):
+    """Run AI auto-tagging/descriptions. By default only covers media not yet analyzed;
+    with force=True it RE-runs on the entire library (e.g. after improving the tag model)."""
+    q = {"is_deleted": {"$ne": True}}
+    if not force:
+        q["ai_analyzed"] = {"$ne": True}
+    items = await db.media.find(q).limit(limit).to_list(limit)
     payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
                 "media_type": m.get("media_type", "image")} for m in items]
-    job_id = _create_backfill_job("ai", len(payload), "overnight" if pace else "fast")
+    job_id = _create_backfill_job("ai-retag" if force else "ai", len(payload), "overnight" if pace else "fast")
     if payload:
         workers = 1 if pace else 3
         background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0)
@@ -3085,8 +3089,9 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
 
 @api_router.get("/admin/ai-missing")
 async def admin_ai_missing(staff: dict = Depends(require_staff)):
-    count = await db.media.count_documents({"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}})
-    return {"missing": count}
+    total = await db.media.count_documents({"is_deleted": {"$ne": True}})
+    missing = await db.media.count_documents({"is_deleted": {"$ne": True}, "ai_analyzed": {"$ne": True}})
+    return {"missing": missing, "total": total}
 
 @api_router.get("/admin/generic-titles-count")
 async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
