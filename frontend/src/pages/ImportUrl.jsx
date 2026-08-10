@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag, StopCircle } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag, StopCircle, FileCode2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {
@@ -41,6 +41,8 @@ export default function ImportUrl() {
   const [sourceTitle, setSourceTitle] = useState("");
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
+  const [htmlFiles, setHtmlFiles] = useState([]);
+  const [dragOver, setDragOver] = useState(false);
 
   // resume an in-progress import on mount
   useEffect(() => {
@@ -86,7 +88,27 @@ export default function ImportUrl() {
   };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
-  const switchMode = (m) => { setMode(m); reset(); };
+  const switchMode = (m) => { setMode(m); reset(); setHtmlFiles([]); };
+
+  const parseHtml = async (fileList) => {
+    const files = Array.from(fileList || []).filter((f) => /\.(html?|mhtml)$/i.test(f.name));
+    if (!files.length) { toast.error("Drop .html file(s) saved from a webpage"); return; }
+    setScanning(true); reset(); setHtmlFiles(files);
+    try {
+      const fd = new FormData();
+      files.forEach((f) => fd.append("files", f));
+      const { data } = await api.post("/scrape/parse-html", fd);
+      if (data.status !== "ok") { toast.error(data.reason || "No video links found in this HTML"); return; }
+      const norm = data.items.map((it) => ({ key: `h${it.index}`, title: it.title || "video", thumb: null, type: "video", dur: null, sub: null, raw: it }));
+      setItems(norm);
+      setSelected(norm.length <= 20 ? new Set(norm.map((i) => i.key)) : new Set());
+      toast.success(`Found ${norm.length} video link${norm.length === 1 ? "" : "s"} — select what to import`);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't parse the HTML file");
+    } finally {
+      setScanning(false);
+    }
+  };
 
   const scan = async (e) => {
     e?.preventDefault();
@@ -154,7 +176,7 @@ export default function ImportUrl() {
     setImporting(true);
     try {
       let data;
-      if (mode === "url") {
+      if (mode === "url" || mode === "html") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport, username: siteUser || null, password: sitePass || null }));
       } else if (mode === "page") {
         ({ data } = await api.post("/scrape/import-urls", { urls: chosen.map((c) => c.url), tags, cookies: cookies || null, private: privateImport, source_url: url }));
@@ -162,7 +184,7 @@ export default function ImportUrl() {
         ({ data } = await api.post("/drive/import", { items: chosen, tags, private: privateImport }));
       }
       toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
-      if (mode === "url" && data.job_id) {
+      if ((mode === "url" || mode === "html") && data.job_id) {
         // keep the user here to watch live progress
         setJob(null);
         setJobId(data.job_id);
@@ -194,6 +216,9 @@ export default function ImportUrl() {
         <button data-testid="import-mode-page" onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Globe size={14} /> Scan page
         </button>
+        <button data-testid="import-mode-html" onClick={() => switchMode("html")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "html" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+          <FileCode2 size={14} /> HTML file
+        </button>
       </div>
 
       {mode === "url" ? (
@@ -206,10 +231,31 @@ export default function ImportUrl() {
         </>
       ) : mode === "page" ? (
         <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Paste any web page URL. We'll scan its HTML and list <b>every image & video</b> we find on it — pick what you want and it's auto-tagged on import. For login-only pages, add your cookies below.</p>
+      ) : mode === "html" ? (
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Upload a <b className="text-white">saved webpage</b> (a <span className="font-mono text-white">.html</span> file you saved from your browser). We'll read it, pull out every <b>video link</b> inside, and let you pick which ones to download through the importer. Drop several files at once to combine them.</p>
       ) : (
         <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Paste a Google Drive <b>folder</b> link. The folder must be shared as <span className="font-mono text-[#FFFFFF]">"Anyone with the link"</span>. We'll pull every photo & video (including subfolders) — pick what you want and it's auto-tagged on import.</p>
       )}
 
+      {mode === "html" ? (
+        <div className="mb-6">
+          <label
+            data-testid="import-html-dropzone"
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); parseHtml(e.dataTransfer.files); }}
+            className={`flex flex-col items-center justify-center gap-3 border-2 border-dashed rounded-xl py-16 px-6 cursor-pointer transition-colors ${dragOver ? "border-[#0066FF] bg-[#0A2540]" : "border-[#1C1C1F] bg-[#0A0A0A] hover:border-[#52525B]"}`}
+          >
+            <input data-testid="import-html-input" type="file" accept=".html,.htm,.mhtml,text/html" multiple className="hidden" onChange={(e) => parseHtml(e.target.files)} />
+            {scanning ? <Loader2 className="animate-spin text-[#0066FF]" size={34} /> : <UploadCloud className="text-[#0066FF]" size={34} />}
+            <p className="font-heading uppercase tracking-widest text-xs text-white">Drop .html file(s) here, or click to browse</p>
+            <p className="text-[#52525B] font-mono text-[11px]">We read the saved page and extract its video links</p>
+            {htmlFiles.length > 0 && (
+              <p data-testid="import-html-filenames" className="text-[#A1A1AA] font-mono text-[11px] mt-1 flex items-center gap-1.5"><FileCode2 size={12} /> {htmlFiles.map((f) => f.name).join(", ")}</p>
+            )}
+          </label>
+        </div>
+      ) : (
       <form onSubmit={scan} className="space-y-3 mb-6">
         <div className="flex gap-2">
           {mode === "drive" ? (
@@ -258,6 +304,7 @@ export default function ImportUrl() {
           </>
         )}
       </form>
+      )}
 
       {job && (
         <div className="border border-[#1C1C1F] bg-[#0A0A0A] mb-6" data-testid="import-progress-panel">
@@ -358,7 +405,7 @@ export default function ImportUrl() {
         </>
       )}
 
-      {!scanning && items.length === 0 && (
+      {!scanning && items.length === 0 && mode !== "html" && (
         <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="import-url-empty">
           {mode === "url" ? <Link2 className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#1C1C1F] mx-auto mb-3" size={40} />}
           <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>

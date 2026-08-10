@@ -462,6 +462,77 @@ def parse_media_from_html(html, base_url, limit=200):
             "count": len(items), "page_title": title, "items": items}
 
 
+# --- Parse a saved .html webpage file for downloadable video links ---
+# Matches typical video-page URL patterns across tube/adult/video sites.
+_VIDEO_PAGE_RE = _re_scan.compile(
+    r"(?:/(?:videos?|watch|view_video|view|movies?|embed|player|clip|clips|scene|scenes|media|v|e|video)(?:/|\.php|\?)"
+    r"|[?&]v=|/-?\d{4,}/?$)", _re_scan.I)
+_SKIP_EXT = (".css", ".js", ".json", ".xml", ".woff", ".woff2", ".ttf", ".eot", ".ico",
+             ".svg", ".map", ".txt", ".rss", ".pdf")
+
+
+def parse_video_links_from_html(html, limit=300):
+    """Extract likely VIDEO links from a saved .html webpage.
+    Returns direct media files (.mp4 etc.), known video-page URLs and player
+    embeds so the yt-dlp pipeline can download each. Ignores nav/junk links."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html or "", "html.parser")
+    found = {}  # absolute url -> {title}
+
+    def add(u, title=None):
+        if not u or len(found) >= limit:
+            return
+        u = u.strip()
+        low = u.lower()
+        if not low.startswith("http") or low.startswith("javascript:") or low.startswith("mailto:"):
+            return
+        clean = u.split("#")[0]
+        base = clean.split("?")[0].lower()
+        if base.endswith(_SKIP_EXT) or base.endswith(_IMG_EXT):
+            return
+        is_direct = base.endswith(_VID_EXT)
+        if not (is_direct or _VIDEO_PAGE_RE.search(clean)):
+            return
+        if clean not in found:
+            found[clean] = {"title": (title or "").strip()[:200]}
+
+    # direct <video>/<source> media
+    for v in soup.find_all("video"):
+        add(v.get("src"))
+        for src in v.find_all("source"):
+            add(src.get("src"))
+    for s in soup.find_all("source"):
+        add(s.get("src"))
+    # player embeds
+    for f in soup.find_all("iframe"):
+        add(f.get("src"))
+    # og:video meta
+    for m in soup.find_all("meta"):
+        prop = (m.get("property") or m.get("name") or "").lower()
+        if prop in ("og:video", "og:video:url", "og:video:secure_url", "twitter:player:stream", "twitter:player"):
+            add(m.get("content"))
+    # anchor links to video pages / direct files
+    for a in soup.find_all("a", href=True):
+        img = a.find("img")
+        title = (a.get("title") or (img.get("alt") if img else "") or a.get_text(" ", strip=True) or "").strip()
+        add(a["href"], title)
+
+    items = []
+    for i, (u, meta) in enumerate(found.items(), 1):
+        title = meta["title"]
+        if not title:
+            slug = _urlparse(u).path.rstrip("/").rsplit("/", 1)[-1] or _urlparse(u).netloc
+            title = _re_scan.sub(r"[-_]+", " ", slug).strip()
+        items.append({
+            "index": i, "source": u, "source_id": u, "webpage_url": u,
+            "title": (title or "video")[:200], "description": "", "uploader": "",
+            "thumbnail": None, "media_type": "video", "duration": None,
+        })
+    return {"status": "ok" if items else "no_data",
+            "reason": "" if items else "No video links found in this HTML file.",
+            "count": len(items), "items": items}
+
+
 def download_url(url, cookies_text, tmpdir):
     """Download a single direct media URL into tmpdir. Returns {path, ext, media_type}."""
     import requests

@@ -1,0 +1,26 @@
+{
+  "summary": "Iteration 22 — E2E validated the new HTML-file import tab. Backend pytest 5/5 PASS (/app/backend/tests/test_parse_html_import.py): POST /api/scrape/parse-html with the exact sample HTML returns status='ok' count=5 with all 5 expected video URLs (xhamster/videos/hot-scene-12345, example.com/watch?v=abcd1234, cdn.x.com/direct.webm, cdn.x.com/clip.mp4 (og:video), player.x.com/embed/9999 (iframe)); the plain /about nav link is correctly EXCLUDED; multi-file upload dedupes to 5; endpoint requires auth (401 without token); no-files returns 400/422. POST /api/scrape/import with parsed items returns job_id and queued=5; GET /api/import-jobs/{id} confirms job exists with total=5. Frontend Playwright (admin login via age gate bypass + auth-submit): /import loads, new tab data-testid='import-mode-html' renders and switching to it hides the URL input (import-url-input absent) and shows the dropzone (import-html-dropzone) + hidden file input (import-html-input). Uploading a saved .html via set_input_files parses successfully, populates data-testid='import-url-grid' with exactly 5 selectable cards (import-url-item-h1..h5), pre-selects all 5 (import-url-selected-count = '5 / 5 selected'), and the /about link is excluded from the rendered grid. Filename badge (import-html-filenames) shows the uploaded file name. Select-all toggle deselects then re-selects. Clicking import-url-import-btn creates the job — toast 'Importing 5 items — saved as private drafts for review.' appears, import-progress-panel renders with import-progress-count='0 / 5 done' and Force Stop button; job was cancelled to avoid wasteful downloads on fake URLs (which is expected/OK per spec). All 5 features from the request PASS.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_parse_html_import.py",
+    "/app/test_reports/pytest/iter22_html.xml",
+    "/app/test_reports/screenshots/iter22_html_import.png"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "scraper.parse_video_links_from_html: silently caps to `limit` (default 300) inside add() — if a saved page contains >300 candidate links the earliest matches win regardless of quality. Acceptable for MVP.",
+    "server.py /api/scrape/parse-html: 30MB per-file limit is enforced with `continue` (silent skip) — consider returning a warning list so the UI can tell users why a big file was skipped. Minor UX.",
+    "server.py /api/scrape/parse-html accepts .mhtml by extension but scraper decodes raw bytes as UTF-8; MHTML is a MIME multipart container with base64-encoded parts, so link extraction from real .mhtml files will be lossy. Either drop .mhtml from accepted list, or add a proper MHTML parser (email.parser.BytesParser). Low priority.",
+    "ImportUrl.jsx doImport(): routes mode 'html' to /scrape/import correctly, but still forwards `cookies/username/password` (all null on HTML tab) — harmless but slightly noisy. Optional cleanup.",
+    "ImportUrl.jsx parseHtml(): the client-side filter `/\\.(html?|mhtml)$/i.test(f.name)` will silently drop files with e.g. '.HTML' capitals mid-string — regex is anchored fine, so this is only informational."
+  ],
+  "updated_files": ["/app/backend/tests/test_parse_html_import.py"],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "100% (tab, dropzone, parse, grid, select-all, import job creation, progress panel)"},
+  "test_credentials": "Admin: admin@kinkvault.com / AdminKink2026!",
+  "seed_data_creation": "One import job created with 5 fake-URL items (private drafts, tag TEST_html_import) — job was cancelled immediately via /import-jobs/{id}/cancel; no media docs created since downloads will fail on fake URLs.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "HTML-file import tab is fully wired end-to-end. Backend endpoint /api/scrape/parse-html correctly parses saved .html files via BeautifulSoup, using _VIDEO_PAGE_RE + _VID_EXT to extract only video-shaped URLs and og:video/iframe embeds. Frontend tab reuses the URL-tab selectable grid + progress panel. Login button on /login uses data-testid='auth-submit' (text 'Log in'), not button[type='submit'] selector alone. Age gate can be bypassed with localStorage.setItem('kv_age_ok','1').",
+  "rca of the issue": "N/A — no defects found."
+}

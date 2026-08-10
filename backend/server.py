@@ -1175,6 +1175,36 @@ async def scrape_preview(req: ScrapePreviewReq, user: dict = Depends(get_current
                                   req.username, req.password)
     return res
 
+@api_router.post("/scrape/parse-html")
+async def scrape_parse_html(files: List[UploadFile] = File(...), user: dict = Depends(get_current_user)):
+    """Parse one or more uploaded saved-webpage .html files for video links.
+    Returns selectable items that feed straight into the yt-dlp import pipeline."""
+    if not files:
+        raise HTTPException(status_code=400, detail="No file uploaded")
+    combined, seen = [], set()
+    for f in files:
+        name = (f.filename or "").lower()
+        if not (name.endswith(".html") or name.endswith(".htm") or name.endswith(".mhtml")):
+            continue
+        raw = await f.read()
+        if len(raw) > 30 * 1024 * 1024:
+            continue
+        try:
+            html = raw.decode("utf-8", errors="ignore")
+        except Exception:
+            continue
+        res = await run_in_threadpool(scraper.parse_video_links_from_html, html, 300)
+        for it in res.get("items", []):
+            u = it.get("webpage_url")
+            if u and u not in seen:
+                seen.add(u)
+                it["index"] = len(combined) + 1
+                combined.append(it)
+    if not combined:
+        return {"status": "no_data", "reason": "No video links found in the uploaded HTML file(s).",
+                "count": 0, "items": []}
+    return {"status": "ok", "count": len(combined), "items": combined[:300]}
+
 @api_router.post("/scrape/import")
 async def scrape_import(req: ScrapeImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
     items = [i.model_dump() for i in req.items][:200]
