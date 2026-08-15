@@ -1110,52 +1110,112 @@ function SystemPanel() {
 function R2MigrateCard() {
   const [st, setSt] = useState(null);
   const [starting, setStarting] = useState(false);
+  const [health, setHealth] = useState(null);
+  const [scan, setScan] = useState(null);
+  const [purge, setPurge] = useState(null);
   const load = useCallback(() => { api.get("/admin/migrate-r2/status").then(({ data }) => setSt(data)).catch(() => {}); }, []);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    if (!st?.running) return;
-    const iv = setInterval(load, 3000);
-    return () => clearInterval(iv);
-  }, [st?.running, load]);
+  const loadHealth = useCallback(() => { api.get("/admin/r2-stats").then(({ data }) => setHealth(data)).catch(() => {}); }, []);
+  const loadScan = useCallback(() => { api.get("/admin/broken-file-scan/status").then(({ data }) => setScan(data)).catch(() => {}); }, []);
+  const loadPurge = useCallback(() => { api.get("/admin/purge-old-store/status").then(({ data }) => setPurge(data)).catch(() => {}); }, []);
+  useEffect(() => { load(); loadHealth(); loadScan(); loadPurge(); }, [load, loadHealth, loadScan, loadPurge]);
+  useEffect(() => { if (!st?.running) { loadHealth(); return; } const iv = setInterval(load, 3000); return () => clearInterval(iv); }, [st?.running, load, loadHealth]);
+  useEffect(() => { if (!scan?.running) return; const iv = setInterval(loadScan, 2000); return () => clearInterval(iv); }, [scan?.running, loadScan]);
+  useEffect(() => { if (!purge?.running) return; const iv = setInterval(loadPurge, 2000); return () => clearInterval(iv); }, [purge?.running, loadPurge]);
+
   const start = async () => {
     if (!window.confirm("Copy all stored files from the old Emergent store into Cloudflare R2? Safe to re-run — it skips files already copied.")) return;
     setStarting(true);
-    try {
-      await api.post("/admin/migrate-r2");
-      toast.success("Migration started — progress will update below.");
-      setTimeout(load, 1000);
-    } catch (e) {
-      toast.error("Couldn't start migration.");
-    } finally { setStarting(false); }
+    try { await api.post("/admin/migrate-r2"); toast.success("Migration started."); setTimeout(load, 1000); }
+    catch { toast.error("Couldn't start migration."); } finally { setStarting(false); }
+  };
+  const startScan = async () => {
+    try { await api.post("/admin/broken-file-scan"); toast.success("Scanning for broken files…"); setTimeout(loadScan, 800); }
+    catch { toast.error("Couldn't start scan."); }
+  };
+  const startPurge = async () => {
+    if (!window.confirm("PURGE the OLD Emergent-store copies? This only deletes files already safely in R2 (never orphans anything). Only do this once you've confirmed R2 is stable in production. Continue?")) return;
+    try { await api.post("/admin/purge-old-store"); toast.success("Purging old-store copies…"); setTimeout(loadPurge, 800); }
+    catch { toast.error("Couldn't start purge."); }
   };
   const pct = st && st.total ? Math.round(((st.migrated + st.skipped + st.failed) / st.total) * 100) : 0;
+
   return (
-    <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="r2-migrate-card">
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><HardDrive size={15} className="text-[#F1A817]" /> Cloudflare R2 Storage Migration</span>
-        <button data-testid="r2-migrate-btn" onClick={start} disabled={starting || st?.running}
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#F1A817] text-[#F1A817] hover:bg-[#F1A817] hover:text-black transition-colors disabled:opacity-50 rounded-lg">
-          {st?.running || starting ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-          {st?.running ? "Migrating…" : "Run Migration"}
-        </button>
+    <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5 space-y-5" data-testid="r2-migrate-card">
+      <div>
+        <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2 mb-3"><HardDrive size={15} className="text-[#00E5FF]" /> Cloudflare R2 Storage Health</span>
+        <div className="grid grid-cols-2 gap-4" data-testid="r2-health">
+          <div className="bg-[#141414] rounded-xl p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">Objects in bucket</p>
+            <p className="font-heading text-2xl text-white">{health?.objects != null ? health.objects.toLocaleString() : "—"}</p>
+          </div>
+          <div className="bg-[#141414] rounded-xl p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">Total size</p>
+            <p className="font-heading text-2xl text-white">{health?.bytes != null ? fmtBytes(health.bytes) : "—"}</p>
+          </div>
+        </div>
       </div>
-      <p className="text-[#52525B] text-[11px] mb-3 leading-snug">Copies existing media, avatars, thumbnails & chat files from the old Emergent store into your R2 bucket. Safe to re-run — already-copied files are skipped.</p>
-      {st && (st.total > 0 || st.running || st.done) && (
-        <>
-          <div className="h-2.5 bg-[#141414] rounded-full overflow-hidden mb-2">
-            <div className="h-full bg-[#F1A817] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+
+      <div className="hairline" />
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><RefreshCw size={14} className="text-[#F1A817]" /> Migrate Old Store → R2</span>
+          <button data-testid="r2-migrate-btn" onClick={start} disabled={starting || st?.running}
+            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#F1A817] text-[#F1A817] hover:bg-[#F1A817] hover:text-black transition-colors disabled:opacity-50 rounded-lg">
+            {st?.running || starting ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}{st?.running ? "Migrating…" : "Run Migration"}
+          </button>
+        </div>
+        {st && (st.total > 0 || st.running || st.done) && (
+          <>
+            <div className="h-2 bg-[#141414] rounded-full overflow-hidden my-2"><div className="h-full bg-[#F1A817] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} /></div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-migrate-status">
+              <span>{pct}%</span><span className="text-[#31A24C]">migrated {st.migrated}</span><span className="text-[#52525B]">skipped {st.skipped}</span>
+              {st.failed > 0 && <span className="text-[#FF2A5F]">failed {st.failed}</span>}<span className="text-[#52525B]">of {st.total}</span>
+              {st.done && !st.running && <span className="text-[#31A24C]">· done</span>}
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="hairline" />
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><AlertTriangle size={14} className="text-[#0066FF]" /> Broken-File Scan</span>
+          <button data-testid="r2-scan-btn" onClick={startScan} disabled={scan?.running}
+            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0066FF] text-[#0066FF] hover:bg-[#0066FF] hover:text-white transition-colors disabled:opacity-50 rounded-lg">
+            {scan?.running ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}{scan?.running ? "Scanning…" : "Scan Now"}
+          </button>
+        </div>
+        <p className="text-[#52525B] text-[11px] mb-2">Checks every media file exists in R2 so nothing silently 404s.</p>
+        {scan && (scan.done || scan.running) && (
+          <div data-testid="r2-scan-status" className="font-mono text-[11px]">
+            <span className="text-[#A1A1AA]">checked {scan.checked}/{scan.total} · </span>
+            {scan.missing?.length ? <span className="text-[#FF2A5F]">{scan.missing.length} missing</span> : <span className="text-[#31A24C]">all files present</span>}
+            {scan.missing?.slice(0, 8).map((m) => (
+              <Link key={m.id} to={`/media/${m.id}`} className="block text-[#FF2A5F] hover:underline truncate mt-0.5">{m.title} — {m.storage_path}</Link>
+            ))}
           </div>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-migrate-status">
-            <span>{pct}%</span>
-            <span className="text-[#31A24C]">migrated {st.migrated}</span>
-            <span className="text-[#52525B]">skipped {st.skipped}</span>
-            {st.failed > 0 && <span className="text-[#FF2A5F]">failed {st.failed}</span>}
-            <span className="text-[#52525B]">of {st.total}</span>
-            {st.done && !st.running && <span className="text-[#31A24C]">· done ✓</span>}
+        )}
+      </div>
+
+      <div className="hairline" />
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><Trash2 size={14} className="text-[#FF2A5F]" /> Purge Old Store (danger)</span>
+          <button data-testid="r2-purge-btn" onClick={startPurge} disabled={purge?.running}
+            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#FF2A5F] text-[#FF2A5F] hover:bg-[#FF2A5F] hover:text-white transition-colors disabled:opacity-50 rounded-lg">
+            {purge?.running ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}{purge?.running ? "Purging…" : "Purge"}
+          </button>
+        </div>
+        <p className="text-[#52525B] text-[11px] mb-2">Deletes old Emergent-store copies — only for files confirmed in R2. Do this only after R2 is stable in production.</p>
+        {purge && (purge.done || purge.running) && (
+          <div data-testid="r2-purge-status" className="font-mono text-[11px] text-[#A1A1AA]">
+            deleted {purge.deleted} · kept {purge.kept} · of {purge.total}{purge.done && !purge.running && <span className="text-[#31A24C]"> · done</span>}
           </div>
-          {st.error && <p className="text-[#FF2A5F] text-[11px] mt-2 font-mono">Error: {st.error}</p>}
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

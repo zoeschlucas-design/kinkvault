@@ -25,6 +25,14 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 
 
 
+
+## R2 storage tools (2026-06-24 cont.)
+- Storage Health: GET /api/admin/r2-stats (list_objects_v2 paginated) → {objects, bytes}. Shown on System tab (233 objects / 5.84GB verified).
+- Broken-File Scan: POST /api/admin/broken-file-scan + GET .../status (bg job, sync_db). head_object each non-deleted media storage_path in R2; returns missing[] (id/title/path). Verified 0 missing.
+- Purge Old Store (DANGER, admin-only): POST /api/admin/purge-old-store + GET status. Deletes old Emergent-store copies but ONLY for keys confirmed in R2 (never orphans). NOT run — deferred until prod R2 confirmed stable.
+- All three surfaced in one R2 Storage card (R2MigrateCard) on Admin → System (health / migrate / scan / purge). Endpoints curl-verified; frontend compiles.
+- PROD deploy of R2 (add 4 R2_* vars + redeploy on kinkvault.online) is a user action — bucket already populated so files serve immediately once creds are live.
+
 ## Cloudflare R2 storage migration (2026-06-24 cont.)
 - Migrated storage backend from Emergent Object Store to Cloudflare R2. Rewrote the 5 helpers in server.py (init_storage/put_object/put_object_stream/get_object/stream_object_to_file) with boto3 (R2, region auto, s3v4). Added delete_object(path) (best-effort, logs) wired into delete_media + admin_bulk_delete via run_in_threadpool. Object keys, APP_NAME, /api/files & /api/chat-files routes, DB schemas, EMERGENT_LLM_KEY all unchanged.
 - R2 creds in backend/.env: R2_ENDPOINT_URL (host only, NO bucket path), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME=kinkvault. PROD (kinkvault.online) needs the same 4 vars added + redeploy.

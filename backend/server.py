@@ -2764,6 +2764,116 @@ async def admin_migrate_r2(background_tasks: BackgroundTasks, staff: dict = Depe
 async def admin_migrate_r2_status(staff: dict = Depends(require_staff)):
     return _r2_migration
 
+def _r2_stats_blocking():
+    client = init_storage()
+    bucket = os.environ["R2_BUCKET_NAME"]
+    token, n, total = None, 0, 0
+    while True:
+        kw = {"Bucket": bucket, "MaxKeys": 1000}
+        if token:
+            kw["ContinuationToken"] = token
+        resp = client.list_objects_v2(**kw)
+        for o in resp.get("Contents", []):
+            n += 1
+            total += o.get("Size", 0)
+        if resp.get("IsTruncated"):
+            token = resp.get("NextContinuationToken")
+        else:
+            break
+    return {"objects": n, "bytes": total}
+
+@api_router.get("/admin/r2-stats")
+async def admin_r2_stats(staff: dict = Depends(require_staff)):
+    try:
+        return await run_in_threadpool(_r2_stats_blocking)
+    except Exception as e:
+        return {"objects": None, "bytes": None, "error": str(e)}
+
+_r2_scan = {"running": False, "done": False, "checked": 0, "total": 0, "missing": []}
+
+def _r2_scan_blocking():
+    from botocore.exceptions import ClientError
+    _r2_scan.update({"running": True, "done": False, "checked": 0, "total": 0, "missing": []})
+    try:
+        sdb = sync_db()
+        client = init_storage()
+        bucket = os.environ["R2_BUCKET_NAME"]
+        docs = list(sdb.media.find({"is_deleted": {"$ne": True}, "storage_path": {"$exists": True, "$ne": None}},
+                                   {"storage_path": 1, "title": 1}))
+        _r2_scan["total"] = len(docs)
+        missing = []
+        for d in docs:
+            k = d.get("storage_path")
+            try:
+                client.head_object(Bucket=bucket, Key=k)
+            except ClientError:
+                missing.append({"id": str(d["_id"]), "storage_path": k, "title": d.get("title") or "Untitled"})
+            _r2_scan["checked"] += 1
+        _r2_scan["missing"] = missing[:200]
+    except Exception as e:
+        logger.error(f"R2 scan crashed: {e}")
+    finally:
+        _r2_scan["running"] = False
+        _r2_scan["done"] = True
+
+@api_router.post("/admin/broken-file-scan")
+async def admin_broken_file_scan(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
+    if _r2_scan["running"]:
+        return {"ok": False, "reason": "already running"}
+    background_tasks.add_task(_r2_scan_blocking)
+    return {"ok": True}
+
+@api_router.get("/admin/broken-file-scan/status")
+async def admin_broken_file_scan_status(staff: dict = Depends(require_staff)):
+    return _r2_scan
+
+_r2_purge = {"running": False, "done": False, "deleted": 0, "kept": 0, "total": 0}
+
+def _r2_purge_blocking():
+    """Delete old-store copies, but ONLY for keys confirmed present in R2 (never orphan a file)."""
+    from botocore.exceptions import ClientError
+    _r2_purge.update({"running": True, "done": False, "deleted": 0, "kept": 0, "total": 0})
+    try:
+        sdb = sync_db()
+        client = init_storage()
+        bucket = os.environ["R2_BUCKET_NAME"]
+        keys = set()
+        for c in ("media", "avatars", "thumbs", "chat_files"):
+            for d in sdb[c].find({"storage_path": {"$exists": True, "$ne": None}}, {"storage_path": 1}):
+                if d.get("storage_path"):
+                    keys.add(d["storage_path"])
+        keys = sorted(keys)
+        _r2_purge["total"] = len(keys)
+        sk = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30).json()["storage_key"]
+        for k in keys:
+            try:
+                client.head_object(Bucket=bucket, Key=k)
+            except ClientError:
+                _r2_purge["kept"] += 1  # not safely in R2 yet -> keep the old copy
+                continue
+            try:
+                requests.delete(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=120)
+                _r2_purge["deleted"] += 1
+            except Exception as e:
+                _r2_purge["kept"] += 1
+                logger.warning(f"purge failed {k}: {e}")
+    except Exception as e:
+        logger.error(f"R2 purge crashed: {e}")
+    finally:
+        _r2_purge["running"] = False
+        _r2_purge["done"] = True
+
+@api_router.post("/admin/purge-old-store")
+async def admin_purge_old_store(background_tasks: BackgroundTasks, staff: dict = Depends(require_admin)):
+    if _r2_purge["running"]:
+        return {"ok": False, "reason": "already running"}
+    background_tasks.add_task(_r2_purge_blocking)
+    return {"ok": True}
+
+@api_router.get("/admin/purge-old-store/status")
+async def admin_purge_old_store_status(staff: dict = Depends(require_staff)):
+    return _r2_purge
+
 @api_router.get("/admin/insights")
 async def admin_insights(staff: dict = Depends(require_staff)):
     """Rich analytics for staff: growth time-series, top creators/media, category mix,
