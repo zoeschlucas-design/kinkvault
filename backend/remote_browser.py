@@ -139,6 +139,9 @@ async def _reap_idle():
 
 async def start_session(owner_id, start_url="https://www.google.com"):
     await _reap_idle()
+    from ssrf_guard import is_public_url
+    if not is_public_url(start_url):
+        start_url = "https://www.google.com"
     if len(_sessions) >= MAX_SESSIONS:
         # evict the oldest
         oldest = min(_sessions, key=lambda k: _sessions[k]["last"])
@@ -192,6 +195,8 @@ async def navigate(session_id, url):
     s = _sess(session_id)
     if not url.startswith("http"):
         url = "https://" + url
+    from ssrf_guard import assert_public_url
+    assert_public_url(url)
     async with s["lock"]:
         try:
             await s["page"].goto(url, wait_until="domcontentloaded", timeout=30000)

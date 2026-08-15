@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "gemini")
-AI_MODEL = os.environ.get("AI_MODEL", "gemini-2.5-flash")
+AI_MODEL = os.environ.get("AI_MODEL", "gemini-3-flash-preview")
 
 # Curated gay kink/fetish vocabulary, grouped by facet, to guide detailed tagging.
 # Community slang is intentionally included so tags match how users actually search.

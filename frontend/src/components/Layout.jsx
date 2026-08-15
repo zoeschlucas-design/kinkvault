@@ -4,9 +4,10 @@ import { useAuth } from "../context/AuthContext";
 import api, { avatarSrc } from "../lib/api";
 import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
+import AssistantWidget from "./AssistantWidget";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -73,11 +74,12 @@ function LeftSidebar({ onNavigate }) {
       )}
       <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
+      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
+      {user && <SidebarItem to="/create" icon={ImagePlus} label="Create with AI" testid="sidebar-create" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
-      {user && <SidebarItem to="/browser" icon={Globe} label="Live browser" testid="sidebar-browser" accent="#0066FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
       {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}
       {user && (user.role === "admin" || user.role === "moderator") && (
@@ -349,6 +351,7 @@ export default function Layout({ children }) {
         <main className="flex-1 min-w-0 pb-20 md:pb-8">{children}</main>
       </div>
       <MobileBottomNav unread={unread} />
+      <AssistantWidget />
     </div>
   );
 }

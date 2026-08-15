@@ -19,6 +19,7 @@ export default function MediaDetail() {
   const [eTags, setETags] = useState("");
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
+  const [describing, setDescribing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
   const [related, setRelated] = useState([]);
 
@@ -63,6 +64,19 @@ export default function MediaDetail() {
       toast.error(formatApiError(err.response?.data?.detail));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const describe = async () => {
+    setDescribing(true);
+    try {
+      const { data } = await api.post(`/media/${id}/describe`);
+      setMedia((m) => ({ ...m, description: data.description }));
+      toast.success("AI wrote a fresh description");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't generate a description");
+    } finally {
+      setDescribing(false);
     }
   };
 
@@ -189,6 +203,11 @@ export default function MediaDetail() {
               {canEdit && (
                 <button data-testid="reanalyze-btn" onClick={reanalyze} disabled={reanalyzing} title="Re-run AI auto-tagging on this media" className="flex items-center gap-1.5 border border-[#7c3aed] px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
                   {reanalyzing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {reanalyzing ? "Analyzing…" : "Re-run AI tags"}
+                </button>
+              )}
+              {canEdit && (
+                <button data-testid="describe-btn" onClick={describe} disabled={describing} title="Let AI write a rich description for this post" className="flex items-center gap-1.5 border border-[#00E5FF] px-3 py-1 font-mono text-[10px] text-[#00E5FF] hover:bg-[#00E5FF] hover:text-black transition-colors uppercase tracking-wider disabled:opacity-50">
+                  {describing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {describing ? "Writing…" : "AI describe"}
                 </button>
               )}
             </div>

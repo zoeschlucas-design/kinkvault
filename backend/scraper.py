@@ -14,6 +14,8 @@ import logging
 import requests
 import yt_dlp
 
+from ssrf_guard import assert_public_url, is_public_url
+
 logger = logging.getLogger(__name__)
 
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -185,6 +187,8 @@ def preview(url: str, cookies_text=None, limit: int = 30, username=None, passwor
     url = normalize_url(url)
     if not url.startswith("http"):
         return {"status": "error", "reason": "Enter a full URL starting with http(s)://", "items": []}
+    if not is_public_url(url):
+        return {"status": "error", "reason": "That URL isn't allowed (it points to a private/internal address).", "items": []}
     # xHamster listing pages (channels / categories / tags / gay sections) aren't handled by
     # yt-dlp's extractors — scrape the individual video links ourselves, then yt-dlp downloads each.
     if _is_xhamster(url) and not _yt_supports_xh(url):
@@ -383,6 +387,10 @@ def _scan_cookies(cookies_text):
 def scan_page(url, cookies_text=None, limit=100):
     """Fetch an HTML page and return every image/video URL found on it."""
     import requests
+    try:
+        assert_public_url(url)
+    except Exception as ex:
+        return {"status": "error", "reason": str(ex), "items": []}
     headers = {"User-Agent": _SCAN_UA, "Accept": "text/html,application/xhtml+xml,*/*", "Referer": url}
     try:
         r = requests.get(url, headers=headers, cookies=_scan_cookies(cookies_text), timeout=25, allow_redirects=True)
@@ -536,6 +544,7 @@ def parse_video_links_from_html(html, limit=300):
 def download_url(url, cookies_text, tmpdir):
     """Download a single direct media URL into tmpdir. Returns {path, ext, media_type}."""
     import requests
+    assert_public_url(url)
     headers = {"User-Agent": _SCAN_UA, "Referer": url}
     with requests.get(url, headers=headers, cookies=_scan_cookies(cookies_text), timeout=90, stream=True, allow_redirects=True) as r:
         r.raise_for_status()

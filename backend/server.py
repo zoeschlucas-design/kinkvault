@@ -224,6 +224,7 @@ from PIL import Image, ImageOps
 import io
 import imageio_ffmpeg
 import ai_engine
+import gemini_features
 import scraper
 import gdrive
 import remote_browser
@@ -636,7 +637,7 @@ def create_access_token(user_id: str, email: str) -> str:
 
 def set_auth_cookie(response: Response, token: str):
     response.set_cookie(key="access_token", value=token, httponly=True,
-                        secure=False, samesite="lax", max_age=604800, path="/")
+                        secure=True, samesite="lax", max_age=604800, path="/")
 
 def public_user(u: dict) -> dict:
     return {
@@ -1804,6 +1805,133 @@ async def _semantic_or_text_search(q, base_query, skip, limit):
     scored.sort(key=lambda x: (x[0], x[1].get("created_at", "")), reverse=True)
     ranked = [m for _, m in scored]
     return ranked[skip: skip + limit]
+
+# ---------------------------------------------------------------------------
+# Gemini-powered user features: AI search, rich descriptions, chat, image gen
+# ---------------------------------------------------------------------------
+class AiSearchReq(BaseModel):
+    query: str
+
+@api_router.post("/ai/search")
+async def ai_search(req: AiSearchReq, request: Request):
+    """Natural-language search: Gemini expands the query into kink tags/keywords,
+    then we rank public media against the enriched terms."""
+    if not (req.query or "").strip():
+        raise HTTPException(status_code=400, detail="Type what you're looking for")
+    cu = await optional_user(request)
+    interp = await gemini_features.expand_search_query(req.query)
+    base = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}, "is_private": {"$ne": True}}
+    terms = [req.query, *interp.get("tags", []), *interp.get("keywords", [])]
+    ranked = await _semantic_or_text_search(" ".join(terms), base, 0, 60)
+    # Backfill with same-category media if the ranking is thin.
+    if len(ranked) < 12 and interp.get("category"):
+        seen = {str(m["_id"]) for m in ranked}
+        extra = await db.media.find({**base, "category": interp["category"]}).sort(
+            [("likes_count", -1)]).limit(24).to_list(24)
+        ranked += [m for m in extra if str(m["_id"]) not in seen]
+    items = await _attach_liked(ranked[:60], cu)
+    return {"interpreted": interp, "count": len(items), "items": items}
+
+@api_router.post("/media/{media_id}/describe")
+async def ai_describe_media(media_id: str, user: dict = Depends(get_current_user)):
+    """Generate a rich AI description for a media post (owner or staff)."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        m = None
+    if not m or m.get("is_deleted"):
+        raise HTTPException(status_code=404, detail="Media not found")
+    if m.get("author_id") != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    def _grab():
+        if m.get("media_type") == "video":
+            return _video_frames(m["storage_path"], ext, 3)
+        img = _pil_for_media(m["storage_path"], "image", ext)
+        return [img] if img is not None else []
+    frames = await run_in_threadpool(_grab)
+    hint = ", ".join((m.get("tags") or [])[:8])
+    desc = await gemini_features.generate_description(frames, hint)
+    if not desc:
+        raise HTTPException(status_code=502, detail="Couldn't generate a description for this one — try again.")
+    await db.media.update_one({"_id": ObjectId(media_id)},
+                              {"$set": {"description": desc, "ai_description": desc}})
+    return {"ok": True, "description": desc}
+
+class AiChatReq(BaseModel):
+    session_id: Optional[str] = None
+    message: str
+
+@api_router.post("/ai/chat")
+async def ai_chat(req: AiChatReq, user: dict = Depends(get_current_user)):
+    """Streaming (SSE) multi-turn assistant. Persists history per user+session."""
+    if not (req.message or "").strip():
+        raise HTTPException(status_code=400, detail="Say something first")
+    sid = (req.session_id or uuid.uuid4().hex)
+    doc = await db.ai_chats.find_one({"session_id": sid, "user_id": str(user["_id"])})
+    history = (doc or {}).get("messages", [])
+
+    async def gen():
+        yield f"data: {json.dumps({'session_id': sid})}\n\n"
+        full = ""
+        async for chunk in gemini_features.chat_stream(req.message, history):
+            full += chunk
+            yield f"data: {json.dumps({'delta': chunk})}\n\n"
+        now = datetime.now(timezone.utc).isoformat()
+        msgs = history + [
+            {"role": "user", "content": req.message.strip()[:4000], "ts": now},
+            {"role": "assistant", "content": full, "ts": now},
+        ]
+        await db.ai_chats.update_one(
+            {"session_id": sid, "user_id": str(user["_id"])},
+            {"$set": {"messages": msgs[-50:], "updated_at": now},
+             "$setOnInsert": {"created_at": now}},
+            upsert=True)
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+                                      "Connection": "keep-alive"})
+
+@api_router.get("/ai/chat/{session_id}")
+async def ai_chat_history(session_id: str, user: dict = Depends(get_current_user)):
+    doc = await db.ai_chats.find_one({"session_id": session_id, "user_id": str(user["_id"])})
+    return {"session_id": session_id, "messages": (doc or {}).get("messages", [])}
+
+class AiImageReq(BaseModel):
+    prompt: str
+    private: bool = True
+
+@api_router.post("/ai/generate-image")
+async def ai_generate_image(req: AiImageReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Nano Banana text-to-image. Stores the result as a media post owned by the user."""
+    if not (req.prompt or "").strip():
+        raise HTTPException(status_code=400, detail="Describe the image you want")
+    try:
+        data = await gemini_features.generate_image(req.prompt)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e) or "Image generation failed")
+    ext = "png" if data[:8].startswith(b"\x89PNG") else "jpg"
+    ct = "image/png" if ext == "png" else "image/jpeg"
+    storage_path = f"{APP_NAME}/uploads/{user['_id']}/{uuid.uuid4()}.{ext}"
+    result = await run_in_threadpool(put_object, storage_path, data, ct)
+    now = datetime.now(timezone.utc).isoformat()
+    title = req.prompt.strip()[:80]
+    doc = {
+        "title": title, "description": req.prompt.strip()[:500], "media_type": "image",
+        "storage_path": result["path"], "content_type": ct, "tags": ["ai-generated"],
+        "category": None, "author_id": str(user["_id"]), "author_username": user["username"],
+        "likes_count": 0, "comments_count": 0, "views": 0, "is_deleted": False,
+        "is_private": bool(req.private), "source": "ai_generated",
+        "ai_prompt": req.prompt.strip()[:1000], "created_at": now,
+    }
+    res = await db.media.insert_one(doc)
+    mid = str(res.inserted_id)
+    background_tasks.add_task(process_image_media, mid, str(user["_id"]), result["path"], ext)
+    m = await db.media.find_one({"_id": res.inserted_id})
+    out = serialize_media(m)
+    out["url"] = media_url(result["path"])
+    return {"ok": True, "media": out}
 
 async def _foryou_rank(cu, base_query, skip, limit):
     """Personalized ranking from the user's liked tags/categories."""
@@ -3498,6 +3626,14 @@ async def serve_cached_file(path: str, content_type: str, request: Request):
 @api_router.get("/files/{path:path}")
 async def download_file(path: str, request: Request):
     record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if record:
+        # Private/hidden media bytes are only served to the owner or staff.
+        if record.get("is_private") or record.get("hidden"):
+            viewer = await optional_user(request)
+            is_owner = bool(viewer and record.get("author_id") == str(viewer["_id"]))
+            is_staff = bool(viewer and viewer.get("role") in ("admin", "moderator"))
+            if not (is_owner or is_staff):
+                raise HTTPException(status_code=404, detail="File not found")
     if not record:
         record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
     if not record:
@@ -3767,9 +3903,9 @@ async def seed_admin():
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
         logger.info("Seeded admin user")
-    elif not verify_password(admin_password, existing["password_hash"]):
-        await db.users.update_one({"email": admin_email},
-                                  {"$set": {"password_hash": hash_password(admin_password), "role": "admin"}})
+    elif existing.get("role") != "admin":
+        # Ensure the seed account keeps admin role, but NEVER reset its password.
+        await db.users.update_one({"email": admin_email}, {"$set": {"role": "admin"}})
 
 @app.on_event("startup")
 async def startup():
@@ -3827,6 +3963,53 @@ async def startup():
         threading.Thread(target=remote_browser.prewarm, daemon=True).start()
     except Exception as e:
         logger.error(f"remote browser prewarm scheduling failed: {e}")
+
+# ---------------------------------------------------------------------------
+# Security middleware: response headers + lightweight in-memory rate limiting
+# on auth and paid-AI endpoints (per client IP). Single-process friendly.
+# ---------------------------------------------------------------------------
+import time as _time_mw
+from collections import deque, defaultdict as _dd
+
+_RATE_BUCKETS = _dd(deque)
+# path-prefix -> (max_requests, window_seconds)
+_RATE_RULES = [
+    ("/api/auth/login", (10, 300)),
+    ("/api/auth/register", (5, 3600)),
+    ("/api/auth/forgot-password", (5, 3600)),
+    ("/api/ai/generate-image", (30, 3600)),
+    ("/api/ai/chat", (60, 3600)),
+    ("/api/ai/search", (60, 600)),
+    ("/api/scrape/", (60, 600)),
+]
+
+def _client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for", "")
+    return (xff.split(",")[0].strip() if xff else (request.client.host if request.client else "unknown"))
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    path = request.url.path
+    rule = next((r for p, r in _RATE_RULES if path.startswith(p)), None)
+    if rule and request.method == "POST":
+        limit, window = rule
+        key = f"{_client_ip(request)}:{path}"
+        now = _time_mw.time()
+        bucket = _RATE_BUCKETS[key]
+        while bucket and now - bucket[0] > window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return StarletteResponse(
+                content=json.dumps({"detail": "Too many requests — slow down and try again shortly."}),
+                status_code=429, media_type="application/json")
+        bucket.append(now)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
 
 app.include_router(api_router)
 
