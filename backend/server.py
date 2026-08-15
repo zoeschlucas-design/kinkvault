@@ -101,45 +101,41 @@ def external_base(request: Request) -> str:
 # ---------------------------------------------------------------------------
 # Storage helpers
 # ---------------------------------------------------------------------------
+_r2_client = None
+
 def init_storage():
-    global storage_key
-    if storage_key:
-        return storage_key
-    resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
-    resp.raise_for_status()
-    storage_key = resp.json()["storage_key"]
-    return storage_key
+    """Return a cached boto3 S3 client pointing at Cloudflare R2."""
+    global _r2_client
+    if _r2_client is not None:
+        return _r2_client
+    import boto3
+    from botocore.config import Config
+    _r2_client = boto3.client(
+        "s3",
+        endpoint_url=os.environ["R2_ENDPOINT_URL"],
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        region_name="auto",
+        config=Config(signature_version="s3v4"),
+    )
+    return _r2_client
 
 def put_object(path: str, data: bytes, content_type: str) -> dict:
-    key = init_storage()
-    resp = requests.put(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key, "Content-Type": content_type},
-        data=data, timeout=3600,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    client = init_storage()
+    client.put_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path, Body=data, ContentType=content_type)
+    return {"path": path}
 
 def put_object_stream(path: str, fileobj, content_type: str, size: int) -> dict:
-    """Stream a file-like object to storage without loading it fully into memory."""
-    key = init_storage()
+    """Stream a file-like object to R2 without loading it fully into memory."""
+    client = init_storage()
     fileobj.seek(0)
-    resp = requests.put(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key, "Content-Type": content_type, "Content-Length": str(size)},
-        data=fileobj, timeout=7200,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    client.upload_fileobj(fileobj, os.environ["R2_BUCKET_NAME"], path, ExtraArgs={"ContentType": content_type})
+    return {"path": path}
 
 def get_object(path: str):
-    key = init_storage()
-    resp = requests.get(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key}, timeout=120,
-    )
-    resp.raise_for_status()
-    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+    client = init_storage()
+    obj = client.get_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path)
+    return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
 
 # ---------------------------------------------------------------------------
 # Local media cache (enables HTTP Range / video seeking; storage has no range)
@@ -180,16 +176,16 @@ def _evict_cache():
             pass
 
 def stream_object_to_file(storage_path: str, dest: Path):
-    key = init_storage()
-    with requests.get(
-        f"{STORAGE_URL}/objects/{storage_path}",
-        headers={"X-Storage-Key": key}, stream=True, timeout=3600,
-    ) as r:
-        r.raise_for_status()
-        with open(dest, "wb") as f:
-            for chunk in r.iter_content(chunk_size=262144):
-                if chunk:
-                    f.write(chunk)
+    client = init_storage()
+    client.download_file(os.environ["R2_BUCKET_NAME"], storage_path, str(dest))
+
+def delete_object(path: str):
+    """Delete an object from R2. Logs but never raises (best-effort cleanup)."""
+    try:
+        client = init_storage()
+        client.delete_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path)
+    except Exception as e:
+        logger.warning(f"delete_object failed for {path}: {e}")
 
 def ensure_cached(storage_path: str) -> Path:
     local = CACHE_DIR / _cache_name(storage_path)
@@ -2218,6 +2214,8 @@ async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
     if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
+    if m.get("storage_path"):
+        await run_in_threadpool(delete_object, m["storage_path"])
     return {"ok": True}
 
 class BulkIdsReq(BaseModel):
@@ -2234,7 +2232,11 @@ async def admin_bulk_delete(req: BulkIdsReq, staff: dict = Depends(require_staff
             pass
     if not oids:
         return {"ok": True, "deleted": 0}
+    docs = await db.media.find({"_id": {"$in": oids}}, {"storage_path": 1}).to_list(len(oids))
     res = await db.media.update_many({"_id": {"$in": oids}}, {"$set": {"is_deleted": True}})
+    for d in docs:
+        if d.get("storage_path"):
+            await run_in_threadpool(delete_object, d["storage_path"])
     return {"ok": True, "deleted": res.modified_count}
 
 @api_router.post("/media/{media_id}/reanalyze")
@@ -3046,10 +3048,19 @@ async def admin_list_media(staff: dict = Depends(require_staff), q: Optional[str
         rx = {"$regex": q, "$options": "i"}
         query["$or"] = [{"title": rx}, {"author_username": rx}, {"tags": q.lower()}]
     items = await db.media.find(query).sort([("created_at", -1)]).limit(limit).to_list(limit)
+    has_reports = "reports" in await db.list_collection_names()
     out = []
     for m in items:
         s = serialize_media(m)
         s["url"] = media_url(m["storage_path"])
+        s["size_bytes"] = m.get("size_bytes") or m.get("size_after") or 0
+        s["ai_tags"] = m.get("ai_tags", [])
+        s["ai_analyzed"] = bool(m.get("ai_analyzed"))
+        s["compressed"] = m.get("compressed", False)
+        s["width"] = m.get("width")
+        s["height"] = m.get("height")
+        s["author_id"] = m.get("author_id")
+        s["reports"] = (await db.reports.count_documents({"media_id": str(m["_id"])})) if has_reports else 0
         out.append(s)
     return out
 
@@ -3312,8 +3323,23 @@ async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = N
     out = []
     for u in users:
         p = public_user(u)
-        p["media_count"] = await db.media.count_documents({"author_id": str(u["_id"]), "is_deleted": {"$ne": True}})
-        p["followers"] = await db.follows.count_documents({"following_id": str(u["_id"])})
+        uid = str(u["_id"])
+        p["media_count"] = await db.media.count_documents({"author_id": uid, "is_deleted": {"$ne": True}})
+        p["followers"] = await db.follows.count_documents({"following_id": uid})
+        p["following"] = await db.follows.count_documents({"follower_id": uid})
+        p["comments_count"] = await db.comments.count_documents({"user_id": uid})
+        agg = await db.media.aggregate([
+            {"$match": {"author_id": uid, "is_deleted": {"$ne": True}}},
+            {"$group": {"_id": None, "likes": {"$sum": {"$ifNull": ["$likes_count", 0]}},
+                        "views": {"$sum": {"$ifNull": ["$views", 0]}}}},
+        ]).to_list(1)
+        p["likes_received"] = int(agg[0]["likes"]) if agg else 0
+        p["views_received"] = int(agg[0]["views"]) if agg else 0
+        last = await db.media.find({"author_id": uid}).sort([("created_at", -1)]).limit(1).to_list(1)
+        p["last_post_at"] = last[0].get("created_at") if last else None
+        p["last_active"] = u.get("last_active") or p["last_post_at"]
+        p["has_password"] = bool(u.get("password_hash"))
+        p["oauth"] = "google" if u.get("google_sub") else ("discord" if u.get("discord_id") else None)
         out.append(p)
     return out
 

@@ -6,7 +6,7 @@ import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
-  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3,
+  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -435,10 +435,27 @@ function Content() {
                   {m.hidden && <span className="bg-[#553300] text-white p-1"><EyeOff size={11} /></span>}
                   {m.comments_locked && <span className="bg-black/70 text-white p-1"><Lock size={11} /></span>}
                 </div>
+                <div className="absolute top-1 right-1 flex gap-1">
+                  {m.reports > 0 && <span data-testid={`report-badge-${m.id}`} className="bg-[#FF2A5F] text-white font-mono text-[9px] px-1.5 py-0.5 rounded-full flex items-center gap-0.5" title={`${m.reports} reports`}><AlertTriangle size={9} /> {m.reports}</span>}
+                  <span className="bg-black/70 text-white font-mono text-[8px] uppercase px-1.5 py-0.5 rounded-full">{m.media_type === "video" ? "VID" : "IMG"}</span>
+                </div>
+                <div className="absolute bottom-1 right-1 bg-black/70 text-[#A1A1AA] font-mono text-[8px] px-1.5 py-0.5 rounded">{fmtSize(m.size_bytes)}{m.width && m.height ? ` · ${m.width}×${m.height}` : ""}</div>
               </Link>
               <div className="p-2">
                 <p className="text-white text-xs font-semibold line-clamp-1">{m.title}</p>
                 <Link to={`/u/${m.author_username}`} className="font-mono text-[9px] text-[#52525B] hover:text-[#0066FF]">@{m.author_username}</Link>
+                <div className="flex items-center gap-2 font-mono text-[9px] text-[#52525B] mt-1">
+                  <span className="flex items-center gap-0.5"><Heart size={9} /> {m.likes_count}</span>
+                  <span className="flex items-center gap-0.5"><MessageCircle size={9} /> {m.comments_count}</span>
+                  <span className="flex items-center gap-0.5"><Eye size={9} /> {m.views}</span>
+                  <span className="ml-auto">{fmtDate(m.created_at)}</span>
+                </div>
+                {m.category && <span className="inline-block mt-1.5 text-[8px] font-mono uppercase tracking-wider text-[#a78bfa] border border-[#a78bfa]/30 rounded-full px-1.5 py-0.5">{m.category}</span>}
+                {m.tags && m.tags.length > 0 && (
+                  <p className="font-mono text-[9px] text-[#52525B] mt-1 line-clamp-1" title={m.tags.join(", ")}>
+                    {m.ai_analyzed ? "AI " : ""}{m.tags.slice(0, 4).map((t) => `#${t}`).join(" ")}{m.tags.length > 4 ? ` +${m.tags.length - 4}` : ""}
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-4 border-t border-[#1C1C1F]">
                 <button data-testid={`admin-feature-${m.id}`} onClick={() => feature(m)} title="Feature" className={`flex items-center justify-center py-2 hover:bg-[#1C1C1F] transition-colors ${m.featured ? "text-[#0066FF]" : "text-[#52525B]"}`}><Star size={14} /></button>
@@ -658,11 +675,19 @@ function Members({ isAdmin, currentUserId }) {
               <div className="flex items-center gap-3 min-w-0">
                 <div className={`w-9 h-9 flex items-center justify-center font-heading text-white text-sm shrink-0 ${u.banned ? "bg-[#553300]" : "bg-[#0066FF]"}`}>{u.username?.[0]?.toUpperCase()}</div>
                 <div className="min-w-0">
-                  <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#0066FF] truncate block">{u.display_name}</Link>
-                  <p className="font-mono text-[10px] text-[#52525B] truncate">{u.email}</p>
+                  <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#0066FF] truncate flex items-center gap-1.5">
+                    {u.display_name}
+                    {u.email_verified ? <ShieldCheck size={12} className="text-[#31A24C]" title="Email verified" /> : <AlertTriangle size={12} className="text-[#F1A817]" title="Email not verified" />}
+                    {u.oauth && <span className="font-mono text-[8px] uppercase text-[#A855F7] border border-[#A855F7]/40 rounded px-1">{u.oauth}</span>}
+                  </Link>
+                  <p className="font-mono text-[10px] text-[#52525B] truncate">@{u.username} · {u.email}</p>
                 </div>
               </div>
-              <div className="font-mono text-[10px] text-[#A1A1AA]">{u.media_count} posts · {u.followers} followers {u.banned && <span className="text-[#0066FF]">· BANNED</span>}</div>
+              <div className="font-mono text-[10px] text-[#A1A1AA] leading-relaxed">
+                <div>{u.media_count} posts · {(u.likes_received || 0).toLocaleString()} likes · {(u.views_received || 0).toLocaleString()} views</div>
+                <div className="text-[#52525B]">{u.followers} followers · {u.following || 0} following · {u.comments_count || 0} comments</div>
+                <div className="text-[#52525B]">joined {fmtDate(u.created_at)} · active {fmtDate(u.last_active)}{u.banned && <span className="text-[#FF2A5F] ml-1">· BANNED</span>}</div>
+              </div>
               <div><span className={`inline-block border px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider ${ROLE_BADGE[u.role]}`}>{u.role}</span></div>
               <div className="flex items-center gap-1 flex-wrap">
                 {isAdmin ? (
@@ -734,6 +759,18 @@ function fmtUptime(s) {
   if (d > 0) return `${d}d ${h}h ${m}m`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
+}
+
+function fmtDate(iso) {
+  if (!iso) return "never";
+  try {
+    const d = new Date(iso);
+    const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+    if (days === 0) return "today";
+    if (days === 1) return "yesterday";
+    if (days < 30) return `${days}d ago`;
+    return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  } catch { return "—"; }
 }
 
 function healthStatus(p) {
