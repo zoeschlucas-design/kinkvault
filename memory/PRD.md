@@ -21,6 +21,22 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Admin: moderates and removes content, monitors stats.
 
 
+
+
+## Professional UI redesign — "Premium Cyber Vault" (2026-06-24 cont.)
+- Design blueprint regenerated at /app/design_guidelines.json (evolves, doesn't replace, the dark Cyber Vault identity; keeps all data-testids + left-nav/center/right-rail shell).
+- Global depth (index.css): layered + inset-bevel shadows auto-applied to all dark cards via attribute selectors ([class*='bg-[#0A0A0A]'][class*='rounded-2xl'/'rounded-xl'], bg-[#121214]); recessed input shadows; primary-button hover lift; reusable .surface-card/.overline/.hairline.
+- MediaCard: rounded corners, hover lift + cyan glow, refined gradient overlay + pill badges.
+- Shell (Layout.jsx): glassmorphism header with gradient brand mark; sidebar nav items now have raised icon tiles + neon left-bar active state; right-rail cards restyled (rounded-2xl, heading hierarchy, subtle tag pills).
+- Admin section nav converted to a reusable dropdown (components/TabDropdown.jsx) so tabs fit on one line (no horizontal scroll). Applied to Admin only so far.
+- Admin System stats: added lots more data (per-core CPU bars, CPU freq, memory cached/buffers, disk I/O read/write + live rate chart, network packets/errors, process open-files/connections/uptime, OS process count, verified users, videos/images split, private drafts, AI-generated, import jobs total, MongoDB data/index/storage). Health banner + explained gauges. Verified iteration_24/25.
+- Verified (iteration_25): no crashes/console errors across header, sidebar, feed grid, admin dropdown + System panel, AI pages, Vault AI FAB.
+- REDESIGN BACKLOG: individual pages (Upload, Import, Auth/age-gate, Profile, MediaDetail internals, AI Discover/Create) inherit global depth but were not hand-tuned yet; "convert other tab/filter rows (Feed categories, Explore toggles) to dropdowns" still open (user pivoted to redesign before answering).
+
+## Admin System stats redesign (2026-06-24 cont.)
+- Redesigned Admin → System panel (`Admin.jsx` SystemPanel): at-a-glance health banner (`sys-health-banner`) with plain-English verdict + busiest-resource %, gauges now show a colored status pill (Healthy/Busy/High/Critical) + one-line explanation, grouped sections (Live Health / Trends / Runtime & Network / Platform Data) with hints, and every card carries a short explanation line. Added Comments count and a MongoDB stats row (Database Size / Index Size / On Disk / Free Disk).
+- Backend GET /api/admin/system-stats now also returns db.comments and a `mongo` object (data_mb, storage_mb, index_mb, collections, objects via dbStats). Verified via curl + frontend testing (iteration_24, no crashes; only benign Recharts first-paint warnings).
+
 ## Security hardening + Gemini AI suite (2026-06-24 cont.)
 - Gemini AI features (all via EMERGENT_LLM_KEY): tagger upgraded to gemini-3-flash-preview; NL AI search (/discover, POST /api/ai/search); AI rich descriptions (POST /api/media/{id}/describe + MediaDetail "AI describe"); streaming chat assistant "Vault AI" floating widget for all logged-in users (gemini-3.1-pro-preview, POST /api/ai/chat SSE + GET history); Nano Banana image gen (/create, POST /api/ai/generate-image, gemini-3.1-flash-image-preview). Backend all curl-verified. Frontend: AI Discover PASS; chat widget / AI Create / describe UI built but NOT yet e2e-verified (testing session ended).
 - Security audit (read-only) findings FIXED & verified: SSRF guard (ssrf_guard.py) on scraper scan/download/preview + remote_browser navigate/start — blocks private/loopback/link-local/169.254.169.254 (verified). Private/hidden media file bytes now require owner/staff on GET /api/files (anon=404, owner=200, verified). Auth cookie secure=True. Admin seed no longer resets password on restart (create-only). Security headers middleware (nosniff/X-Frame/HSTS/Referrer/Permissions). In-memory rate limiting on /api/auth/login,register,forgot-password and /api/ai/*, /api/scrape/* (429 on abuse).

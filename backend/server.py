@@ -2736,11 +2736,30 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
             proc_rss = p.memory_info().rss
             proc_cpu = p.cpu_percent(interval=None)
             proc_threads = p.num_threads()
+            proc_create = p.create_time()
+            try:
+                proc_fds = p.num_fds()
+            except Exception:
+                proc_fds = 0
+            try:
+                proc_conns = len(p.connections(kind="inet"))
+            except Exception:
+                proc_conns = 0
         cpu_percent = psutil.cpu_percent(interval=0.4)
         try:
             per_cpu = psutil.cpu_percent(interval=None, percpu=True)
         except Exception:
             per_cpu = []
+        try:
+            fq = psutil.cpu_freq()
+            freq_mhz = round(fq.current) if fq else 0
+        except Exception:
+            freq_mhz = 0
+        try:
+            cpu_stats = psutil.cpu_stats()
+            ctx_switches = cpu_stats.ctx_switches
+        except Exception:
+            ctx_switches = 0
         vm = psutil.virtual_memory()
         sm = psutil.swap_memory()
         du = psutil.disk_usage("/")
@@ -2750,15 +2769,29 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
             load = [0, 0, 0]
         try:
             nio = psutil.net_io_counters()
-            net = {"sent_mb": round(nio.bytes_sent / 1048576, 1), "recv_mb": round(nio.bytes_recv / 1048576, 1)}
+            net = {"sent_mb": round(nio.bytes_sent / 1048576, 1), "recv_mb": round(nio.bytes_recv / 1048576, 1),
+                   "packets_sent": nio.packets_sent, "packets_recv": nio.packets_recv,
+                   "errors": nio.errin + nio.errout, "drops": nio.dropin + nio.dropout}
         except Exception:
-            net = {"sent_mb": 0, "recv_mb": 0}
+            net = {"sent_mb": 0, "recv_mb": 0, "packets_sent": 0, "packets_recv": 0, "errors": 0, "drops": 0}
+        try:
+            dio = psutil.disk_io_counters()
+            disk_io = {"read_mb": round(dio.read_bytes / 1048576, 1), "write_mb": round(dio.write_bytes / 1048576, 1)}
+        except Exception:
+            disk_io = {"read_mb": 0, "write_mb": 0}
+        try:
+            n_procs = len(psutil.pids())
+        except Exception:
+            n_procs = 0
         boot = psutil.boot_time()
         return {
             "cpu": {
                 "percent": cpu_percent,
                 "cores": psutil.cpu_count(logical=True) or 1,
                 "physical_cores": psutil.cpu_count(logical=False) or 1,
+                "freq_mhz": freq_mhz,
+                "ctx_switches": ctx_switches,
+                "processes": n_procs,
                 "load": [round(x, 2) for x in load],
                 "per_core": [round(x, 1) for x in per_cpu],
             },
@@ -2766,30 +2799,54 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
                 "total_gb": round(vm.total / 1073741824, 2),
                 "used_gb": round(vm.used / 1073741824, 2),
                 "available_gb": round(vm.available / 1073741824, 2),
+                "cached_gb": round(getattr(vm, "cached", 0) / 1073741824, 2),
+                "buffers_gb": round(getattr(vm, "buffers", 0) / 1073741824, 2),
                 "percent": vm.percent,
             },
-            "swap": {"total_gb": round(sm.total / 1073741824, 2), "percent": sm.percent},
+            "swap": {"total_gb": round(sm.total / 1073741824, 2), "used_gb": round(sm.used / 1073741824, 2), "percent": sm.percent},
             "disk": {
                 "total_gb": round(du.total / 1073741824, 2),
                 "used_gb": round(du.used / 1073741824, 2),
                 "free_gb": round(du.free / 1073741824, 2),
                 "percent": du.percent,
             },
+            "disk_io": disk_io,
             "network": net,
             "uptime_seconds": int(_time.time() - boot),
             "process": {
                 "rss_mb": round(proc_rss / 1048576, 1),
                 "cpu_percent": proc_cpu,
                 "threads": proc_threads,
+                "open_files": proc_fds,
+                "connections": proc_conns,
+                "uptime_seconds": int(_time.time() - proc_create),
             },
         }
 
     stats = await run_in_threadpool(_collect)
     stats["db"] = {
         "media": await db.media.count_documents({"is_deleted": {"$ne": True}}),
+        "videos": await db.media.count_documents({"media_type": "video", "is_deleted": {"$ne": True}}),
+        "images": await db.media.count_documents({"media_type": "image", "is_deleted": {"$ne": True}}),
         "users": await db.users.count_documents({}),
+        "verified_users": await db.users.count_documents({"email_verified": True}),
+        "comments": await db.comments.count_documents({}),
+        "private_drafts": await db.media.count_documents({"is_private": True, "is_deleted": {"$ne": True}}),
+        "ai_generated": await db.media.count_documents({"source": "ai_generated", "is_deleted": {"$ne": True}}),
         "import_jobs_running": await db.import_jobs.count_documents({"status": "running"}),
+        "import_jobs_total": await db.import_jobs.count_documents({}),
     }
+    try:
+        dbs = await db.command("dbStats")
+        stats["mongo"] = {
+            "data_mb": round(dbs.get("dataSize", 0) / 1048576, 1),
+            "storage_mb": round(dbs.get("storageSize", 0) / 1048576, 1),
+            "index_mb": round(dbs.get("indexSize", 0) / 1048576, 1),
+            "collections": dbs.get("collections", 0),
+            "objects": dbs.get("objects", 0),
+        }
+    except Exception:
+        stats["mongo"] = None
     stats["server_time"] = datetime.now(timezone.utc).isoformat()
     return stats
 

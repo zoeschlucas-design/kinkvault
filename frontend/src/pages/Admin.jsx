@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
+import TabDropdown from "../components/TabDropdown";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
 
@@ -38,15 +39,8 @@ export default function Admin() {
       </div>
       <p className="text-[#A1A1AA] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
 
-      <div className="flex items-center gap-2 mb-8 border-b border-[#1C1C1F]">
-        {TABS.map((t) => (
-          <button key={t.id} data-testid={`admin-tab-${t.id}`} onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 px-5 py-3 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 -mb-px ${
-              tab === t.id ? "text-white border-[#0066FF]" : "text-[#52525B] border-transparent hover:text-[#A1A1AA]"
-            }`}>
-            <t.icon size={15} /> {t.label}
-          </button>
-        ))}
+      <div className="mb-8" data-testid="admin-tabs">
+        <TabDropdown tabs={TABS} value={tab} onChange={setTab} testid="admin-tab" />
       </div>
 
       {tab === "overview" && <Overview stats={stats} />}
@@ -663,26 +657,47 @@ function fmtUptime(s) {
   return `${m}m`;
 }
 
-function Gauge({ label, percent, sub, icon: Icon }) {
+function healthStatus(p) {
+  const v = p || 0;
+  if (v >= 90) return { word: "Critical", color: "#ff3b5c" };
+  if (v >= 75) return { word: "High", color: "#F1A817" };
+  if (v >= 50) return { word: "Busy", color: "#00E5FF" };
+  return { word: "Healthy", color: "#31A24C" };
+}
+
+function SectionHead({ title, hint }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-3">
+      <h3 className="font-heading uppercase tracking-widest text-xs text-white">{title}</h3>
+      {hint && <span className="text-[#52525B] text-[11px] font-mono">{hint}</span>}
+    </div>
+  );
+}
+
+function Gauge({ label, percent, sub, icon: Icon, explain }) {
   const p = Math.min(100, Math.max(0, percent || 0));
-  const col = barColor(p);
+  const st = healthStatus(p);
   return (
     <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={`sys-gauge-${label.toLowerCase()}`}>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex items-center justify-between mb-1">
         <div className="flex items-center gap-2 text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">
-          {Icon && <Icon size={15} style={{ color: col }} />} {label}
+          {Icon && <Icon size={15} style={{ color: st.color }} />} {label}
         </div>
-        <span className="font-heading text-2xl text-white tabular-nums" style={{ textShadow: `0 0 14px ${col}55` }}>{p.toFixed(0)}<span className="text-sm text-[#52525B]">%</span></span>
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-heading uppercase tracking-wider" style={{ color: st.color, background: `${st.color}1A`, border: `1px solid ${st.color}55` }}>{st.word}</span>
+      </div>
+      {explain && <p className="text-[#52525B] text-[11px] mb-3 leading-snug">{explain}</p>}
+      <div className="flex items-end justify-between mb-2">
+        <span className="font-heading text-3xl text-white tabular-nums leading-none" style={{ textShadow: `0 0 14px ${st.color}55` }}>{p.toFixed(0)}<span className="text-base text-[#52525B]">%</span></span>
       </div>
       <div className="h-2.5 bg-[#141414] rounded-full overflow-hidden">
-        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${p}%`, background: col, boxShadow: `0 0 12px ${col}` }} />
+        <div className="h-full rounded-full transition-all duration-700" style={{ width: `${p}%`, background: st.color, boxShadow: `0 0 12px ${st.color}` }} />
       </div>
       {sub && <p className="text-[#52525B] text-[11px] mt-2.5 font-mono">{sub}</p>}
     </div>
   );
 }
 
-function StatCard({ label, value, sub, icon: Icon }) {
+function StatCard({ label, value, sub, icon: Icon, explain }) {
   return (
     <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={`sys-stat-${label.toLowerCase().replace(/\s/g,'-')}`}>
       <div className="flex items-center gap-2 text-[#A1A1AA] text-xs font-heading uppercase tracking-widest mb-2">
@@ -690,6 +705,7 @@ function StatCard({ label, value, sub, icon: Icon }) {
       </div>
       <p className="font-heading text-2xl text-white leading-none">{value}</p>
       {sub && <p className="text-[#52525B] text-[11px] mt-2 font-mono">{sub}</p>}
+      {explain && <p className="text-[#3f3f46] text-[11px] mt-1.5 leading-snug">{explain}</p>}
     </div>
   );
 }
@@ -699,6 +715,7 @@ function SystemPanel() {
   const [err, setErr] = useState(false);
   const [hist, setHist] = useState([]); // rolling time-series for the charts
   const netRef = useRef(null);
+  const ioRef = useRef(null);
 
   useEffect(() => {
     let stop = false;
@@ -707,15 +724,23 @@ function SystemPanel() {
         const { data } = await api.get("/admin/system-stats");
         if (!stop) {
           setS(data); setErr(false);
-          // derive network throughput (MB/s) from cumulative counters
-          let rate = 0;
-          const nowRecv = (data.network?.recv_mb || 0) + (data.network?.sent_mb || 0);
           const nowT = Date.now();
+          // network throughput (MB/s) from cumulative counters
+          let rate = 0;
+          const nowNet = (data.network?.recv_mb || 0) + (data.network?.sent_mb || 0);
           if (netRef.current) {
             const dt = (nowT - netRef.current.t) / 1000;
-            if (dt > 0) rate = Math.max(0, (nowRecv - netRef.current.v) / dt);
+            if (dt > 0) rate = Math.max(0, (nowNet - netRef.current.v) / dt);
           }
-          netRef.current = { t: nowT, v: nowRecv };
+          netRef.current = { t: nowT, v: nowNet };
+          // disk I/O throughput (MB/s)
+          let rRate = 0, wRate = 0;
+          const rd = data.disk_io?.read_mb || 0, wr = data.disk_io?.write_mb || 0;
+          if (ioRef.current) {
+            const dt = (nowT - ioRef.current.t) / 1000;
+            if (dt > 0) { rRate = Math.max(0, (rd - ioRef.current.r) / dt); wRate = Math.max(0, (wr - ioRef.current.w) / dt); }
+          }
+          ioRef.current = { t: nowT, r: rd, w: wr };
           const label = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           setHist((h) => [...h, {
             t: label,
@@ -724,6 +749,8 @@ function SystemPanel() {
             disk: data.disk?.percent ?? 0,
             rss: data.process?.rss_mb ?? 0,
             net: Number(rate.toFixed(2)),
+            read: Number(rRate.toFixed(2)),
+            write: Number(wRate.toFixed(2)),
           }].slice(-30));
         }
       } catch (e) {
@@ -738,40 +765,126 @@ function SystemPanel() {
   if (err && !s) return <p className="text-[#ff3b5c] text-sm" data-testid="sys-error">Couldn't load system stats.</p>;
   if (!s) return <div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Reading VM resources…</div>;
 
+  const overall = Math.max(s.cpu.percent || 0, s.memory.percent || 0, s.disk.percent || 0);
+  const ost = healthStatus(overall);
+  const verdict = overall >= 90 ? "Resources are nearly maxed out — the app may slow down. Consider scaling up or freeing space."
+    : overall >= 75 ? "Running hot but stable. Keep an eye on the metric shown below in amber/red."
+    : overall >= 50 ? "Working steadily with comfortable headroom."
+    : "All systems healthy — plenty of headroom.";
+
   return (
     <div className="space-y-4" data-testid="admin-system-panel">
-      <div className="flex items-center gap-2 text-[#52525B] text-[11px] font-mono">
-        <span className="w-2 h-2 rounded-full bg-[#00E5FF] animate-pulse shadow-[0_0_8px_#00E5FF]" /> LIVE · refreshes every 4s
+      {/* At-a-glance health verdict */}
+      <div className="rounded-2xl p-5 border flex items-start gap-4" style={{ borderColor: `${ost.color}44`, background: `linear-gradient(135deg, ${ost.color}12, transparent 70%)` }} data-testid="sys-health-banner">
+        <span className="mt-0.5 w-3 h-3 rounded-full shrink-0 animate-pulse" style={{ background: ost.color, boxShadow: `0 0 10px ${ost.color}` }} />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-heading uppercase tracking-widest text-sm" style={{ color: ost.color }}>{ost.word === "Healthy" ? "All Systems Healthy" : `System ${ost.word}`}</span>
+            <span className="text-[#52525B] text-[11px] font-mono">· busiest resource at {overall.toFixed(0)}%</span>
+          </div>
+          <p className="text-[#A1A1AA] text-sm mt-1">{verdict}</p>
+          <p className="text-[#52525B] text-[11px] font-mono mt-1.5 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" /> Live · auto-refreshes every 4s · up {fmtUptime(s.uptime_seconds)}
+          </p>
+        </div>
       </div>
+
+      {/* Live health */}
+      <SectionHead title="Live Health" hint="what your server is doing right this second" />
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Gauge label="CPU" percent={s.cpu.percent} icon={Cpu}
-          sub={`${s.cpu.cores} vCPU · load ${s.cpu.load.join(" / ")}`} />
+          explain="How hard the processor is working. High for long spells means jobs are queuing."
+          sub={`${s.cpu.cores} vCPU${s.cpu.freq_mhz ? ` @ ${(s.cpu.freq_mhz/1000).toFixed(1)}GHz` : ""} · load ${s.cpu.load.join(" / ")}`} />
         <Gauge label="Memory" percent={s.memory.percent} icon={Server}
-          sub={`${s.memory.used_gb} / ${s.memory.total_gb} GB used · ${s.memory.available_gb} GB free`} />
+          explain="RAM in use. If this stays near 100%, the app can crash or slow down."
+          sub={`${s.memory.used_gb} / ${s.memory.total_gb} GB · ${s.memory.available_gb} free${s.memory.cached_gb ? ` · ${s.memory.cached_gb} cached` : ""}`} />
         <Gauge label="Disk" percent={s.disk.percent} icon={HardDrive}
+          explain="Storage used by all media & data. Free space up by compressing your library."
           sub={`${s.disk.used_gb} / ${s.disk.total_gb} GB used · ${s.disk.free_gb} GB free`} />
       </div>
 
-      {/* live charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <TrendChart title="CPU & Memory" data={hist} testid="sys-chart-cpumem"
+      {/* Per-core CPU */}
+      {s.cpu.per_core && s.cpu.per_core.length > 1 && (
+        <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="sys-per-core">
+          <div className="flex items-baseline justify-between mb-3">
+            <span className="text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">Per-Core CPU</span>
+            <span className="text-[#52525B] text-[11px] font-mono">load on each of the {s.cpu.per_core.length} virtual cores</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            {s.cpu.per_core.map((c, i) => {
+              const st = healthStatus(c);
+              return (
+                <div key={i} className="text-center">
+                  <div className="h-16 w-full bg-[#141414] rounded-md flex items-end overflow-hidden">
+                    <div className="w-full rounded-md transition-all duration-500" style={{ height: `${Math.max(3, c)}%`, background: st.color, boxShadow: `0 0 8px ${st.color}88` }} />
+                  </div>
+                  <p className="text-[10px] font-mono text-[#52525B] mt-1">core {i} · {c.toFixed(0)}%</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Trends */}
+      <SectionHead title="Trends" hint="last ~2 minutes · each point is a 4-second sample" />
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <TrendChart title="CPU & Memory %" data={hist} testid="sys-chart-cpumem"
           series={[{ key: "cpu", color: "#00E5FF", label: "CPU %" }, { key: "mem", color: "#0066FF", label: "Mem %" }]}
           domain={[0, 100]} unit="%" />
-        <TrendChart title="App memory (RSS)" data={hist} testid="sys-chart-rss"
-          series={[{ key: "rss", color: "#A855F7", label: "RSS MB" }]} unit=" MB" line />
+        <TrendChart title="Network I/O" data={hist} testid="sys-chart-net"
+          series={[{ key: "net", color: "#31A24C", label: "MB/s" }]} unit=" MB/s" />
+        <TrendChart title="Disk I/O" data={hist} testid="sys-chart-diskio"
+          series={[{ key: "read", color: "#F1A817", label: "Read" }, { key: "write", color: "#ff3b5c", label: "Write" }]}
+          unit=" MB/s" line />
       </div>
 
+      {/* Runtime & network */}
+      <SectionHead title="Runtime & Network" hint="the app process and data moving in/out" />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard label="Uptime" value={fmtUptime(s.uptime_seconds)} icon={Clock} sub="since last VM boot" />
-        <StatCard label="Network" value={`${(s.network.recv_mb/1024).toFixed(1)} GB`} icon={Network} sub={`↓ ${(s.network.recv_mb/1024).toFixed(1)}GB · ↑ ${(s.network.sent_mb/1024).toFixed(1)}GB total`} />
-        <StatCard label="App Process" value={`${s.process.rss_mb} MB`} icon={Activity} sub={`${s.process.threads} threads · ${s.process.cpu_percent.toFixed(0)}% cpu`} />
-        <StatCard label="Swap" value={`${s.swap.percent}%`} icon={Layers} sub={`${s.swap.total_gb} GB total`} />
+        <StatCard label="App Memory" value={`${s.process.rss_mb} MB`} icon={Activity}
+          explain="Memory this app itself is holding."
+          sub={`${s.process.threads} threads · ${s.process.cpu_percent.toFixed(0)}% cpu`} />
+        <StatCard label="App Connections" value={s.process.connections ?? 0} icon={Network}
+          explain="Open network sockets the app is using."
+          sub={`${s.process.open_files ?? 0} open files`} />
+        <StatCard label="App Uptime" value={fmtUptime(s.process.uptime_seconds)} icon={Clock}
+          explain="How long the backend has run since its last restart."
+          sub={`VM up ${fmtUptime(s.uptime_seconds)}`} />
+        <StatCard label="Swap" value={`${s.swap.percent}%`} icon={Layers}
+          explain="Overflow memory on disk. Above 0% for long = low on RAM."
+          sub={`${s.swap.used_gb ?? 0} / ${s.swap.total_gb} GB`} />
       </div>
-      <div className="grid grid-cols-3 gap-4">
-        <StatCard label="Media" value={s.db.media} icon={Film} sub="active items" />
-        <StatCard label="Members" value={s.db.users} icon={Users} sub="registered" />
-        <StatCard label="Imports" value={s.db.import_jobs_running} icon={RefreshCw} sub="running now" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="Net Total" value={`${((s.network.recv_mb + s.network.sent_mb)/1024).toFixed(1)} GB`} icon={Network}
+          explain="Lifetime data transferred by this VM."
+          sub={`↓ ${(s.network.recv_mb/1024).toFixed(1)}GB · ↑ ${(s.network.sent_mb/1024).toFixed(1)}GB`} />
+        <StatCard label="Net Packets" value={((s.network.packets_recv + s.network.packets_sent)/1e6).toFixed(1) + "M"} icon={Activity}
+          explain="Total packets in + out."
+          sub={`${s.network.errors || 0} errors · ${s.network.drops || 0} drops`} />
+        <StatCard label="Disk Written" value={fmtBytes((s.disk_io?.write_mb || 0) * 1048576)} icon={HardDrive}
+          explain="Lifetime bytes written to disk."
+          sub={`${fmtBytes((s.disk_io?.read_mb || 0) * 1048576)} read`} />
+        <StatCard label="Processes" value={s.cpu.processes || 0} icon={Server}
+          explain="Total OS processes running on the VM."
+          sub={`${s.process.threads} app threads`} />
       </div>
+
+      {/* Platform data */}
+      <SectionHead title="Platform Data" hint="what's stored in your library and database" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="Media" value={s.db.media.toLocaleString()} icon={Film} explain="Active photos & videos." sub={`${(s.db.videos||0).toLocaleString()} vids · ${(s.db.images||0).toLocaleString()} pics`} />
+        <StatCard label="Members" value={s.db.users.toLocaleString()} icon={Users} explain="Registered accounts." sub={`${(s.db.verified_users||0).toLocaleString()} email-verified`} />
+        <StatCard label="Comments" value={(s.db.comments || 0).toLocaleString()} icon={MessageCircle} explain="Total comments posted." sub="all-time" />
+        <StatCard label="Private Drafts" value={(s.db.private_drafts || 0).toLocaleString()} icon={Lock} explain="Unpublished, owner-only media." sub="not public" />
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="AI Generated" value={(s.db.ai_generated || 0).toLocaleString()} icon={Wand2} explain="Images made with Nano Banana." sub="in library" />
+        <StatCard label="Import Jobs" value={(s.db.import_jobs_total || 0).toLocaleString()} icon={RefreshCw} explain="All URL/HTML import jobs ever run." sub={`${s.db.import_jobs_running} running now`} />
+        {s.mongo && <StatCard label="Database Size" value={fmtBytes((s.mongo.data_mb || 0) * 1048576)} icon={Server} explain="Space your records take (not media files)." sub={`${s.mongo.objects.toLocaleString()} records · ${s.mongo.collections} collections`} />}
+        {s.mongo && <StatCard label="DB On Disk" value={fmtBytes((s.mongo.storage_mb || 0) * 1048576)} icon={HardDrive} explain="Actual disk the database occupies (incl. indexes)." sub={`${fmtBytes((s.mongo.index_mb || 0) * 1048576)} indexes`} />}
+      </div>
+
       <CompressionCard />
     </div>
   );

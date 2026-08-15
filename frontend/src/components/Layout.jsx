@@ -49,14 +49,27 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
       to={to}
       onClick={onClick}
       data-testid={testid}
+      end={to === "/"}
       className={({ isActive }) =>
-        `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${isActive ? "bg-[#141414]" : "hover:bg-[#141414]"}`
+        `group relative flex items-center gap-3 pl-3.5 pr-3 py-2.5 rounded-xl transition-[background-color,box-shadow] duration-200 ${
+          isActive
+            ? "bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+            : "hover:bg-white/[0.04]"
+        }`
       }
     >
-      <span className="w-9 h-9 rounded-full flex items-center justify-center" style={{ background: `${accent}22` }}>
-        <Icon size={20} style={{ color: accent }} />
-      </span>
-      <span className="text-[#FFFFFF] font-medium text-[15px]">{label}</span>
+      {({ isActive }) => (
+        <>
+          <span
+            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-full transition-opacity duration-200"
+            style={{ background: accent, boxShadow: `0 0 10px ${accent}`, opacity: isActive ? 1 : 0 }}
+          />
+          <span className="w-9 h-9 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-110" style={{ background: `${accent}1F`, border: `1px solid ${accent}2A` }}>
+            <Icon size={19} style={{ color: accent }} />
+          </span>
+          <span className={`font-medium text-[15px] transition-colors ${isActive ? "text-white" : "text-[#D4D4D8] group-hover:text-white"}`}>{label}</span>
+        </>
+      )}
     </NavLink>
   );
 }
@@ -159,8 +172,8 @@ function SuggestedPeople() {
   const visible = people.filter((p) => !followed[p.id]);
   if (visible.length === 0) return null;
   return (
-    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4" data-testid="rail-suggested-people">
-      <h3 className="text-[#FFFFFF] font-semibold text-[15px] mb-3 flex items-center gap-2"><Users size={17} className="text-[#0066FF]" /> People to follow</h3>
+    <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="rail-suggested-people">
+      <h3 className="text-white font-heading font-black text-sm uppercase tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#0066FF]" /> People to follow</h3>
       <div className="flex flex-col gap-3">
         {visible.map((p) => (
           <div key={p.id} className="flex items-center gap-2" data-testid={`suggested-user-${p.id}`}>
@@ -189,18 +202,18 @@ export function RightRail() {
   return (
     <div className="flex flex-col gap-4 py-4">
       <SuggestedPeople />
-      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4">
-        <h3 className="text-[#FFFFFF] font-semibold text-[15px] mb-3 flex items-center gap-2"><Flame size={17} className="text-[#E60023]" /> Trending kinks</h3>
+      <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5">
+        <h3 className="text-white font-heading font-black text-sm uppercase tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#FF2A5F]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">
           {tags.length === 0 && <span className="text-[#52525B] text-sm">Nothing trending yet.</span>}
           {tags.map((t) => (
-            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors flex items-center gap-1">
+            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.06] text-[#FFFFFF] text-xs font-medium hover:bg-white/10 hover:border-[#00E5FF]/30 transition-colors flex items-center gap-1">
               #{t.tag}<span className="text-[#52525B]">{t.count}</span>
             </Link>
           ))}
         </div>
       </div>
-      <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl overflow-hidden">
+      <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl overflow-hidden">
         <AdSlot />
       </div>
       <p className="px-2 text-[11px] text-[#52525B] leading-relaxed">
@@ -226,13 +239,13 @@ function Header({ unread }) {
   const p = loc.pathname;
   const doLogout = async () => { await logout(); nav("/"); };
   return (
-    <header data-testid="app-header" className="sticky top-0 z-50 h-14 bg-[#0A0A0A] border-b border-[#1C1C1F] flex items-center justify-between gap-2 px-2 sm:px-4">
+    <header data-testid="app-header" className="sticky top-0 z-50 h-14 glass border-b border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.5)] flex items-center justify-between gap-2 px-2 sm:px-4">
       {/* left: logo + search */}
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-[#141414] flex items-center justify-center text-[#FFFFFF]"><Menu size={22} /></button>
-        <Link to="/" data-testid="logo-home-link" className="flex items-center gap-2 shrink-0">
-          <span className="w-10 h-10 rounded-full bg-[#0066FF] flex items-center justify-center"><Flame size={22} className="text-white" fill="white" /></span>
-          <span className="hidden sm:inline font-bold text-xl tracking-tight text-[#FFFFFF]">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
+        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/5 flex items-center justify-center text-[#FFFFFF]"><Menu size={22} /></button>
+        <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
+          <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0066FF] to-[#0047B3] flex items-center justify-center shadow-[0_0_18px_rgba(0,102,255,0.45)] transition-transform duration-200 group-hover:scale-105"><Flame size={21} className="text-white" fill="white" /></span>
+          <span className="hidden sm:inline font-heading font-black text-xl tracking-tighter text-[#FFFFFF]">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
         </Link>
         <div className="hidden sm:block max-w-[260px] w-full ml-1"><SearchBox variant="nav" /></div>
       </div>
