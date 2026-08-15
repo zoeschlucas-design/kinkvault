@@ -2711,6 +2711,59 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # Admin & Moderation suite
 # ---------------------------------------------------------------------------
+_r2_migration = {"running": False, "done": False, "total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None}
+
+def _run_r2_migration_blocking():
+    """Copy every stored object from the old Emergent store into R2 (resumable)."""
+    _r2_migration.update({"running": True, "done": False, "total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None})
+    try:
+        from botocore.exceptions import ClientError
+        sdb = sync_db()
+        keys = set()
+        for c in ("media", "avatars", "thumbs", "chat_files"):
+            for d in sdb[c].find({"storage_path": {"$exists": True, "$ne": None}}, {"storage_path": 1}):
+                if d.get("storage_path"):
+                    keys.add(d["storage_path"])
+        keys = sorted(keys)
+        _r2_migration["total"] = len(keys)
+        client = init_storage()
+        bucket = os.environ["R2_BUCKET_NAME"]
+        sk = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30).json()["storage_key"]
+        for k in keys:
+            try:
+                try:
+                    client.head_object(Bucket=bucket, Key=k)
+                    _r2_migration["skipped"] += 1
+                    continue
+                except ClientError as e:
+                    if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
+                        raise
+                r = requests.get(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=3600)
+                r.raise_for_status()
+                client.put_object(Bucket=bucket, Key=k, Body=r.content,
+                                  ContentType=r.headers.get("Content-Type", "application/octet-stream"))
+                _r2_migration["migrated"] += 1
+            except Exception as e:
+                _r2_migration["failed"] += 1
+                logger.warning(f"R2 migrate failed {k}: {e}")
+    except Exception as e:
+        _r2_migration["error"] = str(e)
+        logger.error(f"R2 migration crashed: {e}")
+    finally:
+        _r2_migration["running"] = False
+        _r2_migration["done"] = True
+
+@api_router.post("/admin/migrate-r2")
+async def admin_migrate_r2(background_tasks: BackgroundTasks, staff: dict = Depends(require_admin)):
+    if _r2_migration["running"]:
+        return {"ok": False, "reason": "already running", "status": _r2_migration}
+    background_tasks.add_task(_run_r2_migration_blocking)
+    return {"ok": True}
+
+@api_router.get("/admin/migrate-r2/status")
+async def admin_migrate_r2_status(staff: dict = Depends(require_staff)):
+    return _r2_migration
+
 @api_router.get("/admin/insights")
 async def admin_insights(staff: dict = Depends(require_staff)):
     """Rich analytics for staff: growth time-series, top creators/media, category mix,

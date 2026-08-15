@@ -24,6 +24,14 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 
 
 
+
+## Cloudflare R2 storage migration (2026-06-24 cont.)
+- Migrated storage backend from Emergent Object Store to Cloudflare R2. Rewrote the 5 helpers in server.py (init_storage/put_object/put_object_stream/get_object/stream_object_to_file) with boto3 (R2, region auto, s3v4). Added delete_object(path) (best-effort, logs) wired into delete_media + admin_bulk_delete via run_in_threadpool. Object keys, APP_NAME, /api/files & /api/chat-files routes, DB schemas, EMERGENT_LLM_KEY all unchanged.
+- R2 creds in backend/.env: R2_ENDPOINT_URL (host only, NO bucket path), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME=kinkvault. PROD (kinkvault.online) needs the same 4 vars added + redeploy.
+- migrate_r2.py: one-time copy of all storage_path keys (media/avatars/thumbs/chat_files) from old store → R2, head_object-skip (resumable). Ran once: 212 migrated, 21 skipped, 0 failed (233 total).
+- Verified R2 live: put/get/download/delete roundtrip; serving a migrated file = 200; AI describe reads frames from R2 OK. So AI tagging/naming, thumbnails, upscale, compression, uploads, serving all work on R2.
+- Admin button: System tab → "Cloudflare R2 Storage Migration" (R2MigrateCard). POST /api/admin/migrate-r2 (admin) + GET /api/admin/migrate-r2/status (staff, polled). Resumable skip verified via the button.
+
 ## Admin console deep-dive + mobile drawer fix (2026-06-24 cont.)
 - BUG FIX: mobile nav drawer rendered behind content because the new glass (backdrop-blur) header created a stacking context trapping the fixed drawer. Moved drawer OUT of <header> to a sibling at z-[100]. Verified iteration_27 (drawer now on top, backdrop closes it).
 - System tab MASSIVELY expanded: system info (host/os/python/arch/sessions/temp/battery), CPU time breakdown bar (user/system/iowait/idle), per-core CPU, RAM detail (active/shared/cached/buffers), disk partitions, top processes (bars), MongoDB server status (connections/opcounters/network/version/uptime), collections list, content aggregates (media bytes/likes/views/follows/saves/top categories). Backend GET /api/admin/system-stats extended accordingly. Verified iteration_27.

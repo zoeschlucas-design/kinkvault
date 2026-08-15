@@ -1102,6 +1102,60 @@ function SystemPanel() {
       </div>
 
       <CompressionCard />
+      <R2MigrateCard />
+    </div>
+  );
+}
+
+function R2MigrateCard() {
+  const [st, setSt] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const load = useCallback(() => { api.get("/admin/migrate-r2/status").then(({ data }) => setSt(data)).catch(() => {}); }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!st?.running) return;
+    const iv = setInterval(load, 3000);
+    return () => clearInterval(iv);
+  }, [st?.running, load]);
+  const start = async () => {
+    if (!window.confirm("Copy all stored files from the old Emergent store into Cloudflare R2? Safe to re-run — it skips files already copied.")) return;
+    setStarting(true);
+    try {
+      await api.post("/admin/migrate-r2");
+      toast.success("Migration started — progress will update below.");
+      setTimeout(load, 1000);
+    } catch (e) {
+      toast.error("Couldn't start migration.");
+    } finally { setStarting(false); }
+  };
+  const pct = st && st.total ? Math.round(((st.migrated + st.skipped + st.failed) / st.total) * 100) : 0;
+  return (
+    <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="r2-migrate-card">
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><HardDrive size={15} className="text-[#F1A817]" /> Cloudflare R2 Storage Migration</span>
+        <button data-testid="r2-migrate-btn" onClick={start} disabled={starting || st?.running}
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#F1A817] text-[#F1A817] hover:bg-[#F1A817] hover:text-black transition-colors disabled:opacity-50 rounded-lg">
+          {st?.running || starting ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+          {st?.running ? "Migrating…" : "Run Migration"}
+        </button>
+      </div>
+      <p className="text-[#52525B] text-[11px] mb-3 leading-snug">Copies existing media, avatars, thumbnails & chat files from the old Emergent store into your R2 bucket. Safe to re-run — already-copied files are skipped.</p>
+      {st && (st.total > 0 || st.running || st.done) && (
+        <>
+          <div className="h-2.5 bg-[#141414] rounded-full overflow-hidden mb-2">
+            <div className="h-full bg-[#F1A817] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-migrate-status">
+            <span>{pct}%</span>
+            <span className="text-[#31A24C]">migrated {st.migrated}</span>
+            <span className="text-[#52525B]">skipped {st.skipped}</span>
+            {st.failed > 0 && <span className="text-[#FF2A5F]">failed {st.failed}</span>}
+            <span className="text-[#52525B]">of {st.total}</span>
+            {st.done && !st.running && <span className="text-[#31A24C]">· done ✓</span>}
+          </div>
+          {st.error && <p className="text-[#FF2A5F] text-[11px] mt-2 font-mono">Error: {st.error}</p>}
+        </>
+      )}
     </div>
   );
 }
