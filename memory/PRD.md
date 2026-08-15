@@ -23,6 +23,15 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 
 
 
+
+## Admin console deep-dive + mobile drawer fix (2026-06-24 cont.)
+- BUG FIX: mobile nav drawer rendered behind content because the new glass (backdrop-blur) header created a stacking context trapping the fixed drawer. Moved drawer OUT of <header> to a sibling at z-[100]. Verified iteration_27 (drawer now on top, backdrop closes it).
+- System tab MASSIVELY expanded: system info (host/os/python/arch/sessions/temp/battery), CPU time breakdown bar (user/system/iowait/idle), per-core CPU, RAM detail (active/shared/cached/buffers), disk partitions, top processes (bars), MongoDB server status (connections/opcounters/network/version/uptime), collections list, content aggregates (media bytes/likes/views/follows/saves/top categories). Backend GET /api/admin/system-stats extended accordingly. Verified iteration_27.
+- NEW 'Insights' analytics tab (2nd in dropdown): Growth cards + 14-day signups/uploads trend chart, Top Creators & Top Media leaderboards (clickable), Category Mix bars, Moderation Queue grid (hidden/private/locked/unverified/banned). Backend GET /api/admin/insights. Verified iteration_28 (renders, links work, no regressions).
+- Admin tab bar is a compact dropdown (TabDropdown); order: Overview, Insights, Content, Duplicates, Members, Upscale, System.
+- Page polish: MediaDetail redesigned (sticky cinematic viewer, author card, rounded tag/category pills, sticky action bar); Explore filters consolidated into Type/Sort dropdowns (FilterSelect, original testids preserved); Auth pages got neon-texture backdrop + card glow. Verified iteration_26.
+- ADMIN BACKLOG (user wants ALL tabs richer): Content, Members, Duplicates and Upscale tabs still to be enriched with more per-item detail/insights.
+
 ## Professional UI redesign — "Premium Cyber Vault" (2026-06-24 cont.)
 - Design blueprint regenerated at /app/design_guidelines.json (evolves, doesn't replace, the dark Cyber Vault identity; keeps all data-testids + left-nav/center/right-rail shell).
 - Global depth (index.css): layered + inset-bevel shadows auto-applied to all dark cards via attribute selectors ([class*='bg-[#0A0A0A]'][class*='rounded-2xl'/'rounded-xl'], bg-[#121214]); recessed input shadows; primary-button hover lift; reusable .surface-card/.overline/.hairline.

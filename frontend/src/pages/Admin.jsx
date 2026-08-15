@@ -6,7 +6,7 @@ import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
-  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle,
+  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -16,6 +16,7 @@ import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip }
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
+  { id: "insights", label: "Insights", icon: BarChart3 },
   { id: "content", label: "Content", icon: Film },
   { id: "duplicates", label: "Duplicates", icon: Files },
   { id: "members", label: "Members", icon: Users },
@@ -44,6 +45,7 @@ export default function Admin() {
       </div>
 
       {tab === "overview" && <Overview stats={stats} />}
+      {tab === "insights" && <InsightsPanel />}
       {tab === "content" && <Content />}
       {tab === "duplicates" && <Duplicates />}
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
@@ -76,6 +78,83 @@ function Overview({ stats }) {
           <p className="font-mono text-[10px] text-[#52525B] uppercase tracking-wider mt-1">{c.label}</p>
         </div>
       ))}
+    </div>
+  );
+}
+
+function InsightsPanel() {
+  const [d, setD] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => { api.get("/admin/insights").then(({ data }) => setD(data)).catch(() => setErr(true)); }, []);
+  if (err) return <p className="text-[#ff3b5c] text-sm" data-testid="insights-error">Couldn't load insights.</p>;
+  if (!d) return <div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Crunching the numbers…</div>;
+  const growthSeries = d.signups_14d.map((s, i) => ({ t: s.date, signups: s.n, uploads: d.uploads_14d[i]?.n || 0 }));
+  const maxCat = Math.max(1, ...d.categories.map((c) => c.count));
+  return (
+    <div className="space-y-4" data-testid="admin-insights-panel">
+      <SectionHead title="Growth" hint="new members, media & comments over time" />
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <StatCard label="New Members" value={d.growth.users_7d} icon={Users} explain={`${d.growth.users_30d} joined in the last 30 days`} sub="last 7 days" />
+        <StatCard label="New Media" value={d.growth.media_7d} icon={Film} explain={`${d.growth.media_30d} added in the last 30 days`} sub="last 7 days" />
+        <StatCard label="New Comments" value={d.growth.comments_7d} icon={MessageCircle} explain="Community engagement." sub="last 7 days" />
+        <StatCard label="Unverified" value={d.moderation.unverified_users} icon={EyeOff} explain="Accounts without a confirmed email." sub="pending verify" />
+        <StatCard label="Banned" value={d.moderation.banned_users} icon={Ban} explain="Restricted accounts." sub="restricted" />
+      </div>
+      <TrendChart title="Signups & Uploads — last 14 days" data={growthSeries} testid="insights-growth-chart"
+        series={[{ key: "signups", color: "#00E5FF", label: "Signups" }, { key: "uploads", color: "#0066FF", label: "Uploads" }]} unit="" line />
+
+      <SectionHead title="Leaderboards" hint="your most-loved creators & posts" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="insights-top-creators">
+          <span className="overline">Top Creators</span>
+          <div className="mt-3 space-y-2.5">
+            {d.top_creators.length === 0 && <p className="text-[#52525B] text-sm">No data yet.</p>}
+            {d.top_creators.map((c, i) => (
+              <div key={c.username} className="flex items-center gap-3">
+                <span className="w-5 text-[#0066FF] font-heading text-sm">{i + 1}</span>
+                <span className="flex-1 truncate text-white text-sm">@{c.username}</span>
+                <span className="font-mono text-[11px] text-[#52525B]">{c.posts} posts · {c.likes.toLocaleString()} likes</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="insights-top-media">
+          <span className="overline">Top Media</span>
+          <div className="mt-3 space-y-2.5">
+            {d.top_media.length === 0 && <p className="text-[#52525B] text-sm">No data yet.</p>}
+            {d.top_media.map((m, i) => (
+              <Link to={`/media/${m.id}`} key={m.id} className="flex items-center gap-3 group">
+                <span className="w-5 text-[#0066FF] font-heading text-sm">{i + 1}</span>
+                <span className="flex-1 truncate text-white text-sm group-hover:text-[#00E5FF] transition-colors">{m.title}</span>
+                <span className="font-mono text-[11px] text-[#52525B]">{m.likes.toLocaleString()} likes · {m.views.toLocaleString()} views</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <SectionHead title="Category Mix" hint="how the library breaks down by kink" />
+      <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="insights-categories">
+        {d.categories.length === 0 && <p className="text-[#52525B] text-sm">No categorized media yet.</p>}
+        <div className="space-y-2.5">
+          {d.categories.map((c) => (
+            <div key={c.name} className="flex items-center gap-3">
+              <span className="w-44 shrink-0 truncate text-[#D4D4D8] text-xs font-mono">{c.name}</span>
+              <div className="flex-1 h-2.5 bg-[#141414] rounded-full overflow-hidden"><div className="h-full bg-[#A855F7] rounded-full transition-all duration-700" style={{ width: `${(c.count / maxCat) * 100}%`, boxShadow: "0 0 10px rgba(168,85,247,0.6)" }} /></div>
+              <span className="w-10 text-right font-mono text-[11px] text-[#52525B]">{c.count}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <SectionHead title="Moderation Queue" hint="content & accounts that may need staff attention" />
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <StatCard label="Hidden" value={d.moderation.hidden} icon={EyeOff} explain="Removed from public view." sub="not visible" />
+        <StatCard label="Private Drafts" value={d.moderation.private_drafts} icon={Lock} explain="Unpublished, owner-only media." sub="unpublished" />
+        <StatCard label="Locked Threads" value={d.moderation.locked_threads} icon={MessageCircle} explain="Posts with comments disabled." sub="comments off" />
+        <StatCard label="Unverified" value={d.moderation.unverified_users} icon={AlertTriangle} explain="Accounts without a confirmed email." sub="pending" />
+        <StatCard label="Banned" value={d.moderation.banned_users} icon={Ban} explain="Restricted accounts." sub="restricted" />
+      </div>
     </div>
   );
 }
@@ -883,6 +962,106 @@ function SystemPanel() {
         <StatCard label="Import Jobs" value={(s.db.import_jobs_total || 0).toLocaleString()} icon={RefreshCw} explain="All URL/HTML import jobs ever run." sub={`${s.db.import_jobs_running} running now`} />
         {s.mongo && <StatCard label="Database Size" value={fmtBytes((s.mongo.data_mb || 0) * 1048576)} icon={Server} explain="Space your records take (not media files)." sub={`${s.mongo.objects.toLocaleString()} records · ${s.mongo.collections} collections`} />}
         {s.mongo && <StatCard label="DB On Disk" value={fmtBytes((s.mongo.storage_mb || 0) * 1048576)} icon={HardDrive} explain="Actual disk the database occupies (incl. indexes)." sub={`${fmtBytes((s.mongo.index_mb || 0) * 1048576)} indexes`} />}
+      </div>
+
+      {/* System info */}
+      <SectionHead title="System Info" hint="the machine this runs on" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="Host" value={s.sysinfo?.hostname?.slice(0, 12) || "—"} icon={Server} explain="Machine hostname." sub={s.sysinfo?.arch} />
+        <StatCard label="OS" value={(s.sysinfo?.os || "").split("-")[0] || "Linux"} icon={Activity} explain="Operating system kernel." sub={(s.sysinfo?.os || "").slice(0, 22)} />
+        <StatCard label="Python" value={s.sysinfo?.python || "—"} icon={Layers} explain="Backend runtime version." sub="FastAPI runtime" />
+        <StatCard label="Sessions" value={s.logged_users ?? 0} icon={Users} explain="OS user sessions." sub={`${s.temp_c ? s.temp_c + "°C" : "temp n/a"}${s.battery != null ? ` · 🔋${s.battery}%` : ""}`} />
+      </div>
+
+      {/* CPU time breakdown */}
+      {s.cpu_times && Object.keys(s.cpu_times).length > 0 && (
+        <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="sys-cpu-times">
+          <div className="flex items-baseline justify-between mb-3">
+            <span className="text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">CPU Time Breakdown</span>
+            <span className="text-[#52525B] text-[11px] font-mono">where the processor spends its cycles</span>
+          </div>
+          <div className="flex h-3 rounded-full overflow-hidden bg-[#141414] mb-3">
+            {[["user", "#00E5FF"], ["system", "#0066FF"], ["iowait", "#F1A817"], ["idle", "#1C1C1F"]].map(([k, c]) => (
+              (s.cpu_times[k] || 0) > 0 && <div key={k} style={{ width: `${s.cpu_times[k]}%`, background: c }} title={`${k} ${s.cpu_times[k]}%`} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-[#A1A1AA]">
+            {Object.entries(s.cpu_times).map(([k, v]) => <span key={k}>{k} <span className="text-white">{v}%</span></span>)}
+          </div>
+        </div>
+      )}
+
+      {/* Storage partitions + Memory detail */}
+      <SectionHead title="Storage & Memory Detail" hint="mounted volumes and RAM breakdown" />
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <StatCard label="RAM Active" value={`${s.memory.active_gb ?? 0} GB`} icon={Server} explain="Recently-used memory." sub={`${s.memory.shared_gb ?? 0} GB shared`} />
+        <StatCard label="RAM Cached" value={`${s.memory.cached_gb ?? 0} GB`} icon={Layers} explain="Disk cache held in RAM (reclaimable)." sub={`${s.memory.buffers_gb ?? 0} GB buffers`} />
+        {(s.partitions || []).slice(0, 2).map((p) => (
+          <StatCard key={p.mount} label={`Vol ${p.mount}`} value={`${p.percent}%`} icon={HardDrive} explain={`${p.fs || "disk"} mounted at ${p.mount}`} sub={`${p.used_gb} / ${p.total_gb} GB`} />
+        ))}
+      </div>
+
+      {/* Top processes */}
+      {s.top_processes && s.top_processes.length > 0 && (
+        <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="sys-top-processes">
+          <div className="flex items-baseline justify-between mb-3">
+            <span className="text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">Top Processes</span>
+            <span className="text-[#52525B] text-[11px] font-mono">heaviest memory users on the box</span>
+          </div>
+          <div className="space-y-2">
+            {s.top_processes.map((p, i) => {
+              const max = s.top_processes[0].rss_mb || 1;
+              return (
+                <div key={i} className="flex items-center gap-3">
+                  <span className="w-32 shrink-0 font-mono text-[11px] text-[#D4D4D8] truncate">{p.name}</span>
+                  <div className="flex-1 h-2 bg-[#141414] rounded-full overflow-hidden">
+                    <div className="h-full bg-[#0066FF] rounded-full" style={{ width: `${Math.max(3, (p.rss_mb / max) * 100)}%` }} />
+                  </div>
+                  <span className="w-16 text-right font-mono text-[11px] text-[#52525B]">{p.rss_mb} MB</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* MongoDB server */}
+      {s.mongo_server && (
+        <>
+          <SectionHead title="MongoDB Server" hint={`v${s.mongo_server.version || "?"} · up ${s.mongo_server.uptime_hours}h`} />
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <StatCard label="Connections" value={s.mongo_server.conn_current} icon={Network} explain="Open DB connections right now." sub={`${(s.mongo_server.conn_available/1000).toFixed(0)}k available`} />
+            <StatCard label="Queries" value={s.mongo_server.op_query.toLocaleString()} icon={Search} explain="Lifetime read operations." sub={`${s.mongo_server.op_insert.toLocaleString()} inserts`} />
+            <StatCard label="Writes" value={(s.mongo_server.op_update + s.mongo_server.op_delete).toLocaleString()} icon={Pencil} explain="Updates + deletes lifetime." sub={`${s.mongo_server.op_update.toLocaleString()} upd · ${s.mongo_server.op_delete.toLocaleString()} del`} />
+            <StatCard label="DB Traffic" value={`${(s.mongo_server.net_out_mb/1024).toFixed(1)} GB`} icon={Activity} explain="Data the DB has sent." sub={`${(s.mongo_server.net_in_mb/1024).toFixed(1)} GB in · ${s.mongo_server.resident_mb} MB RAM`} />
+          </div>
+        </>
+      )}
+
+      {/* Collections + content */}
+      <SectionHead title="Collections & Content" hint="documents per collection and library totals" />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {s.collections && s.collections.length > 0 && (
+          <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="sys-collections">
+            <span className="text-[#A1A1AA] text-xs font-heading uppercase tracking-widest">Collections</span>
+            <div className="mt-3 space-y-1.5">
+              {s.collections.map((c) => (
+                <div key={c.name} className="flex items-center justify-between font-mono text-[11px]">
+                  <span className="text-[#D4D4D8]">{c.name}</span>
+                  <span className="text-[#52525B]">{c.count.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {s.content && (
+          <div className="grid grid-cols-2 gap-4 content-start">
+            <StatCard label="Media Storage" value={fmtBytes(s.content.media_bytes)} icon={HardDrive} explain="Total size of stored media files." sub="measured items" />
+            <StatCard label="Total Likes" value={s.content.total_likes.toLocaleString()} icon={Activity} explain="Likes across all posts." sub={`${s.content.total_views.toLocaleString()} views`} />
+            <StatCard label="Follows" value={s.content.total_follows.toLocaleString()} icon={Users} explain="Follow relationships." sub={`${s.content.total_saves.toLocaleString()} saves`} />
+            <StatCard label="Top Category" value={s.content.top_categories?.[0]?.name?.split(" ")[0] || "—"} icon={Film} explain="Most-used category." sub={s.content.top_categories?.[0] ? `${s.content.top_categories[0].count} items` : "—"} />
+          </div>
+        )}
       </div>
 
       <CompressionCard />

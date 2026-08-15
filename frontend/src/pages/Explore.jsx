@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown } from "lucide-react";
 
 const PAGE = 24;
 
@@ -146,13 +146,26 @@ export default function Explore() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> FYP Feed</Filter>}
-            {user && <Filter active={sort === "foryou"} onClick={() => setSort("foryou")} testid="sort-foryou"><Sparkles size={13} /> For You</Filter>}
-            <Filter active={mediaType === ""} onClick={() => setMediaType("")} testid="filter-all">All</Filter>
-            <Filter active={mediaType === "image"} onClick={() => setMediaType("image")} testid="filter-images"><ImageIcon size={13} /> Photos</Filter>
-            <Filter active={mediaType === "video"} onClick={() => setMediaType("video")} testid="filter-videos"><Video size={13} /> Videos</Filter>
-            <span className="w-px h-5 bg-[#1C1C1F] mx-1" />
-            <Filter active={sort === "recent"} onClick={() => setSort("recent")} testid="sort-recent"><Clock size={13} /> New</Filter>
-            <Filter active={sort === "popular"} onClick={() => setSort("popular")} testid="sort-popular"><TrendingUp size={13} /> Hot</Filter>
+            <FilterSelect
+              label="Type"
+              value={mediaType}
+              onChange={setMediaType}
+              options={[
+                { id: "", label: "All media", icon: LayoutGrid, testid: "filter-all" },
+                { id: "image", label: "Photos", icon: ImageIcon, testid: "filter-images" },
+                { id: "video", label: "Videos", icon: Video, testid: "filter-videos" },
+              ]}
+            />
+            <FilterSelect
+              label="Sort"
+              value={sort}
+              onChange={setSort}
+              options={[
+                ...(user ? [{ id: "foryou", label: "For You", icon: Sparkles, testid: "sort-foryou" }] : []),
+                { id: "recent", label: "Newest", icon: Clock, testid: "sort-recent" },
+                { id: "popular", label: "Hottest", icon: TrendingUp, testid: "sort-popular" },
+              ]}
+            />
           </div>
         </div>
 
@@ -230,6 +243,56 @@ function Filter({ active, onClick, children, testid }) {
     >
       {children}
     </button>
+  );
+}
+
+function FilterSelect({ label, value, onChange, options }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const current = options.find((o) => o.id === value) || options[0];
+  const CurIcon = current?.icon;
+  useEffect(() => {
+    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, []);
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        data-testid={`filter-select-${label.toLowerCase()}`}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 rounded-full bg-white/[0.04] border border-white/[0.08] px-4 py-2 font-heading uppercase tracking-widest text-xs text-white hover:border-[#0066FF] transition-colors"
+        style={open ? { borderColor: "#0066FF" } : undefined}
+      >
+        <span className="text-[#52525B]">{label}:</span>
+        {CurIcon && <CurIcon size={13} className="text-[#0066FF]" />}
+        <span>{current?.label}</span>
+        <ChevronDown size={14} className={`text-[#52525B] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-2 z-40 min-w-[170px] bg-[#0A0A0A] border border-white/10 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.7)] overflow-hidden py-1 animate-in fade-in slide-in-from-top-1 duration-150">
+          {options.map((o) => {
+            const Icon = o.icon;
+            const active = o.id === value;
+            return (
+              <button
+                key={o.testid}
+                type="button"
+                data-testid={o.testid}
+                onClick={() => { onChange(o.id); setOpen(false); }}
+                className={`w-full flex items-center gap-2.5 px-4 py-2.5 text-left font-heading uppercase tracking-widest text-[11px] transition-colors ${
+                  active ? "text-white bg-white/[0.06]" : "text-[#A1A1AA] hover:text-white hover:bg-white/[0.04]"
+                }`}
+              >
+                {Icon && <Icon size={13} style={{ color: active ? "#0066FF" : "#52525B" }} />} {o.label}
+                {active && <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#0066FF] shadow-[0_0_8px_#0066FF]" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 

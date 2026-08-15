@@ -239,6 +239,7 @@ function Header({ unread }) {
   const p = loc.pathname;
   const doLogout = async () => { await logout(); nav("/"); };
   return (
+    <>
     <header data-testid="app-header" className="sticky top-0 z-50 h-14 glass border-b border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.5)] flex items-center justify-between gap-2 px-2 sm:px-4">
       {/* left: logo + search */}
       <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -295,19 +296,21 @@ function Header({ unread }) {
         )}
       </div>
 
-      {/* mobile drawer */}
-      {drawer && (
-        <div className="lg:hidden fixed inset-0 z-[60]" data-testid="mobile-drawer">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
-          <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0A0A0A] border-r border-[#1C1C1F] overflow-y-auto animate-in slide-in-from-left duration-200">
-            <div className="h-14 flex items-center px-4 border-b border-[#1C1C1F]">
-              <span className="font-bold text-lg text-[#FFFFFF]">Kink<span className="text-[#4599FF]">Vault</span></span>
-            </div>
-            <LeftSidebar onNavigate={() => setDrawer(false)} />
-          </div>
-        </div>
-      )}
+      {/* mobile drawer moved OUT of the backdrop-blurred header so it isn't
+          trapped in the header's stacking context (was rendering behind content) */}
     </header>
+    {drawer && (
+      <div className="lg:hidden fixed inset-0 z-[100]" data-testid="mobile-drawer">
+        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDrawer(false)} />
+        <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0A0A0A] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
+          <div className="h-14 flex items-center px-4 border-b border-white/5">
+            <span className="font-heading font-black text-lg text-white">Kink<span className="text-[#00E5FF]">Vault</span></span>
+          </div>
+          <LeftSidebar onNavigate={() => setDrawer(false)} />
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 

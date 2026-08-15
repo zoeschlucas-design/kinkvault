@@ -2709,6 +2709,69 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # Admin & Moderation suite
 # ---------------------------------------------------------------------------
+@api_router.get("/admin/insights")
+async def admin_insights(staff: dict = Depends(require_staff)):
+    """Rich analytics for staff: growth time-series, top creators/media, category mix,
+    engagement totals and the moderation queue."""
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(13, -1, -1)]
+
+    async def series(coll):
+        rows = await db[coll].aggregate([
+            {"$match": {"created_at": {"$gte": days[0]}}},
+            {"$group": {"_id": {"$substrBytes": ["$created_at", 0, 10]}, "n": {"$sum": 1}}},
+        ]).to_list(2000)
+        m = {r["_id"]: r["n"] for r in rows}
+        return [{"date": d[5:], "n": m.get(d, 0)} for d in days]
+
+    signups = await series("users")
+    uploads = await series("media")
+
+    top_creators = await db.media.aggregate([
+        {"$match": {"is_deleted": {"$ne": True}}},
+        {"$group": {"_id": "$author_username", "posts": {"$sum": 1},
+                    "likes": {"$sum": {"$ifNull": ["$likes_count", 0]}},
+                    "views": {"$sum": {"$ifNull": ["$views", 0]}}}},
+        {"$sort": {"likes": -1}}, {"$limit": 8},
+    ]).to_list(8)
+
+    tm = await db.media.find({"is_deleted": {"$ne": True}}).sort([("likes_count", -1)]).limit(8).to_list(8)
+    top_media = [{"id": str(m["_id"]), "title": m.get("title") or "Untitled",
+                  "likes": m.get("likes_count", 0), "views": m.get("views", 0),
+                  "author": m.get("author_username"), "type": m.get("media_type"),
+                  "thumb_url": media_url(m["thumb_path"]) if m.get("thumb_path") else None} for m in tm]
+
+    cats = await db.media.aggregate([
+        {"$match": {"is_deleted": {"$ne": True}, "category": {"$ne": None}}},
+        {"$group": {"_id": "$category", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}, {"$limit": 12},
+    ]).to_list(12)
+
+    def _iso_days_ago(n):
+        return (now - timedelta(days=n)).isoformat()
+
+    return {
+        "signups_14d": signups,
+        "uploads_14d": uploads,
+        "top_creators": [{"username": c["_id"], "posts": c["posts"], "likes": c["likes"], "views": c["views"]} for c in top_creators],
+        "top_media": top_media,
+        "categories": [{"name": c["_id"], "count": c["n"]} for c in cats],
+        "growth": {
+            "users_7d": await db.users.count_documents({"created_at": {"$gte": _iso_days_ago(7)}}),
+            "users_30d": await db.users.count_documents({"created_at": {"$gte": _iso_days_ago(30)}}),
+            "media_7d": await db.media.count_documents({"created_at": {"$gte": _iso_days_ago(7)}, "is_deleted": {"$ne": True}}),
+            "media_30d": await db.media.count_documents({"created_at": {"$gte": _iso_days_ago(30)}, "is_deleted": {"$ne": True}}),
+            "comments_7d": await db.comments.count_documents({"created_at": {"$gte": _iso_days_ago(7)}}),
+        },
+        "moderation": {
+            "hidden": await db.media.count_documents({"hidden": True, "is_deleted": {"$ne": True}}),
+            "private_drafts": await db.media.count_documents({"is_private": True, "is_deleted": {"$ne": True}}),
+            "banned_users": await db.users.count_documents({"banned": True}),
+            "unverified_users": await db.users.count_documents({"email_verified": {"$ne": True}}),
+            "locked_threads": await db.media.count_documents({"comments_locked": True, "is_deleted": {"$ne": True}}),
+        },
+    }
+
 @api_router.get("/admin/stats")
 async def admin_stats(staff: dict = Depends(require_staff)):
     return {
@@ -2783,6 +2846,58 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
             n_procs = len(psutil.pids())
         except Exception:
             n_procs = 0
+        try:
+            ct = psutil.cpu_times_percent(interval=None)
+            cpu_times = {k: round(getattr(ct, k, 0), 1) for k in ("user", "system", "idle", "iowait", "nice", "irq", "softirq", "steal") if hasattr(ct, k)}
+        except Exception:
+            cpu_times = {}
+        temp_c = None
+        try:
+            for arr in (psutil.sensors_temperatures() or {}).values():
+                for t in arr:
+                    if t.current:
+                        temp_c = round(t.current, 1)
+                        break
+                if temp_c:
+                    break
+        except Exception:
+            temp_c = None
+        try:
+            b = psutil.sensors_battery()
+            battery = round(b.percent) if b else None
+        except Exception:
+            battery = None
+        partitions = []
+        try:
+            for pt in psutil.disk_partitions(all=False):
+                try:
+                    u = psutil.disk_usage(pt.mountpoint)
+                    partitions.append({"mount": pt.mountpoint, "fs": pt.fstype,
+                                       "total_gb": round(u.total / 1073741824, 1),
+                                       "used_gb": round(u.used / 1073741824, 1), "percent": u.percent})
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        partitions = partitions[:6]
+        top_processes = []
+        try:
+            plist = []
+            for pr in psutil.process_iter(["name", "memory_info"]):
+                try:
+                    mi = pr.info.get("memory_info")
+                    plist.append({"name": (pr.info.get("name") or "?")[:24], "rss_mb": round((mi.rss if mi else 0) / 1048576, 1)})
+                except Exception:
+                    pass
+            top_processes = sorted(plist, key=lambda x: -x["rss_mb"])[:8]
+        except Exception:
+            top_processes = []
+        import platform as _pf
+        sysinfo = {"hostname": _pf.node(), "os": _pf.platform(), "python": _pf.python_version(), "arch": _pf.machine() or "x86_64"}
+        try:
+            logged_users = len(psutil.users())
+        except Exception:
+            logged_users = 0
         boot = psutil.boot_time()
         return {
             "cpu": {
@@ -2801,6 +2916,8 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
                 "available_gb": round(vm.available / 1073741824, 2),
                 "cached_gb": round(getattr(vm, "cached", 0) / 1073741824, 2),
                 "buffers_gb": round(getattr(vm, "buffers", 0) / 1073741824, 2),
+                "active_gb": round(getattr(vm, "active", 0) / 1073741824, 2),
+                "shared_gb": round(getattr(vm, "shared", 0) / 1073741824, 2),
                 "percent": vm.percent,
             },
             "swap": {"total_gb": round(sm.total / 1073741824, 2), "used_gb": round(sm.used / 1073741824, 2), "percent": sm.percent},
@@ -2821,6 +2938,13 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
                 "connections": proc_conns,
                 "uptime_seconds": int(_time.time() - proc_create),
             },
+            "cpu_times": cpu_times,
+            "temp_c": temp_c,
+            "battery": battery,
+            "partitions": partitions,
+            "top_processes": top_processes,
+            "sysinfo": sysinfo,
+            "logged_users": logged_users,
         }
 
     stats = await run_in_threadpool(_collect)
@@ -2847,6 +2971,64 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
         }
     except Exception:
         stats["mongo"] = None
+    # MongoDB live server status
+    try:
+        ss = await db.command("serverStatus")
+        conns = ss.get("connections", {})
+        opc = ss.get("opcounters", {})
+        nets = ss.get("network", {})
+        stats["mongo_server"] = {
+            "version": ss.get("version"),
+            "uptime_hours": round(ss.get("uptime", 0) / 3600, 1),
+            "conn_current": conns.get("current", 0),
+            "conn_available": conns.get("available", 0),
+            "op_query": opc.get("query", 0),
+            "op_insert": opc.get("insert", 0),
+            "op_update": opc.get("update", 0),
+            "op_delete": opc.get("delete", 0),
+            "net_in_mb": round(nets.get("bytesIn", 0) / 1048576, 1),
+            "net_out_mb": round(nets.get("bytesOut", 0) / 1048576, 1),
+            "resident_mb": (ss.get("mem", {}) or {}).get("resident", 0),
+        }
+    except Exception:
+        stats["mongo_server"] = None
+    # Top collections by document count
+    try:
+        names = await db.list_collection_names()
+        cols = []
+        for n in names:
+            try:
+                cols.append({"name": n, "count": await db[n].estimated_document_count()})
+            except Exception:
+                pass
+        stats["collections"] = sorted(cols, key=lambda c: -c["count"])[:12]
+    except Exception:
+        stats["collections"] = []
+    # Content aggregates
+    try:
+        agg = await db.media.aggregate([
+            {"$match": {"is_deleted": {"$ne": True}}},
+            {"$group": {"_id": None, "bytes": {"$sum": {"$ifNull": ["$size_bytes", 0]}},
+                        "likes": {"$sum": {"$ifNull": ["$likes_count", 0]}},
+                        "views": {"$sum": {"$ifNull": ["$views", 0]}}}},
+        ]).to_list(1)
+        a = agg[0] if agg else {}
+        cat_agg = await db.media.aggregate([
+            {"$match": {"is_deleted": {"$ne": True}, "category": {"$ne": None}}},
+            {"$group": {"_id": "$category", "n": {"$sum": 1}}},
+            {"$sort": {"n": -1}}, {"$limit": 8},
+        ]).to_list(8)
+        stats["content"] = {
+            "media_bytes": int(a.get("bytes", 0) or 0),
+            "total_likes": int(a.get("likes", 0) or 0),
+            "total_views": int(a.get("views", 0) or 0),
+            "total_follows": await db.follows.count_documents({}),
+            "total_saves": await db.saved.count_documents({}) if "saved" in await db.list_collection_names() else 0,
+            "featured": await db.media.count_documents({"featured": True, "is_deleted": {"$ne": True}}),
+            "top_categories": [{"name": c["_id"], "count": c["n"]} for c in cat_agg],
+        }
+    except Exception:
+        stats["content"] = None
     stats["server_time"] = datetime.now(timezone.utc).isoformat()
     return stats
 
