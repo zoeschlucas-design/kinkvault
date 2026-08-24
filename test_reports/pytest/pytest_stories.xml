@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="4" skipped="5" tests="14" time="303.816" timestamp="2026-08-24T08:32:29.867726+00:00" hostname="agent-env-dcb1da63-5a68-45e6-b268-489a432af216"><testcase classname="backend.tests.test_stories.TestStoriesUpload" name="test_upload_pasted_adult_story" time="62.314"><failure message="AssertionError: job did not finish: {'id': '6a8c019e06d1e5744deb672f', 'total': 1, 'done': 1, 'published': 1, 'review': 0, 'blocked': 0, 'status': 'completed', 'items': [{'title': 'Connection at the Eagle Downtown', 'status': 'published', 'story_id': '6a8c01a306d1e5744deb6731', 'safety': 'ok', 'safety_reason': 'The story depicts a consensual encounter between two clearly identified adults.'}], 'created_at': '2026-08-24T08:32:30.814846+00:00', 'updated_at': '2026-08-24T08:32:35.213564+00:00'}&#10;assert ({'id': '6a8c019e06d1e5744deb672f', 'total': 1, 'done': 1, 'published': 1, ...} is not None and 'completed' == 'done'&#10;  &#10;  - done&#10;  + completed)">backend/tests/test_stories.py:105: in test_upload_pasted_adult_story
+    assert job is not None and job.get("status") == "done", f"job did not finish: {job}"
+E   AssertionError: job did not finish: {'id': '6a8c019e06d1e5744deb672f', 'total': 1, 'done': 1, 'published': 1, 'review': 0, 'blocked': 0, 'status': 'completed', 'items': [{'title': 'Connection at the Eagle Downtown', 'status': 'published', 'story_id': '6a8c01a306d1e5744deb6731', 'safety': 'ok', 'safety_reason': 'The story depicts a consensual encounter between two clearly identified adults.'}], 'created_at': '2026-08-24T08:32:30.814846+00:00', 'updated_at': '2026-08-24T08:32:35.213564+00:00'}
+E   assert ({'id': '6a8c019e06d1e5744deb672f', 'total': 1, 'done': 1, 'published': 1, ...} is not None and 'completed' == 'done'
+E     
+E     - done
+E     + completed)</failure></testcase><testcase classname="backend.tests.test_stories.TestStoriesUpload" name="test_upload_txt_file" time="62.019"><failure message="AssertionError: assert ({'id': '6a8c01dc06d1e5744deb6732', 'total': 1, 'done': 1, 'published': 1, ...} and 'completed' == 'done'&#10;  &#10;  - done&#10;  + completed)">backend/tests/test_stories.py:122: in test_upload_txt_file
+    assert job and job["status"] == "done"
+E   AssertionError: assert ({'id': '6a8c01dc06d1e5744deb6732', 'total': 1, 'done': 1, 'published': 1, ...} and 'completed' == 'done'
+E     
+E     - done
+E     + completed)</failure></testcase><testcase classname="backend.tests.test_stories.TestSafetyHardBlock" name="test_csam_story_is_hard_blocked" time="52.007"><failure message="requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))">/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:788: in urlopen
+    response = self._make_request(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:534: in _make_request
+    response = conn.getresponse()
+               ^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/connection.py:571: in getresponse
+    httplib_response = super().getresponse()
+                       ^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:1443: in getresponse
+    response.begin()
+/usr/local/lib/python3.11/http/client.py:337: in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:306: in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+E   http.client.RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:696: in send
+    resp = conn.urlopen(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:842: in urlopen
+    retries = retries.increment(
+/root/.venv/lib/python3.11/site-packages/urllib3/util/retry.py:498: in increment
+    raise reraise(type(error), error, _stacktrace)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/util/util.py:38: in reraise
+    raise value.with_traceback(tb)
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:788: in urlopen
+    response = self._make_request(
+/root/.venv/lib/python3.11/site-packages/urllib3/connectionpool.py:534: in _make_request
+    response = conn.getresponse()
+               ^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/urllib3/connection.py:571: in getresponse
+    httplib_response = super().getresponse()
+                       ^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:1443: in getresponse
+    response.begin()
+/usr/local/lib/python3.11/http/client.py:337: in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/http/client.py:306: in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+E   urllib3.exceptions.ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_stories.py:133: in test_csam_story_is_hard_blocked
+    job = _poll_job(user_session, job_id, timeout=60)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/tests/test_stories.py:80: in _poll_job
+    r = session.get(f"{API}/story-jobs/{job_id}")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:671: in get
+    return self.request("GET", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:651: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/sessions.py:784: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/adapters.py:711: in send
+    raise ConnectionError(err, request=request)
+E   requests.exceptions.ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))</failure></testcase><testcase classname="backend.tests.test_stories.TestStoriesListAndRead" name="test_list_stories_public" time="0.190" /><testcase classname="backend.tests.test_stories.TestStoriesListAndRead" name="test_list_supports_sort_and_search" time="0.171" /><testcase classname="backend.tests.test_stories.TestStoriesListAndRead" name="test_read_published_story_public" time="0.000"><skipped type="pytest.skip" message="no story created">/app/backend/tests/test_stories.py:170: no story created</skipped></testcase><testcase classname="backend.tests.test_stories.TestStoriesListAndRead" name="test_review_story_hidden_from_anon" time="62.021"><failure message="AssertionError: assert ({'id': '6a8c024e06d1e5744deb6736', 'total': 1, 'done': 1, 'published': 0, ...} and 'completed' == 'done'&#10;  &#10;  - done&#10;  + completed)">backend/tests/test_stories.py:191: in test_review_story_hidden_from_anon
+    assert job and job["status"] == "done"
+E   AssertionError: assert ({'id': '6a8c024e06d1e5744deb6736', 'total': 1, 'done': 1, 'published': 0, ...} and 'completed' == 'done'
+E     
+E     - done
+E     + completed)</failure></testcase><testcase classname="backend.tests.test_stories.TestLikeAndDelete" name="test_like_toggle" time="0.000"><skipped type="pytest.skip" message="no story">/app/backend/tests/test_stories.py:206: no story</skipped></testcase><testcase classname="backend.tests.test_stories.TestLikeAndDelete" name="test_delete_forbidden_for_other_user" time="0.000"><skipped type="pytest.skip" message="no story">/app/backend/tests/test_stories.py:217: no story</skipped></testcase><testcase classname="backend.tests.test_stories.TestLikeAndDelete" name="test_delete_by_owner" time="61.866"><skipped type="pytest.skip" message="scan didn't finish">/app/backend/tests/test_stories.py:239: scan didn't finish</skipped></testcase><testcase classname="backend.tests.test_stories.TestAdminReview" name="test_review_queue_forbidden_for_normal_user" time="0.060" /><testcase classname="backend.tests.test_stories.TestAdminReview" name="test_review_queue_admin" time="0.479" /><testcase classname="backend.tests.test_stories.TestAdminReview" name="test_approve_and_reject" time="0.000"><skipped type="pytest.skip" message="no review story available">/app/backend/tests/test_stories.py:260: no review story available</skipped></testcase><testcase classname="backend.tests.test_stories.TestAiSearch" name="test_ai_search_returns_stories" time="2.406" /></testsuite></testsuites>

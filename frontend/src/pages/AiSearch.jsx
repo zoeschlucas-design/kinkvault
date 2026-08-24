@@ -1,7 +1,8 @@
 import { useState } from "react";
 import api, { formatApiError } from "../lib/api";
 import MediaCard from "../components/MediaCard";
-import { Sparkles, Search, Loader2, Wand2 } from "lucide-react";
+import StoryCard from "../components/StoryCard";
+import { Sparkles, Search, Loader2, Wand2, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 
 const EXAMPLES = [
@@ -15,6 +16,7 @@ export default function AiSearch() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState([]);
+  const [stories, setStories] = useState([]);
   const [interpreted, setInterpreted] = useState(null);
   const [searched, setSearched] = useState(false);
 
@@ -26,8 +28,9 @@ export default function AiSearch() {
     try {
       const { data } = await api.post("/ai/search", { query: q });
       setItems(data.items || []);
+      setStories(data.stories || []);
       setInterpreted(data.interpreted || null);
-      if (!data.items?.length) toast.info("No close matches yet — try different wording or import more media.");
+      if (!data.items?.length && !data.stories?.length) toast.info("No close matches yet — try different wording or import more media.");
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Search failed");
     } finally { setLoading(false); }
@@ -88,7 +91,19 @@ export default function AiSearch() {
         </div>
       )}
 
-      {!loading && searched && items.length === 0 && (
+      {!loading && stories.length > 0 && (
+        <div className="mt-10" data-testid="ai-search-stories">
+          <div className="flex items-center gap-2 mb-4">
+            <BookOpen size={20} className="text-[#00E5FF]" />
+            <h2 className="text-white font-heading uppercase tracking-tight text-2xl">Matching stories</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {stories.map((s, i) => <StoryCard key={s.id} story={s} index={i} />)}
+          </div>
+        </div>
+      )}
+
+      {!loading && searched && items.length === 0 && stories.length === 0 && (
         <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="ai-search-empty">
           <Wand2 className="text-[#1C1C1F] mx-auto mb-3" size={40} />
           <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">No matches — try different words</p>

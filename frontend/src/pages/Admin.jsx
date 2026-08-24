@@ -7,6 +7,7 @@ import {
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
   Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
+  Download, FileText, BookOpen,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -21,6 +22,7 @@ const TABS = [
   { id: "duplicates", label: "Duplicates", icon: Files },
   { id: "members", label: "Members", icon: Users },
   { id: "upscale", label: "Upscale", icon: Wand2 },
+  { id: "import", label: "Import", icon: Download },
   { id: "system", label: "System", icon: Activity },
 ];
 
@@ -50,6 +52,7 @@ export default function Admin() {
       {tab === "duplicates" && <Duplicates />}
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
       {tab === "upscale" && <UpscalePanel />}
+      {tab === "import" && <DiscordImportPanel />}
       {tab === "system" && <SystemPanel />}
     </div>
   );
@@ -397,6 +400,7 @@ function Content() {
                 <div className="min-w-0">
                   <p className="text-sm text-[#FFFFFF] truncate">{it.title || "Untitled"}</p>
                   <p className="text-[11px] text-[#52525B] font-mono truncate">{it.media_type} · {it.id}</p>
+                  {it.reason && <p className="text-[11px] text-[#F1A817] truncate">{it.reason}</p>}
                 </div>
                 <Link to={`/media/${it.id}`} target="_blank" rel="noreferrer" className="shrink-0 flex items-center gap-1 text-[#4599FF] text-xs hover:underline">
                   <ExternalLink size={13} /> Open
@@ -1227,6 +1231,116 @@ function fmtBytes(n) {
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${v.toFixed(1)} ${u[i]}`;
 }
+
+function DiscordImportPanel() {
+  const [channelId, setChannelId] = useState("");
+  const [tags, setTags] = useState("");
+  const [configured, setConfigured] = useState(true);
+  const [starting, setStarting] = useState(false);
+  const [job, setJob] = useState(null);
+  const pollRef = useRef(null);
+
+  useEffect(() => {
+    api.get("/admin/discord/status").then(({ data }) => setConfigured(data.configured)).catch(() => {});
+    return () => clearInterval(pollRef.current);
+  }, []);
+
+  const poll = (id) => {
+    pollRef.current = setInterval(async () => {
+      try {
+        const { data } = await api.get(`/admin/discord/import/${id}`);
+        setJob(data);
+        if (data.status === "completed") { clearInterval(pollRef.current); setStarting(false); }
+      } catch { clearInterval(pollRef.current); setStarting(false); }
+    }, 3000);
+  };
+
+  const start = async () => {
+    if (!channelId.trim()) { toast.error("Enter a Discord channel ID"); return; }
+    setStarting(true); setJob(null);
+    try {
+      const { data } = await api.post("/admin/discord/import", { channel_id: channelId.trim(), tags: tags.trim() });
+      toast.success(`Importing from #${data.channel_name || "channel"}…`);
+      setJob({ status: "running", scanned: 0, stories: 0, media: 0, skipped: 0, failed: 0, stories_blocked: 0, channel_name: data.channel_name });
+      poll(data.job_id);
+    } catch (err) {
+      setStarting(false);
+      toast.error(formatApiError(err.response?.data?.detail) || "Import failed to start");
+    }
+  };
+
+  const Stat = ({ icon: Icon, label, value, color }) => (
+    <div className="flex items-center gap-2 bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3">
+      <Icon size={16} style={{ color }} />
+      <div><p className="text-white font-heading text-xl leading-none">{value}</p><p className="text-[#52525B] text-[11px] font-mono uppercase tracking-wide mt-1">{label}</p></div>
+    </div>
+  );
+
+  return (
+    <div className="max-w-[820px]" data-testid="discord-import-panel">
+      <div className="flex items-center gap-3 mb-2">
+        <MessageCircle className="text-[#5865F2]" size={24} />
+        <h2 className="font-heading text-2xl uppercase tracking-tight text-white">Discord importer</h2>
+      </div>
+      <p className="text-[#A1A1AA] text-sm mb-6">Pull a channel's <span className="text-white">entire attachment history</span>. Documents (.txt/.pdf/.docx) are AI-scanned into <span className="text-[#00E5FF]">Stories</span>; images &amp; videos go to the <span className="text-[#0066FF]">Media library</span>. The bot token is stored securely on the server.</p>
+
+      {!configured && (
+        <div className="flex items-center gap-2 bg-[#E60023]/10 border border-[#E60023]/30 text-[#E60023] rounded-xl px-4 py-3 mb-5 text-sm" data-testid="discord-not-configured">
+          <AlertTriangle size={16} /> Bot token isn't configured on the server yet.
+        </div>
+      )}
+
+      <div className="bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-5 mb-6">
+        <label className="text-[#8A8D91] text-xs font-mono uppercase tracking-wide">Channel ID</label>
+        <input
+          data-testid="discord-channel-input"
+          value={channelId}
+          onChange={(e) => setChannelId(e.target.value)}
+          placeholder="e.g. 1013212535744376942"
+          className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mt-1.5 mb-4 focus:outline-none focus:border-[#5865F2] placeholder:text-[#52525B]"
+        />
+        <label className="text-[#8A8D91] text-xs font-mono uppercase tracking-wide">Extra tags (optional, comma-separated)</label>
+        <input
+          data-testid="discord-tags-input"
+          value={tags}
+          onChange={(e) => setTags(e.target.value)}
+          placeholder="e.g. imported, archive"
+          className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mt-1.5 mb-4 focus:outline-none focus:border-[#5865F2] placeholder:text-[#52525B]"
+        />
+        <button
+          data-testid="discord-import-start-btn"
+          onClick={start}
+          disabled={starting || !configured}
+          className="flex items-center gap-2 bg-[#5865F2] hover:bg-[#4752c4] disabled:opacity-50 text-white font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl transition-colors"
+        >
+          {starting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Import channel history
+        </button>
+      </div>
+
+      {job && (
+        <div className="bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-5" data-testid="discord-job-panel">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-white font-heading uppercase tracking-tight text-lg">
+              {job.status === "completed" ? "Import complete" : `Importing${job.channel_name ? ` #${job.channel_name}` : ""}…`}
+            </h3>
+            {job.status !== "completed" && <Loader2 className="animate-spin text-[#5865F2]" size={18} />}
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <Stat icon={Archive} label="Scanned" value={job.scanned} color="#8A8D91" />
+            <Stat icon={BookOpen} label="Stories" value={job.stories} color="#00E5FF" />
+            <Stat icon={Film} label="Media" value={job.media} color="#0066FF" />
+            <Stat icon={Shield} label="Blocked" value={job.stories_blocked} color="#E60023" />
+            <Stat icon={AlertTriangle} label="Skipped" value={job.skipped} color="#F1A817" />
+            <Stat icon={AlertTriangle} label="Failed" value={job.failed} color="#E60023" />
+          </div>
+          {job.error && <p className="text-[#E60023] text-xs mt-4">{job.error}</p>}
+          {job.stories_blocked > 0 && <p className="text-[#E60023] text-xs mt-4 flex items-center gap-2"><Shield size={13} /> {job.stories_blocked} document(s) blocked for depicting minors — not archived.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 function UpscalePanel() {
   const [q, setQ] = useState("");

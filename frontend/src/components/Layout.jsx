@@ -7,7 +7,7 @@ import NotificationBell from "./NotificationBell";
 import AssistantWidget from "./AssistantWidget";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -87,6 +87,7 @@ function LeftSidebar({ onNavigate }) {
       )}
       <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
+      <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
       <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
       {user && <SidebarItem to="/create" icon={ImagePlus} label="Create with AI" testid="sidebar-create" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}

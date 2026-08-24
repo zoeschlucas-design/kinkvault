@@ -134,8 +134,21 @@ def put_object_stream(path: str, fileobj, content_type: str, size: int) -> dict:
 
 def get_object(path: str):
     client = init_storage()
-    obj = client.get_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path)
+    obj = client.get_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=_norm_key(path))
     return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
+
+def _norm_key(path: str) -> str:
+    """Normalise a stored object key. Guards against a leading slash that can creep
+    in during migrations (R2 treats '/foo' and 'foo' as different keys)."""
+    return (path or "").lstrip("/")
+
+def object_exists(path: str) -> bool:
+    """Cheap HEAD check — True if the object is present in R2 (no body download)."""
+    try:
+        init_storage().head_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=_norm_key(path))
+        return True
+    except Exception:
+        return False
 
 # ---------------------------------------------------------------------------
 # Local media cache (enables HTTP Range / video seeking; storage has no range)
@@ -177,7 +190,7 @@ def _evict_cache():
 
 def stream_object_to_file(storage_path: str, dest: Path):
     client = init_storage()
-    client.download_file(os.environ["R2_BUCKET_NAME"], storage_path, str(dest))
+    client.download_file(os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), str(dest))
 
 def delete_object(path: str):
     """Delete an object from R2. Logs but never raises (best-effort cleanup)."""
@@ -221,7 +234,9 @@ import io
 import imageio_ffmpeg
 import ai_engine
 import gemini_features
+import story_ai
 import scraper
+import discord_import
 import gdrive
 import remote_browser
 import re as _re
@@ -1826,7 +1841,571 @@ async def ai_search(req: AiSearchReq, request: Request):
             [("likes_count", -1)]).limit(24).to_list(24)
         ranked += [m for m in extra if str(m["_id"]) not in seen]
     items = await _attach_liked(ranked[:60], cu)
-    return {"interpreted": interp, "count": len(items), "items": items}
+    story_terms = " ".join([req.query, *interp.get("tags", []), *interp.get("keywords", [])])
+    stories = await _search_stories(story_terms, limit=12)
+    return {"interpreted": interp, "count": len(items), "items": items, "stories": stories}
+
+# ---------------------------------------------------------------------------
+# Stories: upload erotic fiction / personal histories (.txt/.pdf/.docx or pasted
+# text), AI-scan (title/summary/tags/category + safety flag), read & browse.
+# CSAM/minors are hard-blocked (never stored as a story); borderline items are
+# saved hidden and queued for admin review.
+# ---------------------------------------------------------------------------
+STORY_EXTS = {"txt", "md", "text", "pdf", "docx", "html", "htm"}
+_MAX_STORY_BYTES = 15 * 1024 * 1024  # 15MB/doc
+
+
+def serialize_story(s: dict, author: Optional[dict] = None, liked: bool = False, full: bool = False) -> dict:
+    out = {
+        "id": str(s["_id"]),
+        "title": s.get("title", "Untitled"),
+        "summary": s.get("summary", ""),
+        "tags": s.get("tags", []),
+        "category": s.get("category"),
+        "word_count": s.get("word_count", 0),
+        "reading_minutes": max(1, round((s.get("word_count", 0) or 0) / 220)),
+        "status": s.get("status", "published"),
+        "safety_flag": s.get("safety_flag", "ok"),
+        "author_id": s.get("author_id"),
+        "author_username": s.get("author_username"),
+        "author_avatar": (author or {}).get("avatar_url") if author else s.get("author_avatar"),
+        "likes_count": s.get("likes_count", 0),
+        "views": s.get("views", 0),
+        "liked": liked,
+        "source": s.get("source"),
+        "original_filename": s.get("original_filename"),
+        "created_at": s.get("created_at"),
+    }
+    if full:
+        out["text_content"] = s.get("text_content", "")
+        out["safety_reason"] = s.get("safety_reason", "")
+    return out
+
+
+async def _attach_story_likes(items, cu):
+    liked_ids = set()
+    if cu and items:
+        ids = [str(i["_id"]) for i in items]
+        likes = await db.story_likes.find({"user_id": str(cu['_id']), "story_id": {"$in": ids}}).to_list(2000)
+        liked_ids = {l["story_id"] for l in likes}
+    return [serialize_story(s, liked=str(s["_id"]) in liked_ids) for s in items]
+
+
+async def _search_stories(query: str, limit: int = 12):
+    """Lightweight keyword/tag-overlap ranking over public stories."""
+    base = {"is_deleted": {"$ne": True}, "status": "published", "hidden": {"$ne": True}}
+    pool = await db.stories.find(base).sort("created_at", -1).limit(2000).to_list(2000)
+    q_tokens = set(_tokens(query))
+    ql = (query or "").strip().lower()
+    scored = []
+    for s in pool:
+        blob = " ".join([s.get("title", ""), s.get("summary", ""),
+                         " ".join(s.get("tags", []) or []), s.get("category", "") or ""]).lower()
+        tags = set(t.lower() for t in (s.get("tags", []) or []))
+        score = 0.0
+        if ql and ql in blob:
+            score += 3.0
+        if q_tokens:
+            score += len(q_tokens & set(_tokens(blob)))
+            score += 1.5 * len(q_tokens & tags)
+        if score <= 0:
+            continue
+        score += min(s.get("likes_count", 0), 20) * 0.01
+        scored.append((score, s))
+    scored.sort(key=lambda x: (x[0], x[1].get("created_at", "")), reverse=True)
+    return [serialize_story(s) for _, s in scored[:limit]]
+
+
+def _ingest_story_text(sync, text, *, source, original_filename, fallback_title,
+                       user_id, username, extra_tags):
+    """Scan one story's text (AI + safety) and persist it. Returns a result dict
+    {status, title, story_id, safety, safety_reason}. Shared by manual uploads and
+    the Discord importer. block -> not stored as a story (logged only)."""
+    wc = story_ai.word_count(text)
+    try:
+        result = story_ai.analyze_story(text)
+    except Exception as e:
+        logger.error(f"story scan failed: {e}")
+        result = {"title": "", "summary": "", "tags": [], "category": "Other",
+                  "safety": story_ai.SAFETY_REVIEW, "safety_reason": "Scan error — held for review."}
+    safety = result["safety"]
+    title = result["title"] or fallback_title or "Untitled Story"
+    if safety == story_ai.SAFETY_BLOCK:
+        sync.stories_blocked.insert_one({
+            "title": title, "safety_reason": result.get("safety_reason", ""),
+            "author_id": user_id, "author_username": username,
+            "source": source, "original_filename": original_filename,
+            "word_count": wc, "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+        return {"status": "blocked", "title": title, "story_id": None,
+                "safety": safety, "safety_reason": result.get("safety_reason", "")}
+    merged_tags = list(dict.fromkeys([*(result.get("tags") or []), *(extra_tags or [])]))
+    status = "review" if safety == story_ai.SAFETY_REVIEW else "published"
+    doc = {
+        "title": title,
+        "summary": result.get("summary", ""),
+        "text_content": text,
+        "word_count": wc,
+        "tags": merged_tags,
+        "category": result.get("category") or "Other",
+        "safety_flag": safety,
+        "safety_reason": result.get("safety_reason", ""),
+        "status": status,
+        "hidden": status != "published",
+        "author_id": user_id,
+        "author_username": username,
+        "source": source,
+        "original_filename": original_filename,
+        "likes_count": 0,
+        "comments_count": 0,
+        "views": 0,
+        "is_deleted": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = sync.stories.insert_one(doc)
+    return {"status": status, "title": title, "story_id": str(res.inserted_id),
+            "safety": safety, "safety_reason": result.get("safety_reason", "")}
+
+
+def _story_scan_job(job_id: str, items: list, user_id: str, username: str, shared_tags: str):
+    """Background: for each queued item AI-scan the (already extracted) text.
+    block -> not stored; review -> stored hidden+queued; ok -> published."""
+    sync = sync_db()
+    extra_tags = [t.strip().lower() for t in (shared_tags or "").split(",") if t.strip()]
+    for idx, it in enumerate(items):
+        r = _ingest_story_text(
+            sync, it.get("text") or "", source=it.get("source"),
+            original_filename=it.get("original_filename"),
+            fallback_title=it.get("fallback_title"),
+            user_id=user_id, username=username, extra_tags=extra_tags,
+        )
+        item_patch = {
+            f"items.{idx}.title": r["title"],
+            f"items.{idx}.safety": r["safety"],
+            f"items.{idx}.safety_reason": r["safety_reason"],
+            f"items.{idx}.status": r["status"],
+            f"items.{idx}.story_id": r["story_id"],
+        }
+        inc = {"done": 1}
+        inc[r["status"] if r["status"] in ("published", "review", "blocked") else "review"] = 1
+        sync.story_jobs.update_one({"_id": ObjectId(job_id)}, {"$set": item_patch, "$inc": inc})
+    sync.story_jobs.update_one({"_id": ObjectId(job_id)},
+                               {"$set": {"status": "completed",
+                                         "updated_at": datetime.now(timezone.utc).isoformat()}})
+
+
+@api_router.post("/stories/upload")
+async def stories_upload(
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(default=[]),
+    text: str = Form(""),
+    title: str = Form(""),
+    tags: str = Form(""),
+    user: dict = Depends(get_current_user),
+):
+    """Bulk or single upload. Accepts multiple .txt/.pdf/.docx files and/or one
+    pasted text block. Extracts text now, then AI-scans in the background."""
+    items = []
+    for f in (files or []):
+        name = (f.filename or "").strip()
+        ext = (name.rsplit(".", 1)[-1] if "." in name else "").lower()
+        if ext not in STORY_EXTS:
+            continue
+        raw = await f.read()
+        if not raw or len(raw) > _MAX_STORY_BYTES:
+            continue
+        try:
+            extracted = await run_in_threadpool(story_ai.extract_text, name, raw)
+        except Exception as e:
+            logger.error(f"text extraction failed for {name}: {e}")
+            extracted = ""
+        if not extracted or story_ai.word_count(extracted) < 20:
+            continue
+        base = name.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()
+        items.append({"text": extracted[:200000], "source": "file",
+                      "original_filename": name, "fallback_title": base[:120] or "Untitled Story"})
+    if (text or "").strip() and story_ai.word_count(text) >= 20:
+        items.append({"text": text.strip()[:200000], "source": "paste",
+                      "original_filename": None, "fallback_title": (title or "").strip()[:120] or "Untitled Story"})
+    if not items:
+        raise HTTPException(status_code=400,
+                            detail="No readable story found. Upload .txt/.pdf/.docx or paste at least ~20 words of text.")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "user_id": str(user["_id"]),
+        "total": len(items),
+        "done": 0, "published": 0, "review": 0, "blocked": 0,
+        "status": "running",
+        "items": [{"title": it["fallback_title"], "status": "scanning",
+                   "story_id": None, "safety": None, "safety_reason": ""} for it in items],
+        "created_at": now, "updated_at": now,
+    }
+    res = await db.story_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
+    background_tasks.add_task(_story_scan_job, job_id, items, str(user["_id"]),
+                             user["username"], tags or "")
+    return {"ok": True, "job_id": job_id, "queued": len(items)}
+
+
+def _serialize_story_job(j):
+    return {
+        "id": str(j["_id"]),
+        "total": j.get("total", 0),
+        "done": j.get("done", 0),
+        "published": j.get("published", 0),
+        "review": j.get("review", 0),
+        "blocked": j.get("blocked", 0),
+        "status": j.get("status"),
+        "items": j.get("items", []),
+        "created_at": j.get("created_at"),
+        "updated_at": j.get("updated_at"),
+    }
+
+
+@api_router.get("/story-jobs/{job_id}")
+async def get_story_job(job_id: str, user: dict = Depends(get_current_user)):
+    try:
+        j = await db.story_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j or j.get("user_id") != str(user["_id"]):
+        raise HTTPException(status_code=404, detail="Job not found")
+    return _serialize_story_job(j)
+
+
+@api_router.get("/stories")
+async def list_stories(
+    request: Request,
+    q: Optional[str] = None,
+    tag: Optional[str] = None,
+    category: Optional[str] = None,
+    author: Optional[str] = None,
+    sort: str = "recent",
+    limit: int = 40,
+    skip: int = 0,
+):
+    cu = await optional_user(request)
+    if q:
+        return {"items": await _search_stories(q, limit=min(limit, 60)),
+                "categories": story_ai.STORY_CATEGORIES}
+    query = {"is_deleted": {"$ne": True}}
+    viewing_own = bool(author and cu and author.lower() == (cu.get("username") or "").lower())
+    is_staff = bool(cu and cu.get("role") in ("admin", "moderator"))
+    if not (viewing_own or is_staff):
+        query["status"] = "published"
+        query["hidden"] = {"$ne": True}
+    if tag:
+        query["tags"] = tag.lower()
+    if category:
+        query["category"] = category
+    if author:
+        query["author_username"] = author.lower()
+    sort_field = [("likes_count", -1)] if sort == "popular" else [("created_at", -1)]
+    docs = await db.stories.find(query).sort(sort_field).skip(skip).limit(min(limit, 60)).to_list(min(limit, 60))
+    items = await _attach_story_likes(docs, cu)
+    return {"items": items, "categories": story_ai.STORY_CATEGORIES}
+
+
+@api_router.get("/stories/categories")
+async def story_categories():
+    return {"categories": story_ai.STORY_CATEGORIES}
+
+
+@api_router.get("/stories/{story_id}")
+async def get_story(story_id: str, request: Request):
+    try:
+        s = await db.stories.find_one({"_id": ObjectId(story_id), "is_deleted": {"$ne": True}})
+    except Exception:
+        s = None
+    if not s:
+        raise HTTPException(status_code=404, detail="Story not found")
+    cu = await optional_user(request)
+    is_owner = bool(cu and s.get("author_id") == str(cu["_id"]))
+    is_staff = bool(cu and cu.get("role") in ("admin", "moderator"))
+    if s.get("status") != "published" and not (is_owner or is_staff):
+        raise HTTPException(status_code=404, detail="Story not found")
+    await db.stories.update_one({"_id": s["_id"]}, {"$inc": {"views": 1}})
+    liked = bool(cu and await db.story_likes.find_one({"user_id": str(cu["_id"]), "story_id": story_id}))
+    author = await db.users.find_one({"_id": ObjectId(s["author_id"])}) if s.get("author_id") else None
+    return serialize_story(s, author=author, liked=liked, full=True)
+
+
+@api_router.post("/stories/{story_id}/like")
+async def toggle_story_like(story_id: str, user: dict = Depends(get_current_user)):
+    try:
+        s = await db.stories.find_one({"_id": ObjectId(story_id)})
+    except Exception:
+        s = None
+    if not s:
+        raise HTTPException(status_code=404, detail="Story not found")
+    existing = await db.story_likes.find_one({"user_id": str(user["_id"]), "story_id": story_id})
+    if existing:
+        await db.story_likes.delete_one({"_id": existing["_id"]})
+        await db.stories.update_one({"_id": s["_id"]}, {"$inc": {"likes_count": -1}})
+        liked = False
+    else:
+        await db.story_likes.insert_one({"user_id": str(user["_id"]), "story_id": story_id,
+                                         "created_at": datetime.now(timezone.utc).isoformat()})
+        await db.stories.update_one({"_id": s["_id"]}, {"$inc": {"likes_count": 1}})
+        liked = True
+    fresh = await db.stories.find_one({"_id": s["_id"]})
+    return {"liked": liked, "likes_count": fresh.get("likes_count", 0)}
+
+
+@api_router.delete("/stories/{story_id}")
+async def delete_story(story_id: str, user: dict = Depends(get_current_user)):
+    try:
+        s = await db.stories.find_one({"_id": ObjectId(story_id)})
+    except Exception:
+        s = None
+    if not s:
+        raise HTTPException(status_code=404, detail="Story not found")
+    if s.get("author_id") != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.stories.update_one({"_id": s["_id"]}, {"$set": {"is_deleted": True}})
+    return {"ok": True}
+
+
+# ---- Admin: story review queue (borderline items held for a human) ----
+@api_router.get("/admin/stories/review")
+async def admin_stories_review(staff: dict = Depends(require_staff)):
+    docs = await db.stories.find(
+        {"is_deleted": {"$ne": True}, "status": "review"}
+    ).sort("created_at", -1).limit(200).to_list(200)
+    return [serialize_story(s, full=True) for s in docs]
+
+
+@api_router.post("/admin/stories/{story_id}/approve")
+async def admin_story_approve(story_id: str, staff: dict = Depends(require_staff)):
+    r = await db.stories.update_one(
+        {"_id": ObjectId(story_id)},
+        {"$set": {"status": "published", "hidden": False, "safety_flag": "ok"}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Story not found")
+    return {"ok": True}
+
+
+@api_router.post("/admin/stories/{story_id}/reject")
+async def admin_story_reject(story_id: str, staff: dict = Depends(require_staff)):
+    r = await db.stories.update_one(
+        {"_id": ObjectId(story_id)},
+        {"$set": {"is_deleted": True, "status": "rejected"}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Story not found")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Discord importer (Admin): pull a channel's full attachment history and archive
+# it — documents (.txt/.pdf/.docx) -> Stories (AI-scanned), images/videos -> Media.
+# Bot token lives server-side in .env and is never exposed to the client.
+# ---------------------------------------------------------------------------
+DOC_EXTS = {"txt", "md", "text", "pdf", "docx", "html", "htm"}
+IMG_EXTS = {"jpg", "jpeg", "png", "gif", "webp"}
+
+
+class DiscordImportReq(BaseModel):
+    channel_id: str
+    tags: Optional[str] = ""
+
+
+def _discord_import_job(job_id: str, channel_id: str, user_id: str, username: str, tags: str):
+    sync = sync_db()
+    extra_tags = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+
+    def bump(**inc):
+        sync.discord_jobs.update_one(
+            {"_id": ObjectId(job_id)},
+            {"$inc": inc, "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}})
+
+    try:
+        for att in discord_import.iter_attachments(channel_id):
+            fn = att.get("filename") or "file"
+            ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+            ct = (att.get("content_type") or "").lower()
+            bump(scanned=1)
+            try:
+                if ext in DOC_EXTS:
+                    data = discord_import.download(att["url"])
+                    text = story_ai.extract_text(fn, data)
+                    if not text or story_ai.word_count(text) < 20:
+                        bump(skipped=1)
+                        continue
+                    base = fn.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()[:120]
+                    r = _ingest_story_text(
+                        sync, text[:200000], source="discord", original_filename=fn,
+                        fallback_title=base or "Untitled Story", user_id=user_id,
+                        username=username, extra_tags=extra_tags)
+                    bump(**({"stories_blocked": 1} if r["status"] == "blocked" else {"stories": 1}))
+                elif ext in IMG_EXTS or ext in VIDEO_EXTS or ct.startswith("image") or ct.startswith("video"):
+                    data = discord_import.download(att["url"])
+                    media_type = "video" if (ext in VIDEO_EXTS or ct.startswith("video")) else "image"
+                    if not ext:
+                        ext = "mp4" if media_type == "video" else "jpg"
+                    content_type = MIME.get(ext, ct or ("video/mp4" if media_type == "video" else "image/jpeg"))
+                    storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+                    put_object(storage_path, data, content_type)
+                    doc = {
+                        "title": (fn.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()[:200]) or "Discord media",
+                        "description": "",
+                        "media_type": media_type,
+                        "storage_path": storage_path,
+                        "content_type": content_type,
+                        "tags": list(extra_tags),
+                        "author_id": user_id,
+                        "author_username": username,
+                        "likes_count": 0, "comments_count": 0, "views": 0,
+                        "is_deleted": False, "is_private": False,
+                        "source": "discord_import",
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    res = sync.media.insert_one(doc)
+                    mid = str(res.inserted_id)
+                    try:
+                        if media_type == "video":
+                            process_video_media(mid, user_id, storage_path, ext)
+                        else:
+                            process_image_media(mid, user_id, storage_path, ext)
+                    except Exception as e:
+                        logger.error(f"Discord media processing failed for {mid}: {e}")
+                    bump(media=1)
+                else:
+                    bump(skipped=1)
+            except Exception as e:
+                logger.error(f"Discord attachment failed ({fn}): {e}")
+                bump(failed=1)
+    except Exception as e:
+        logger.error(f"Discord import job {job_id} error: {e}")
+        sync.discord_jobs.update_one({"_id": ObjectId(job_id)}, {"$set": {"error": str(e)[:300]}})
+    sync.discord_jobs.update_one(
+        {"_id": ObjectId(job_id)},
+        {"$set": {"status": "completed", "updated_at": datetime.now(timezone.utc).isoformat()}})
+
+
+@api_router.get("/admin/discord/status")
+async def discord_config_status(staff: dict = Depends(require_staff)):
+    return {"configured": bool(os.environ.get("DISCORD_BOT_TOKEN", "").strip())}
+
+
+@api_router.post("/admin/discord/check")
+async def discord_check_channel(req: DiscordImportReq, staff: dict = Depends(require_staff)):
+    if not os.environ.get("DISCORD_BOT_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="Discord bot token isn't configured on the server.")
+    try:
+        info = await run_in_threadpool(discord_import.check_channel, req.channel_id.strip())
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Can't access that channel: {str(e)[:160]}")
+    return info
+
+
+@api_router.post("/admin/discord/import")
+async def discord_import_start(req: DiscordImportReq, background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
+    if not os.environ.get("DISCORD_BOT_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="Discord bot token isn't configured on the server.")
+    channel_id = req.channel_id.strip()
+    try:
+        info = await run_in_threadpool(discord_import.check_channel, channel_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Can't access that channel: {str(e)[:160]}")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "channel_id": channel_id, "channel_name": info.get("name"),
+        "user_id": str(staff["_id"]),
+        "scanned": 0, "stories": 0, "stories_blocked": 0, "media": 0, "skipped": 0, "failed": 0,
+        "status": "running", "error": None, "created_at": now, "updated_at": now,
+    }
+    res = await db.discord_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
+    background_tasks.add_task(_discord_import_job, job_id, channel_id,
+                             str(staff["_id"]), staff["username"], req.tags or "")
+    return {"ok": True, "job_id": job_id, "channel_name": info.get("name")}
+
+
+@api_router.get("/admin/discord/import/{job_id}")
+async def discord_import_status(job_id: str, staff: dict = Depends(require_staff)):
+    try:
+        j = await db.discord_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {
+        "id": str(j["_id"]), "channel_id": j.get("channel_id"), "channel_name": j.get("channel_name"),
+        "scanned": j.get("scanned", 0), "stories": j.get("stories", 0),
+        "stories_blocked": j.get("stories_blocked", 0), "media": j.get("media", 0),
+        "skipped": j.get("skipped", 0), "failed": j.get("failed", 0),
+        "status": j.get("status"), "error": j.get("error"),
+        "created_at": j.get("created_at"), "updated_at": j.get("updated_at"),
+    }
+
+
+# ---- Internal endpoints for the Discord bot (shared-secret auth, not for browsers) ----
+def _require_bot_secret(x_bot_secret: str = Header(default="")):
+    expected = os.environ.get("DISCORD_BOT_API_SECRET", "").strip()
+    if not expected or x_bot_secret != expected:
+        raise HTTPException(status_code=401, detail="Invalid bot secret")
+    return True
+
+
+async def _system_actor() -> dict:
+    """The user imports are attributed to — first admin, else any user."""
+    u = await db.users.find_one({"role": "admin"}) or await db.users.find_one({})
+    if not u:
+        raise HTTPException(status_code=500, detail="No user to attribute the import to")
+    return u
+
+
+class BotArchiveReq(BaseModel):
+    channel_id: str
+    channel_name: Optional[str] = None
+    tags: Optional[str] = ""
+    invoked_by: Optional[str] = None
+
+
+@api_router.post("/integrations/discord/archive")
+async def bot_archive_channel(req: BotArchiveReq, background_tasks: BackgroundTasks, _ok: bool = Depends(_require_bot_secret)):
+    if not os.environ.get("DISCORD_BOT_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="Discord bot token isn't configured.")
+    channel_id = req.channel_id.strip()
+    try:
+        info = await run_in_threadpool(discord_import.check_channel, channel_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Can't access that channel: {str(e)[:160]}")
+    actor = await _system_actor()
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "channel_id": channel_id, "channel_name": req.channel_name or info.get("name"),
+        "user_id": str(actor["_id"]), "invoked_by": req.invoked_by, "via": "discord_bot",
+        "scanned": 0, "stories": 0, "stories_blocked": 0, "media": 0, "skipped": 0, "failed": 0,
+        "status": "running", "error": None, "created_at": now, "updated_at": now,
+    }
+    res = await db.discord_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
+    background_tasks.add_task(_discord_import_job, job_id, channel_id,
+                             str(actor["_id"]), actor["username"], req.tags or "")
+    return {"ok": True, "job_id": job_id, "channel_name": req.channel_name or info.get("name")}
+
+
+@api_router.get("/integrations/discord/job/{job_id}")
+async def bot_job_status(job_id: str, _ok: bool = Depends(_require_bot_secret)):
+    try:
+        j = await db.discord_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {
+        "id": str(j["_id"]), "channel_name": j.get("channel_name"),
+        "scanned": j.get("scanned", 0), "stories": j.get("stories", 0),
+        "stories_blocked": j.get("stories_blocked", 0), "media": j.get("media", 0),
+        "skipped": j.get("skipped", 0), "failed": j.get("failed", 0),
+        "status": j.get("status"), "error": j.get("error"),
+    }
+
+
+
+
+
 
 @api_router.post("/media/{media_id}/describe")
 async def ai_describe_media(media_id: str, user: dict = Depends(get_current_user)):
@@ -3562,16 +4141,21 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     import time as _t
     sync = sync_db()
     def one(m):
-        ok = False
+        ok, reason = False, "processing failed"
         try:
-            ok = bool(worker(m))
+            r = worker(m)
+            if r is True:
+                ok = True
+            else:
+                reason = str(r) if r else "processing failed"
         except Exception as e:
+            reason = str(e)[:200]
             logger.error(f"Backfill item failed {m.get('id')}: {e}")
         upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1},
                "$set": {"updated_at": datetime.now(timezone.utc)}}
         if not ok:
             upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
-                                        "media_type": m.get("media_type", "image")}}
+                                        "media_type": m.get("media_type", "image"), "reason": reason}}
         sync.backfill_jobs.update_one({"job_id": job_id}, upd)
     try:
         if pace_seconds > 0 or max_workers <= 1:
@@ -3589,15 +4173,40 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
         )
 
 def _thumb_worker(m):
+    if not object_exists(m["storage_path"]):
+        return "original file missing in storage"
     ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-    return bool(generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
-                                         m["storage_path"], ext))
+    if generate_and_store_thumb(m["id"], m["author_id"], m.get("media_type", "image"),
+                                m["storage_path"], ext):
+        return True
+    return "could not generate a thumbnail (unreadable file)"
 
 def _ai_worker(m):
+    if not object_exists(m["storage_path"]):
+        return "original file missing in storage"
     ext = m["storage_path"].rsplit(".", 1)[-1].lower()
     analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
     doc = sync_db().media.find_one({"_id": ObjectId(m["id"])}, {"ai_analyzed": 1})
-    return bool(doc and doc.get("ai_analyzed"))
+    if doc and doc.get("ai_analyzed"):
+        return True
+    return "could not read a frame to analyze"
+
+_BACKFILL_PROJ = {"storage_path": 1, "title": 1, "media_type": 1, "author_id": 1}
+
+def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: int, pace: float):
+    """Runs in the background: query with a lightweight projection, then process.
+    Keeps the triggering HTTP request instant so large libraries never hit a proxy
+    (Cloudflare) timeout while loading thousands of full documents."""
+    sync = sync_db()
+    docs = list(sync.media.find(query, _BACKFILL_PROJ).limit(limit))
+    payload = [{"id": str(m["_id"]), "author_id": m.get("author_id"),
+                "storage_path": m["storage_path"], "title": m.get("title"),
+                "media_type": m.get("media_type", "image")} for m in docs]
+    if not payload:
+        sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "done", "total": 0}})
+        return
+    sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"total": len(payload)}})
+    _run_backfill(job_id, payload, worker, workers, pace)
 
 @api_router.get("/admin/backfill-status/{job_id}")
 async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff)):
@@ -3611,16 +4220,13 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
 
 @api_router.post("/admin/backfill-thumbnails")
 async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500, pace: bool = False):
-    items = await db.media.find(
-        {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}
-    ).limit(limit).to_list(limit)
-    payload = [{"id": str(m["_id"]), "author_id": m["author_id"], "title": m.get("title"),
-                "storage_path": m["storage_path"], "media_type": m.get("media_type", "image")} for m in items]
-    job_id = _create_backfill_job("thumbnails", len(payload), "overnight" if pace else "fast")
-    if payload:
+    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}
+    total = min(await db.media.count_documents(q), limit)
+    job_id = _create_backfill_job("thumbnails", total, "overnight" if pace else "fast")
+    if total:
         workers = 1 if pace else 5
-        background_tasks.add_task(_run_backfill, job_id, payload, _thumb_worker, workers, 1.0 if pace else 0.0)
-    return {"ok": True, "queued": len(payload), "job_id": job_id}
+        background_tasks.add_task(_fetch_and_backfill, job_id, q, _thumb_worker, limit, workers, 1.0 if pace else 0.0)
+    return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.get("/admin/thumbnails-missing")
 async def admin_thumbs_missing(staff: dict = Depends(require_staff)):
@@ -3634,14 +4240,12 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
     q = {"is_deleted": {"$ne": True}}
     if not force:
         q["ai_analyzed"] = {"$ne": True}
-    items = await db.media.find(q).limit(limit).to_list(limit)
-    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
-                "media_type": m.get("media_type", "image")} for m in items]
-    job_id = _create_backfill_job("ai-retag" if force else "ai", len(payload), "overnight" if pace else "fast")
-    if payload:
+    total = min(await db.media.count_documents(q), limit)
+    job_id = _create_backfill_job("ai-retag" if force else "ai", total, "overnight" if pace else "fast")
+    if total:
         workers = 1 if pace else 3
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0)
-    return {"ok": True, "queued": len(payload), "job_id": job_id}
+        background_tasks.add_task(_fetch_and_backfill, job_id, q, _ai_worker, limit, workers, 2.0 if pace else 0.0)
+    return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.get("/admin/ai-missing")
 async def admin_ai_missing(staff: dict = Depends(require_staff)):
@@ -4362,6 +4966,11 @@ async def startup():
     await db.saved.create_index([("user_id", 1), ("media_id", 1)], unique=True)
     await db.password_resets.create_index("token_hash")
     await db.email_verifications.create_index("token_hash")
+    await db.stories.create_index([("status", 1), ("created_at", -1)])
+    await db.stories.create_index("tags")
+    await db.stories.create_index("author_username")
+    await db.stories.create_index("category")
+    await db.story_likes.create_index([("user_id", 1), ("story_id", 1)], unique=True)
     # Any import jobs still "running"/"cancelling" at startup are orphans — their
     # background workers died with the previous process. Mark them stopped so they
     # stop showing as active and stop counting against resources.

@@ -18,6 +18,10 @@ import Admin from "@/pages/Admin";
 import Chat from "@/pages/Chat";
 import AiSearch from "@/pages/AiSearch";
 import AiCreate from "@/pages/AiCreate";
+import Stories from "@/pages/Stories";
+import StoryUpload from "@/pages/StoryUpload";
+import StoryReader from "@/pages/StoryReader";
+import StoryReview from "@/pages/StoryReview";
 import OAuthCallback from "@/pages/OAuthCallback";
 
 function Shell() {
@@ -28,6 +32,10 @@ function Shell() {
         <Route path="/explore" element={<Explore />} />
         <Route path="/discover" element={<AiSearch />} />
         <Route path="/create" element={<ProtectedRoute><AiCreate /></ProtectedRoute>} />
+        <Route path="/stories" element={<Stories />} />
+        <Route path="/stories/upload" element={<ProtectedRoute><StoryUpload /></ProtectedRoute>} />
+        <Route path="/stories/:id" element={<StoryReader />} />
+        <Route path="/admin/stories" element={<ProtectedRoute staffOnly><StoryReview /></ProtectedRoute>} />
         <Route path="/media/:id" element={<MediaDetail />} />
         <Route path="/u/:username" element={<Profile />} />
         <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
