@@ -11,6 +11,7 @@ import io
 import json
 import uuid
 import base64
+import asyncio
 import logging
 
 from dotenv import load_dotenv
@@ -18,6 +19,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+import own_gemini
 
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
 
@@ -55,9 +58,8 @@ async def expand_search_query(query: str) -> dict:
     """Turn a free-text fantasy/scene description into structured search terms.
     Returns {tags, keywords, category}. Empty dict on failure (caller falls back
     to plain keyword search)."""
-    if not EMERGENT_LLM_KEY or not (query or "").strip():
+    if not own_gemini.enabled() or not (query or "").strip():
         return {}
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
     import ai_engine
     vocab = ", ".join(ai_engine.TAG_VOCAB[:120])
     cats = ", ".join(ai_engine.CATEGORIES)
@@ -75,9 +77,7 @@ async def expand_search_query(query: str) -> dict:
         "JSON only."
     )
     try:
-        chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"srch-{uuid.uuid4()}",
-                       system_message=system).with_model("gemini", TEXT_MODEL)
-        raw = await chat.send_message(UserMessage(text=prompt))
+        raw = await asyncio.to_thread(own_gemini.generate_text, system, prompt, True)
         parsed = json.loads(_strip_json(raw))
         tags = [str(t).strip().lower() for t in (parsed.get("tags") or []) if str(t).strip()][:10]
         kws = [str(t).strip().lower() for t in (parsed.get("keywords") or []) if str(t).strip()][:8]
@@ -94,12 +94,11 @@ async def expand_search_query(query: str) -> dict:
 async def generate_description(frames: list, hint: str = "") -> str:
     """Write a rich 2-4 sentence description of an adult gay kink media post from
     one or more sampled frames. Returns "" on refusal/failure."""
-    if not EMERGENT_LLM_KEY:
+    if not own_gemini.enabled():
         return ""
     frames = [f for f in frames if f is not None][:3]
     if not frames:
         return ""
-    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
     system = (
         "You are an objective content describer for an adult gay men's kink & fetish "
         "media library used by consenting adults (18+). Describe only what is visibly "
@@ -114,13 +113,9 @@ async def generate_description(frames: list, hint: str = "") -> str:
         " Be specific about the gear, look, setting and vibe. Return ONLY the description text, "
         "no preamble, no quotes."
     )
-    imgs = [ImageContent(image_base64=_pil_to_b64(f)) for f in frames]
     try:
-        chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"desc-{uuid.uuid4()}",
-                       system_message=system).with_model("gemini", TEXT_MODEL)
-        raw = await chat.send_message(UserMessage(text=prompt, file_contents=imgs))
+        raw = await asyncio.to_thread(own_gemini.generate_vision, system, prompt, frames, False)
         txt = (raw or "").strip().strip('"').strip()
-        # a JSON-looking or empty reply is a refusal
         if not txt or txt.startswith("{"):
             return ""
         return txt[:1200]
@@ -147,24 +142,17 @@ async def chat_stream(message: str, history: list):
     """Async generator yielding assistant text chunks. `history` is a list of
     {role, content} prior turns (role in 'user'/'assistant'). Continuity is provided
     by replaying a compact transcript into the prompt (LlmChat memory is per-instance)."""
-    if not EMERGENT_LLM_KEY:
+    if not own_gemini.enabled():
         yield "The AI assistant isn't configured right now."
         return
-    from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta, StreamDone
     transcript = ""
     for h in (history or [])[-10:]:
         who = "User" if h.get("role") == "user" else "Vault"
         transcript += f"{who}: {h.get('content', '')}\n"
     text = (f"Conversation so far:\n{transcript}\n" if transcript else "") + f"User: {message.strip()}\nVault:"
-    chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"chat-{uuid.uuid4()}",
-                   system_message=CHAT_SYSTEM).with_model("gemini", CHAT_MODEL)
     try:
-        async for ev in chat.stream_message(UserMessage(text=text)):
-            if isinstance(ev, TextDelta):
-                if ev.content:
-                    yield ev.content
-            elif isinstance(ev, StreamDone):
-                break
+        reply = await asyncio.to_thread(own_gemini.generate_text, CHAT_SYSTEM, text, False)
+        yield (reply or "").strip()
     except Exception as e:
         logger.error(f"chat_stream failed: {e}")
         yield "\n\n(Sorry — I hit an error. Please try again.)"
@@ -174,14 +162,7 @@ async def chat_stream(message: str, history: list):
 # 4. Nano Banana text-to-image generation
 # ---------------------------------------------------------------------------
 async def generate_image(prompt: str) -> bytes:
-    """Generate a single image from a text prompt. Returns raw PNG bytes, or raises."""
-    if not EMERGENT_LLM_KEY:
-        raise RuntimeError("Image generation isn't configured (no LLM key).")
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
-    chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"img-{uuid.uuid4()}",
-                   system_message="You are an expert image generation assistant.")
-    chat.with_model("gemini", IMAGE_MODEL).with_params(modalities=["image", "text"])
-    _text, images = await chat.send_message_multimodal_response(UserMessage(text=prompt.strip()[:1500]))
-    if not images:
-        raise RuntimeError("The model returned no image (the prompt may have been refused).")
-    return base64.b64decode(images[0]["data"])
+    """Generate a single image from a text prompt. Returns raw image bytes, or raises."""
+    if not own_gemini.enabled():
+        raise RuntimeError("Image generation isn't configured (no GEMINI_API_KEY).")
+    return await asyncio.to_thread(own_gemini.generate_image_bytes, prompt.strip()[:1500])

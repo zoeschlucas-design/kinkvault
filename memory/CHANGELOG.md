@@ -1,5 +1,20 @@
 # KinkVault — Changelog
 
+## 2026-08-29 — AI features moved to the owner's OWN Google Gemini key (no Emergent key)
+- New `own_gemini.py` (google-genai SDK) — text (`gemini-3.6-flash`), vision, and image
+  generation (`gemini-3.1-flash-image`) using `GEMINI_API_KEY` from .env. NO fallback to the
+  Emergent universal key (per user request).
+- Rewired ALL AI call sites off `emergentintegrations`: `ai_engine.analyze_image_async`
+  (vision tagging), `story_ai.analyze_story_async` (story scan), and `gemini_features`
+  (expand_search_query, generate_description, chat_stream, generate_image).
+- Sync SDK wrapped with `asyncio.to_thread` in async handlers. Verified live on the user's key:
+  tagging, AI search, story scan, and image gen all succeed.
+- ENV (preview) added: GEMINI_API_KEY, GEMINI_TEXT_MODEL=gemini-3.6-flash,
+  GEMINI_IMAGE_MODEL=gemini-3.1-flash-image.
+- ⚠️ PRODUCTION must add GEMINI_API_KEY (+ optional model vars) and redeploy, or live AI
+  features will error (no fallback by design). Cost now bills to the user's Google account
+  (Gemini Flash — far cheaper, free daily tier).
+
 ## 2026-08-29 — Photo Sets (multi-image/video posts) + Discord slash-command bot + backfill hardening
 
 ### Photo Sets / albums (images + videos in one post)

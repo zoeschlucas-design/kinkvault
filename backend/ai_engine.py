@@ -149,50 +149,25 @@ def _pil_to_b64(pil_image) -> str:
 
 
 async def analyze_image_async(pil_image) -> dict:
-    """Call the cloud vision model and return {tags, category, caption, title}.
-    Retries transient/rate-limit errors with exponential backoff (the LLM proxy is
-    Cloudflare-fronted and throttles bursts). Returns empty fields on a genuine
-    refusal (non-JSON reply); RAISES on persistent failure so the caller can mark
-    the item as failed/retryable instead of silently marking it done."""
-    if not EMERGENT_LLM_KEY:
-        logger.warning("EMERGENT_LLM_KEY not set; skipping AI analysis.")
+    """Call the owner's own Gemini vision model and return {tags, category, caption, title}.
+    Returns empty fields on a genuine refusal (non-JSON reply); RAISES on a hard call
+    failure so the caller can mark the item as failed/retryable."""
+    import asyncio as _a
+    import own_gemini
+    if not own_gemini.enabled():
+        logger.warning("GEMINI_API_KEY not set; skipping AI analysis.")
         return {"tags": [], "category": None, "caption": "", "title": ""}
-    from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
-    b64 = _pil_to_b64(pil_image)
-    last_err = None
-    max_attempts = 5
-    for attempt in range(max_attempts):
-        try:
-            chat = LlmChat(
-                api_key=EMERGENT_LLM_KEY,
-                session_id=f"tag-{uuid.uuid4()}",
-                system_message=_SYSTEM,
-            ).with_model(AI_PROVIDER, AI_MODEL)
-            msg = UserMessage(text=_build_prompt(), file_contents=[ImageContent(image_base64=b64)])
-            raw = await chat.send_message(msg)
-        except Exception as e:
-            last_err = e
-            s = str(e).lower()
-            transient = any(k in s for k in (
-                "429", "rate", "throttl", "timeout", "timed out", "502", "503", "504",
-                "overload", "temporarily", "connection", "reset", "cloudflare", "too many",
-            ))
-            if transient and attempt < max_attempts - 1:
-                delay = min(2 ** attempt, 20) + random.random() * 1.5
-                logger.warning(f"AI call throttled/transient ({e}); retry {attempt + 1}/{max_attempts - 1} in {delay:.1f}s")
-                await asyncio.sleep(delay)
-                continue
-            logger.error(f"Cloud AI call failed (attempt {attempt + 1}): {e}")
-            raise
-        # Got a reply — parse it. Non-JSON usually means a content refusal: treat as a
-        # genuine empty result (do NOT retry, do NOT raise).
-        try:
-            parsed = json.loads(_strip_json(raw))
-            return _normalize(parsed)
-        except Exception:
-            logger.warning("AI returned non-JSON (likely refusal); empty result.")
-            return {"tags": [], "category": None, "caption": "", "title": ""}
-    raise last_err or RuntimeError("AI analysis failed after retries")
+    try:
+        raw = await _a.to_thread(own_gemini.generate_vision, _SYSTEM, _build_prompt(), [pil_image], True)
+    except Exception as e:
+        logger.error(f"Cloud AI vision call failed: {e}")
+        raise
+    try:
+        parsed = json.loads(_strip_json(raw))
+        return _normalize(parsed)
+    except Exception:
+        logger.warning("AI returned non-JSON (likely refusal); empty result.")
+        return {"tags": [], "category": None, "caption": "", "title": ""}
 
 
 def analyze_image(pil_image) -> dict:

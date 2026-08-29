@@ -9,8 +9,11 @@ import os
 import io
 import json
 import uuid
+import asyncio
 import logging
 from typing import Optional
+
+import own_gemini
 
 from dotenv import load_dotenv
 
@@ -179,13 +182,10 @@ async def analyze_story_async(text: str) -> dict:
                 "safety_reason": "Automated screen detected sexual content involving a minor."}
     fallback = {"title": "", "summary": "", "tags": [], "category": "Other",
                 "safety": SAFETY_REVIEW, "safety_reason": "AI scan unavailable — held for review."}
-    if not EMERGENT_LLM_KEY or not (text or "").strip():
+    if not own_gemini.enabled() or not (text or "").strip():
         return _escalate(fallback, local)
-    from emergentintegrations.llm.chat import LlmChat, UserMessage
     try:
-        chat = LlmChat(api_key=EMERGENT_LLM_KEY, session_id=f"story-{uuid.uuid4()}",
-                       system_message=_SYSTEM).with_model("gemini", STORY_MODEL)
-        raw = await chat.send_message(UserMessage(text=_build_prompt(text)))
+        raw = await asyncio.to_thread(own_gemini.generate_text, _SYSTEM, _build_prompt(text), True)
     except Exception as e:
         logger.error(f"analyze_story_async call failed: {e}")
         return _escalate(fallback, local)
