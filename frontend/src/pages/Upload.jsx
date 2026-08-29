@@ -2,7 +2,7 @@ import { useMemo, useState, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2, FolderOpen, RotateCcw, Trash2 } from "lucide-react";
+import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2, FolderOpen, RotateCcw, Trash2, Layers } from "lucide-react";
 import { toast } from "sonner";
 
 let _uid = 0;
@@ -43,6 +43,8 @@ export default function Upload() {
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [asSet, setAsSet] = useState(false);
+  const [albumTitle, setAlbumTitle] = useState("");
 
   const addFiles = (fileList) => {
     const arr = Array.from(fileList || []);
@@ -160,6 +162,7 @@ export default function Upload() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (asSet) return submitSet();
     const pending = items.filter((i) => i.status === "queued" || i.status === "error");
     if (pending.length === 0) return toast.error("Add at least one file");
     setUploading(true);
@@ -178,6 +181,26 @@ export default function Upload() {
       return prev;
     });
     if (ok === 0) toast.error("All uploads failed — check your connection and retry");
+  };
+
+  const submitSet = async () => {
+    if (items.length < 2) return toast.error("A set needs at least 2 files");
+    if (items.length > 30) return toast.error("A set can hold at most 30 files");
+    setUploading(true);
+    const fd = new FormData();
+    items.forEach((it) => fd.append("files", it.file));
+    fd.append("title", albumTitle.trim() || items[0].title.trim() || "Untitled set");
+    fd.append("description", description);
+    fd.append("tags", tags);
+    try {
+      const { data } = await api.post("/media/set", fd, { timeout: 0 });
+      toast.success("Set published! AI tags generating…");
+      setTimeout(() => nav(`/media/${data.id}`), 700);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Set upload failed");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const stats = useMemo(() => {
@@ -307,6 +330,32 @@ export default function Upload() {
         <input ref={fileRef} type="file" accept="image/*,video/*" multiple className="hidden" data-testid="file-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
         <input ref={folderRef} type="file" webkitdirectory="" directory="" multiple className="hidden" data-testid="folder-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
+        <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4">
+          <button
+            type="button"
+            data-testid="upload-set-toggle"
+            onClick={() => setAsSet((v) => !v)}
+            className="flex items-center gap-3 w-full text-left"
+          >
+            <span className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${asSet ? "bg-[#00E5FF]" : "bg-[#1C1C1F]"}`}>
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${asSet ? "translate-x-5" : ""}`} />
+            </span>
+            <span>
+              <span className="flex items-center gap-2 text-white font-heading uppercase tracking-widest text-xs"><Layers size={14} className="text-[#00E5FF]" /> Combine into one post (set)</span>
+              <span className="block text-[#52525B] font-mono text-[10px] mt-1">All files become a single swipeable album instead of separate posts.</span>
+            </span>
+          </button>
+          {asSet && (
+            <input
+              data-testid="upload-album-title"
+              value={albumTitle}
+              onChange={(e) => setAlbumTitle(e.target.value)}
+              placeholder="Set title (AI names it if blank)"
+              className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 mt-3 focus:outline-none focus:border-[#00E5FF] rounded-xl"
+            />
+          )}
+        </div>
+
         <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description applied to all (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
         <div>
           <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags applied to the whole batch, comma separated (e.g. leather, bdsm)" className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
@@ -315,7 +364,7 @@ export default function Upload() {
 
         {stats.total > 0 && (
           <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,229,255,0.35)]">
-            {uploading ? <><Loader2 className="animate-spin" size={18} /> Uploading {stats.done}/{stats.total}…</> : stats.failed > 0 ? <><RotateCcw size={16} /> Publish / retry {stats.queued + stats.failed} file{stats.queued + stats.failed === 1 ? "" : "s"}</> : `Publish ${stats.total} file${stats.total === 1 ? "" : "s"}`}
+            {uploading ? <><Loader2 className="animate-spin" size={18} /> {asSet ? "Publishing set…" : `Uploading ${stats.done}/${stats.total}…`}</> : asSet ? <><Layers size={16} /> Publish set of {stats.total}</> : stats.failed > 0 ? <><RotateCcw size={16} /> Publish / retry {stats.queued + stats.failed} file{stats.queued + stats.failed === 1 ? "" : "s"}</> : `Publish ${stats.total} file${stats.total === 1 ? "" : "s"}`}
           </button>
         )}
       </form>

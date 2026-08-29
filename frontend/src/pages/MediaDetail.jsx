@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
 import MediaCard from "../components/MediaCard";
+import MediaCarousel from "../components/MediaCarousel";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
 import { toast } from "sonner";
 
@@ -148,7 +149,11 @@ export default function MediaDetail() {
               <Lock size={13} /> Private draft — only you can see this
             </div>
           )}
-          {media.media_type === "video" ? (
+          {media.is_set && media.assets?.length > 1 ? (
+            <div className="w-full p-2" data-testid="detail-set">
+              <MediaCarousel assets={media.assets} testid="detail-carousel" heightClass="max-h-[78vh]" />
+            </div>
+          ) : media.media_type === "video" ? (
             <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop className="w-full max-h-[82vh]" />
           ) : (
             <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full max-h-[82vh] object-contain" />

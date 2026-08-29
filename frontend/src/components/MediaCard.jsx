@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Heart, MessageCircle, Play, Eye, Lock } from "lucide-react";
+import { Heart, MessageCircle, Play, Eye, Lock, Layers } from "lucide-react";
 import { mediaSrc } from "../lib/api";
 
 export default function MediaCard({ item, index = 0 }) {
@@ -26,7 +26,12 @@ export default function MediaCard({ item, index = 0 }) {
         <img src={mediaSrc(item.thumb_url || item.url)} alt={item.ai_caption || item.title} loading="lazy" className="w-full object-cover block min-h-[120px] bg-[#0A0A0A] transition-all duration-500 group-hover:scale-[1.05] opacity-90 group-hover:opacity-100 grayscale-[25%] group-hover:grayscale-0" />
       )}
 
-      {item.media_type === "video" && (
+      {item.asset_count > 1 && (
+        <div data-testid={`set-badge-${item.id}`} className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 bg-black/65 backdrop-blur-md text-white px-2 py-0.5 rounded-full border border-white/15 font-mono text-[10px] shadow-lg">
+          <Layers size={11} /> {item.asset_count}
+        </div>
+      )}
+      {item.media_type === "video" && !(item.asset_count > 1) && (
         <div className="absolute top-2.5 right-2.5 bg-black/55 backdrop-blur-md text-white p-1.5 rounded-full border border-white/15 shadow-lg">
           <Play size={12} fill="white" />
         </div>

@@ -764,6 +764,14 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "hidden": m.get("hidden", False),
         "is_private": m.get("is_private", False),
         "comments_locked": m.get("comments_locked", False),
+        "is_set": bool(m.get("is_set")) and len(m.get("assets") or []) > 1,
+        "asset_count": len(m.get("assets") or []) or 1,
+        "assets": [
+            {"url": media_url(a["storage_path"]),
+             "thumb_url": media_url(a["thumb_path"]) if a.get("thumb_path") else None,
+             "media_type": a.get("media_type", "image")}
+            for a in (m.get("assets") or [])
+        ],
         "created_at": m.get("created_at"),
     }
 
@@ -1039,9 +1047,107 @@ async def upload_media(
     out["url"] = media_url(doc["storage_path"])
     return out
 
-# ---------------------------------------------------------------------------
-# Chunked upload (init -> chunk* -> complete) to bypass proxy body-size limits
-# ---------------------------------------------------------------------------
+def _make_asset_thumb(user_id: str, storage_path: str, media_type: str, ext: str):
+    """Build + store a thumbnail for ONE set asset; returns its thumb path (or None).
+    Does not touch the parent media doc (sets manage their own per-asset thumbs)."""
+    try:
+        local = ensure_cached(storage_path)
+        with open(local, "rb") as f:
+            data = f.read()
+        thumb = make_image_thumb(data) if media_type == "image" else make_video_poster(data, ext)
+        if not thumb:
+            return None
+        tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.jpg"
+        put_object(tpath, thumb, "image/jpeg")
+        sync_db().thumbs.insert_one({"storage_path": tpath, "content_type": "image/jpeg", "is_deleted": False})
+        return tpath
+    except Exception as e:
+        logger.error(f"Set asset thumb failed ({storage_path}): {e}")
+        return None
+
+def process_set_media(media_id: str, user_id: str, assets: list):
+    """Background: thumbnail every asset in a set, set the cover thumb on the doc,
+    then AI-tag the whole set from its first image (fallback: first asset)."""
+    sync = sync_db()
+    new_assets = []
+    cover_thumb = None
+    for a in assets:
+        tp = _make_asset_thumb(user_id, a["storage_path"], a["media_type"], a["ext"])
+        new_assets.append({**a, "thumb_path": tp})
+        if cover_thumb is None and tp:
+            cover_thumb = tp
+    updates = {"assets": new_assets}
+    if cover_thumb:
+        updates["thumb_path"] = cover_thumb
+    sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": updates})
+    ai_asset = next((a for a in assets if a["media_type"] == "image"), assets[0] if assets else None)
+    if ai_asset:
+        try:
+            analyze_media_ai(media_id, ai_asset["storage_path"], ai_asset["media_type"], ai_asset["ext"])
+        except Exception as e:
+            logger.error(f"Set AI failed for {media_id}: {e}")
+
+@api_router.post("/media/set")
+async def upload_media_set(
+    background_tasks: BackgroundTasks,
+    files: List[UploadFile] = File(...),
+    title: str = Form(...),
+    description: str = Form(""),
+    tags: str = Form(""),
+    is_private: bool = Form(False),
+    user: dict = Depends(get_current_user),
+):
+    """Create ONE post (album/set) from multiple images/videos. Stored as a single
+    media doc with an `assets` array; the first file is the cover."""
+    if not title.strip():
+        raise HTTPException(status_code=400, detail="Title required")
+    if len(files) < 2:
+        raise HTTPException(status_code=400, detail="A set needs at least 2 files")
+    if len(files) > 30:
+        raise HTTPException(status_code=400, detail="A set can hold at most 30 files")
+    assets = []
+    for f in files:
+        ext = (f.filename.split(".")[-1] if "." in (f.filename or "") else "bin").lower()
+        media_type, content_type = _media_type_for(ext, f.content_type)
+        path = f"{APP_NAME}/uploads/{str(user['_id'])}/{uuid.uuid4()}.{ext}"
+        spooled = f.file
+        spooled.seek(0, os.SEEK_END)
+        size = spooled.tell()
+        spooled.seek(0)
+        try:
+            result = await run_in_threadpool(put_object_stream, path, spooled, content_type, size)
+        except Exception as e:
+            logger.error(f"Set upload to storage failed ({size} bytes): {e}")
+            raise HTTPException(status_code=502, detail="Storage upload failed. A file may be too large.")
+        assets.append({"storage_path": result["path"], "content_type": content_type,
+                       "media_type": media_type, "ext": ext, "order": len(assets), "thumb_path": None})
+    cover = assets[0]
+    tag_list = [t.strip().lower() for t in tags.split(",") if t.strip()]
+    doc = {
+        "title": title.strip(),
+        "description": description.strip(),
+        "media_type": cover["media_type"],
+        "storage_path": cover["storage_path"],
+        "content_type": cover["content_type"],
+        "is_set": True,
+        "assets": assets,
+        "tags": tag_list,
+        "author_id": str(user["_id"]),
+        "author_username": user["username"],
+        "likes_count": 0,
+        "comments_count": 0,
+        "views": 0,
+        "is_deleted": False,
+        "is_private": bool(is_private),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.media.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    background_tasks.add_task(process_set_media, str(res.inserted_id), str(user["_id"]), assets)
+    out = serialize_media(doc, author=user)
+    out["url"] = media_url(doc["storage_path"])
+    return out
+
 class ChunkInitReq(BaseModel):
     filename: str
     size: int

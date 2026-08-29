@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import MediaCarousel from "./MediaCarousel";
 import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookmark, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import CommentThread from "./CommentThread";
@@ -122,6 +123,11 @@ export default function PostCard({ item: initial }) {
       )}
 
       {/* media */}
+      {item.is_set && item.assets?.length > 1 ? (
+        <div className="relative bg-black" data-testid={`post-set-${item.id}`}>
+          <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="max-h-[80vh]" onImageClick={() => nav(`/media/${item.id}`)} />
+        </div>
+      ) : (
       <Link to={`/media/${item.id}`} ref={containerRef} className="block relative bg-black max-h-[80vh] overflow-hidden" data-testid={`post-media-${item.id}`}>
         {isVideo && item.processing && (
           <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[#00E5FF] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
@@ -155,6 +161,7 @@ export default function PostCard({ item: initial }) {
           <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} loading="lazy" className="w-full max-h-[80vh] object-contain bg-black" />
         )}
       </Link>
+      )}
 
       {/* tags */}
       {item.tags?.length > 0 && (
