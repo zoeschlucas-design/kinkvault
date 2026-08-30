@@ -16,7 +16,24 @@ GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.6-flash")
 IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
 
+# Per-feature model overrides (set at runtime from admin settings in the DB).
+# Keys: tagging, descriptions, stories, search, chat, image.
+FEATURES = ["tagging", "descriptions", "stories", "search", "chat", "image"]
+_OVERRIDES = {}
+
 _client = None
+
+
+def set_model_overrides(overrides: dict):
+    """Called by the backend after loading/updating admin AI settings."""
+    global _OVERRIDES
+    _OVERRIDES = {k: v for k, v in (overrides or {}).items() if v}
+
+
+def model_for(feature: str) -> str:
+    if feature and _OVERRIDES.get(feature):
+        return _OVERRIDES[feature]
+    return IMAGE_MODEL if feature == "image" else TEXT_MODEL
 
 
 def enabled() -> bool:
@@ -31,6 +48,33 @@ def _c():
         from google import genai
         _client = genai.Client(api_key=GEMINI_API_KEY)
     return _client
+
+
+def list_models() -> dict:
+    """Return available models split into text- and image-capable, for the admin UI."""
+    text, image = [], []
+    for m in _c().models.list():
+        name = (m.name or "").replace("models/", "")
+        low = name.lower()
+        if "embedding" in low or "aqa" in low or "gemma" in low:
+            continue
+        if "image" in low or "imagen" in low or "nano" in low:
+            if low.startswith("gemini") or "imagen" in low or "nano" in low:
+                image.append(name)
+        elif low.startswith("gemini"):
+            text.append(name)
+    return {"text": sorted(set(text)), "image": sorted(set(image))}
+
+
+def health() -> dict:
+    """Lightweight probe (uses the free list-models call, no generation cost)."""
+    if not GEMINI_API_KEY:
+        return {"configured": False, "ok": False, "error": "GEMINI_API_KEY is not set."}
+    try:
+        next(iter(_c().models.list()), None)
+        return {"configured": True, "ok": True, "error": None}
+    except Exception as e:
+        return {"configured": True, "ok": False, "error": str(e)[:240]}
 
 
 def _cfg(system: str, json_mode: bool):
@@ -52,22 +96,22 @@ def _pil_part(pil_image):
     return types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
 
 
-def generate_text(system: str, prompt: str, json_mode: bool = False) -> str:
-    r = _c().models.generate_content(model=TEXT_MODEL, contents=prompt, config=_cfg(system, json_mode))
+def generate_text(system: str, prompt: str, json_mode: bool = False, feature: str = "") -> str:
+    r = _c().models.generate_content(model=model_for(feature), contents=prompt, config=_cfg(system, json_mode))
     return r.text or ""
 
 
-def generate_vision(system: str, prompt: str, pil_images: list, json_mode: bool = False) -> str:
+def generate_vision(system: str, prompt: str, pil_images: list, json_mode: bool = False, feature: str = "") -> str:
     parts = [_pil_part(f) for f in pil_images if f is not None]
     parts.append(prompt)
-    r = _c().models.generate_content(model=TEXT_MODEL, contents=parts, config=_cfg(system, json_mode))
+    r = _c().models.generate_content(model=model_for(feature), contents=parts, config=_cfg(system, json_mode))
     return r.text or ""
 
 
 def generate_image_bytes(prompt: str) -> bytes:
     from google.genai import types
     r = _c().models.generate_content(
-        model=IMAGE_MODEL, contents=prompt,
+        model=model_for("image"), contents=prompt,
         config=types.GenerateContentConfig(response_modalities=["IMAGE"]))
     for cand in (r.candidates or []):
         for part in (cand.content.parts or []):

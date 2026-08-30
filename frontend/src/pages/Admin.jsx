@@ -23,6 +23,7 @@ const TABS = [
   { id: "members", label: "Members", icon: Users },
   { id: "upscale", label: "Upscale", icon: Wand2 },
   { id: "import", label: "Import", icon: Download },
+  { id: "ksi", label: "KSI", icon: Network },
   { id: "system", label: "System", icon: Activity },
 ];
 
@@ -53,6 +54,7 @@ export default function Admin() {
       {tab === "members" && <Members isAdmin={isAdmin} currentUserId={user?.id} />}
       {tab === "upscale" && <UpscalePanel />}
       {tab === "import" && <DiscordImportPanel />}
+      {tab === "ksi" && <KsiPanel />}
       {tab === "system" && <SystemPanel />}
     </div>
   );
@@ -1230,6 +1232,114 @@ function fmtBytes(n) {
   let v = n / 1024, i = 0;
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
   return `${v.toFixed(1)} ${u[i]}`;
+}
+
+function KsiPanel() {
+  const [stats, setStats] = useState(null);
+  const [review, setReview] = useState([]);
+  const [detail, setDetail] = useState(null);
+  const [running, setRunning] = useState(false);
+
+  const load = () => {
+    api.get("/admin/ksi/stats").then(({ data }) => setStats(data)).catch(() => {});
+    api.get("/admin/ksi/review").then(({ data }) => setReview(data || [])).catch(() => {});
+  };
+  useEffect(load, []);
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      await api.post("/admin/ksi/reindex?limit=200&only_unindexed=true");
+      toast.success("KSI indexing started (sample of up to 200). Refresh stats in a bit.");
+      setTimeout(load, 8000);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed to start");
+    } finally { setRunning(false); }
+  };
+
+  const inspect = async (mid) => {
+    setDetail({ loading: true });
+    try {
+      const { data } = await api.get(`/admin/ksi/content/${mid}`);
+      setDetail(data);
+    } catch (e) {
+      setDetail(null);
+      toast.error(formatApiError(e.response?.data?.detail) || "Not indexed");
+    }
+  };
+
+  const stateColor = { CONFIRMED: "#31A24C", PROBABLE: "#00E5FF", POSSIBLE: "#F1A817", UNKNOWN: "#8A8D91", CONTRADICTED: "#E60023" };
+  const S = ({ label, value, color }) => (
+    <div className="bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3">
+      <p className="text-white font-heading text-2xl leading-none" style={{ color: color || "#fff" }}>{value}</p>
+      <p className="text-[#52525B] text-[11px] font-mono uppercase tracking-wide mt-1">{label}</p>
+    </div>
+  );
+
+  return (
+    <div className="max-w-[1000px]" data-testid="ksi-panel">
+      <div className="flex items-center gap-3 mb-2">
+        <Network className="text-[#00E5FF]" size={24} />
+        <h2 className="font-heading text-2xl uppercase tracking-tight text-white">KinkVault Semantic Index</h2>
+        <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full">shadow · phase 3a</span>
+      </div>
+      <p className="text-[#A1A1AA] text-sm mb-5">Evidence-weighted concepts with confidence, roles and contradictions — runs alongside your existing tags without changing them. Every concept is explainable ("Why was this tagged?").</p>
+
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5" data-testid="ksi-stats">
+          <S label="Media total" value={stats.media_total} />
+          <S label="KSI indexed" value={stats.ksi_indexed} color="#31A24C" />
+          <S label="Needs review" value={stats.ksi_needs_review} color="#F1A817" />
+          <S label="Ontology concepts" value={stats.ontology_concepts} color="#00E5FF" />
+        </div>
+      )}
+
+      <button data-testid="ksi-run-btn" onClick={run} disabled={running}
+        className="flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 mb-6">
+        {running ? <Loader2 size={16} className="animate-spin" /> : <Network size={16} />} Index sample (200)
+      </button>
+
+      <div className="grid md:grid-cols-2 gap-5">
+        <div>
+          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><AlertTriangle size={15} className="text-[#F1A817]" /> Review queue ({review.length})</h3>
+          <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto" data-testid="ksi-review-list">
+            {review.length === 0 && <p className="text-[#52525B] text-xs font-mono">Nothing queued.</p>}
+            {review.map((r) => (
+              <button key={r.media_id} data-testid={`ksi-review-${r.media_id}`} onClick={() => inspect(r.media_id)}
+                className="text-left bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3 hover:border-[#00E5FF] transition-colors">
+                <p className="text-white text-sm truncate">{r.title || "Untitled"} <span className="text-[#52525B] font-mono text-[10px]">({r.media_type})</span></p>
+                {(r.reasons || []).map((x, i) => <p key={i} className="text-[#F1A817] text-[11px]">• {x}</p>)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><BarChart3 size={15} className="text-[#00E5FF]" /> Why was this tagged?</h3>
+          {!detail && <p className="text-[#52525B] text-xs font-mono">Select a review item to inspect its evidence.</p>}
+          {detail?.loading && <Loader2 className="animate-spin text-[#00E5FF]" size={20} />}
+          {detail && !detail.loading && (
+            <div className="bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-detail">
+              <p className="text-white text-sm font-semibold mb-1">{detail.media?.title}</p>
+              <p className="text-[#52525B] text-[11px] font-mono mb-3">status: {detail.content?.status} · flat tags: {(detail.media?.existing_tags || []).slice(0, 6).join(", ")}</p>
+              <div className="flex flex-col gap-2">
+                {detail.concepts.map((c) => (
+                  <div key={c.concept_key} className="bg-[#141414] border border-[#1C1C1F] rounded-lg px-3 py-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-white text-sm">{c.concept_key} <span className="text-[#52525B] text-[10px]">· {c.role}</span></span>
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded-full" style={{ color: stateColor[c.state], background: `${stateColor[c.state]}18` }}>{c.state} {Math.round(c.confidence * 100)}%</span>
+                    </div>
+                    <p className="text-[#8A8D91] text-[11px] mt-1">support {c.breakdown?.support} · contra {c.breakdown?.contradiction} · {c.breakdown?.agreement}</p>
+                  </div>
+                ))}
+                {detail.concepts.length === 0 && <p className="text-[#52525B] text-xs">No concepts reached threshold — model was uncertain.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function DiscordImportPanel() {

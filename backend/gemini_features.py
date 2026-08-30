@@ -77,7 +77,7 @@ async def expand_search_query(query: str) -> dict:
         "JSON only."
     )
     try:
-        raw = await asyncio.to_thread(own_gemini.generate_text, system, prompt, True)
+        raw = await asyncio.to_thread(own_gemini.generate_text, system, prompt, True, "search")
         parsed = json.loads(_strip_json(raw))
         tags = [str(t).strip().lower() for t in (parsed.get("tags") or []) if str(t).strip()][:10]
         kws = [str(t).strip().lower() for t in (parsed.get("keywords") or []) if str(t).strip()][:8]
@@ -114,7 +114,7 @@ async def generate_description(frames: list, hint: str = "") -> str:
         "no preamble, no quotes."
     )
     try:
-        raw = await asyncio.to_thread(own_gemini.generate_vision, system, prompt, frames, False)
+        raw = await asyncio.to_thread(own_gemini.generate_vision, system, prompt, frames, False, "descriptions")
         txt = (raw or "").strip().strip('"').strip()
         if not txt or txt.startswith("{"):
             return ""
@@ -151,7 +151,7 @@ async def chat_stream(message: str, history: list):
         transcript += f"{who}: {h.get('content', '')}\n"
     text = (f"Conversation so far:\n{transcript}\n" if transcript else "") + f"User: {message.strip()}\nVault:"
     try:
-        reply = await asyncio.to_thread(own_gemini.generate_text, CHAT_SYSTEM, text, False)
+        reply = await asyncio.to_thread(own_gemini.generate_text, CHAT_SYSTEM, text, False, "chat")
         yield (reply or "").strip()
     except Exception as e:
         logger.error(f"chat_stream failed: {e}")

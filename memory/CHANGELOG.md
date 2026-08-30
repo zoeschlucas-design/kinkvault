@@ -1,5 +1,22 @@
 # KinkVault — Changelog
 
+## 2026-08-30 — KSI (KinkVault Semantic Index) Phase 3a + per-feature model switcher + key health + rename fix
+- **KSI Phase 3a (shadow, accuracy-first)** — `ksi.py` + new collections (`ksi_concepts`,
+  `ksi_evidence`, `ksi_content`, `ksi_content_concept`, `ksi_review_queue`, `ksi_runs`).
+  Evidence-weighted model: text sources (filename/title/description/existing tags) + one structured
+  Gemini vision observation pass → ontology mapping → modular arbitration engine (support vs
+  contradiction, source weights, model agreement, ontology exclusivity) → states
+  CONFIRMED/PROBABLE/POSSIBLE/UNKNOWN/CONTRADICTED + roles + Concept DNA. Seeded ~42-concept
+  hierarchical ontology. Never edits the media doc's own tags. Low-confidence/contradiction/refusal → review queue.
+  Endpoints: `/api/admin/ksi/{reindex,stats,ontology,review,content/{id}}`. Admin "KSI" tab with stats,
+  sample-index button, review queue, and "Why was this tagged?" evidence inspector. Verified end-to-end.
+  Vector/embeddings + hybrid KSI search = Phase 3b (next). Interim vector store = in-Mongo cosine.
+- **Per-feature Gemini model switcher** — `settings` doc `ai_config`; own_gemini resolves a model per
+  feature (tagging/descriptions/stories/search/chat/image). Endpoints `/api/admin/ai/{config,models,health}`.
+- **Key health probe** — `/api/admin/ai/health` (free list-models probe).
+- **Rename fix** — `_is_generic_title` now catches filename-style titles (`Foo_scene1_mobile`,
+  `xxx_source`, random slugs) so AI names replace them (forward + via "Generate AI Names" backfill).
+
 ## 2026-08-29 — AI features moved to the owner's OWN Google Gemini key (no Emergent key)
 - New `own_gemini.py` (google-genai SDK) — text (`gemini-3.6-flash`), vision, and image
   generation (`gemini-3.1-flash-image`) using `GEMINI_API_KEY` from .env. NO fallback to the

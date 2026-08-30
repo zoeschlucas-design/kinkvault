@@ -185,7 +185,7 @@ async def analyze_story_async(text: str) -> dict:
     if not own_gemini.enabled() or not (text or "").strip():
         return _escalate(fallback, local)
     try:
-        raw = await asyncio.to_thread(own_gemini.generate_text, _SYSTEM, _build_prompt(text), True)
+        raw = await asyncio.to_thread(own_gemini.generate_text, _SYSTEM, _build_prompt(text), True, "stories")
     except Exception as e:
         logger.error(f"analyze_story_async call failed: {e}")
         return _escalate(fallback, local)

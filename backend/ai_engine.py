@@ -158,7 +158,7 @@ async def analyze_image_async(pil_image) -> dict:
         logger.warning("GEMINI_API_KEY not set; skipping AI analysis.")
         return {"tags": [], "category": None, "caption": "", "title": ""}
     try:
-        raw = await _a.to_thread(own_gemini.generate_vision, _SYSTEM, _build_prompt(), [pil_image], True)
+        raw = await _a.to_thread(own_gemini.generate_vision, _SYSTEM, _build_prompt(), [pil_image], True, "tagging")
     except Exception as e:
         logger.error(f"Cloud AI vision call failed: {e}")
         raise

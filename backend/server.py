@@ -235,6 +235,8 @@ import imageio_ffmpeg
 import ai_engine
 import gemini_features
 import story_ai
+import own_gemini
+import ksi
 import scraper
 import discord_import
 import gdrive
@@ -395,9 +397,18 @@ _GENERIC_TITLE_PATTERNS = [
 ]
 _GENERIC_TITLE_RE = _re_gen.compile("|".join(_GENERIC_TITLE_PATTERNS), _re_gen.IGNORECASE)
 
+# Filename/source markers that can appear anywhere in a raw-filename title.
+_FILENAME_MARKER_RE = _re_gen.compile(
+    r"(_|-|\b)(scene\s*\d*|mobile|desktop|source|final|fullhd|full|preview|sample|"
+    r"trailer|teaser|render|export|output|watermark|nowm|no[-_]?wm|repost|reup|"
+    r"part\s*\d+|clip\s*\d+|cut\d*|ver\s*\d+|v\d+|\d{3,4}p|x?264|x?265|hevc|hd|sd)\b",
+    _re_gen.IGNORECASE,
+)
+
 def _is_generic_title(title: str) -> bool:
     """True when a title looks auto-generated / device-default (IMG_1234, VID_0001,
-    Screenshot..., 'Imported media', UUID-ish or mostly-numeric) and should be
+    Screenshot..., 'Imported media', UUID-ish, a raw filename slug like
+    'Unqualified_scene1_mobile' or a random slug like '0haumphsel9e4') and should be
     replaced by an AI-generated title."""
     t = (title or "").strip()
     if not t:
@@ -406,15 +417,25 @@ def _is_generic_title(title: str) -> bool:
         return True
     letters = sum(c.isalpha() for c in t)
     digits = sum(c.isdigit() for c in t)
-    # mostly numbers/hex, or too few letters to be meaningful
     if letters < 3:
         return True
     if digits >= letters and digits >= 4:
         return True
-    # long hex/uuid-ish token with no spaces
     compact = t.replace("-", "").replace("_", "")
     if " " not in t and len(compact) >= 12 and _re_gen.fullmatch(r"[0-9a-fA-F]+", compact):
         return True
+    # Raw-filename slugs: no real spaces (underscores/dashes act as separators).
+    has_space = " " in t
+    if not has_space:
+        # multi-segment slug: two+ separators, e.g. a_b_c or foo-bar-baz
+        if (t.count("_") + t.count("-")) >= 2:
+            return True
+        # any filename/source marker (…_mobile, …_source, scene1, 1080p, …)
+        if _FILENAME_MARKER_RE.search(t):
+            return True
+        # random-looking slug: long, mixes letters and digits with adjacency
+        if len(compact) >= 10 and digits >= 2 and _re_gen.search(r"[A-Za-z]\d|\d[A-Za-z]", t):
+            return True
     return False
 
 def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
@@ -2507,6 +2528,158 @@ async def bot_job_status(job_id: str, _ok: bool = Depends(_require_bot_secret)):
         "skipped": j.get("skipped", 0), "failed": j.get("failed", 0),
         "status": j.get("status"), "error": j.get("error"),
     }
+
+
+# ---------------------------------------------------------------------------
+# AI settings (admin): per-feature Gemini model switcher + key health probe.
+# Stored in `settings` (doc _id="ai_config") so it changes at runtime, no redeploy.
+# ---------------------------------------------------------------------------
+async def _load_ai_overrides():
+    doc = await db.settings.find_one({"_id": "ai_config"})
+    own_gemini.set_model_overrides((doc or {}).get("models", {}))
+
+
+class AiConfigReq(BaseModel):
+    models: dict
+
+
+@api_router.get("/admin/ai/config")
+async def admin_ai_config(staff: dict = Depends(require_staff)):
+    doc = await db.settings.find_one({"_id": "ai_config"})
+    return {
+        "features": own_gemini.FEATURES,
+        "models": (doc or {}).get("models", {}),
+        "defaults": {"text": own_gemini.TEXT_MODEL, "image": own_gemini.IMAGE_MODEL},
+    }
+
+
+@api_router.put("/admin/ai/config")
+async def admin_ai_config_save(req: AiConfigReq, staff: dict = Depends(require_staff)):
+    models = {k: str(v).strip() for k, v in (req.models or {}).items()
+              if k in own_gemini.FEATURES and str(v).strip()}
+    await db.settings.update_one({"_id": "ai_config"}, {"$set": {"models": models}}, upsert=True)
+    own_gemini.set_model_overrides(models)
+    return {"ok": True, "models": models}
+
+
+@api_router.get("/admin/ai/models")
+async def admin_ai_models(staff: dict = Depends(require_staff)):
+    if not own_gemini.enabled():
+        return {"text": [], "image": [], "error": "GEMINI_API_KEY is not set."}
+    try:
+        return await run_in_threadpool(own_gemini.list_models)
+    except Exception as e:
+        return {"text": [], "image": [], "error": str(e)[:240]}
+
+
+@api_router.get("/admin/ai/health")
+async def admin_ai_health(staff: dict = Depends(require_staff)):
+    return await run_in_threadpool(own_gemini.health)
+
+
+# ---- KSI (KinkVault Semantic Index) — Phase 3a, shadow mode ----
+def _ksi_first_frame(media):
+    """Return one PIL image for a media item (cover), or None."""
+    try:
+        from PIL import Image
+        local = ensure_cached(media["storage_path"])
+        ext = media["storage_path"].rsplit(".", 1)[-1].lower()
+        if media.get("media_type") == "video":
+            with open(local, "rb") as f:
+                data = f.read()
+            poster = make_video_poster(data, ext)
+            return Image.open(io.BytesIO(poster)) if poster else None
+        return Image.open(local)
+    except Exception as e:
+        logger.warning(f"KSI frame load failed for {media.get('_id')}: {e}")
+        return None
+
+
+def _ksi_reindex_job(limit: int, only_unindexed: bool):
+    sync = sync_db()
+    ksi.ensure_ontology(sync)
+    q = {"is_deleted": {"$ne": True}}
+    if only_unindexed:
+        done = {c["media_id"] for c in sync.ksi_content.find({}, {"media_id": 1})}
+    else:
+        done = set()
+    n_ok = n_review = n_fail = 0
+    for m in sync.media.find(q).sort("created_at", -1).limit(2000):
+        if str(m["_id"]) in done:
+            continue
+        if n_ok + n_review + n_fail >= limit:
+            break
+        try:
+            frame = _ksi_first_frame(m)
+            r = ksi.index_media(sync, m, frame)
+            if r["status"] == "needs_review":
+                n_review += 1
+            else:
+                n_ok += 1
+        except Exception as e:
+            logger.error(f"KSI index failed for {m.get('_id')}: {e}")
+            n_fail += 1
+    sync.ksi_runs.insert_one({"limit": limit, "indexed": n_ok, "review": n_review, "failed": n_fail,
+                              "finished_at": datetime.now(timezone.utc).isoformat()})
+
+
+@api_router.post("/admin/ksi/reindex")
+async def ksi_reindex(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff),
+                      limit: int = 200, only_unindexed: bool = True):
+    if not own_gemini.enabled():
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured")
+    background_tasks.add_task(_ksi_reindex_job, min(limit, 2000), only_unindexed)
+    return {"ok": True, "queued": min(limit, 2000)}
+
+
+@api_router.get("/admin/ksi/stats")
+async def ksi_stats(staff: dict = Depends(require_staff)):
+    total = await db.media.count_documents({"is_deleted": {"$ne": True}})
+    indexed = await db.ksi_content.count_documents({"status": "indexed"})
+    review = await db.ksi_content.count_documents({"status": "needs_review"})
+    concepts = await db.ksi_concepts.count_documents({"active": True})
+    last = await db.ksi_runs.find_one(sort=[("finished_at", -1)])
+    if last:
+        last.pop("_id", None)
+    return {"media_total": total, "ksi_indexed": indexed, "ksi_needs_review": review,
+            "ontology_concepts": concepts, "last_run": last}
+
+
+@api_router.get("/admin/ksi/ontology")
+async def ksi_ontology(staff: dict = Depends(require_staff)):
+    docs = await db.ksi_concepts.find({"active": True}).to_list(1000)
+    return {"concepts": [{"key": d["_id"], "label": d["label"], "kind": d["kind"],
+                          "parents": d.get("parents", []), "synonyms": d.get("synonyms", [])} for d in docs]}
+
+
+@api_router.get("/admin/ksi/review")
+async def ksi_review(staff: dict = Depends(require_staff)):
+    items = await db.ksi_review_queue.find({"resolved": {"$ne": True}}).limit(100).to_list(100)
+    out = []
+    for it in items:
+        m = await db.media.find_one({"_id": ObjectId(it["media_id"])}, {"title": 1, "storage_path": 1, "media_type": 1})
+        out.append({"media_id": it["media_id"], "reasons": it.get("reasons", []),
+                    "title": (m or {}).get("title"), "media_type": (m or {}).get("media_type")})
+    return out
+
+
+@api_router.get("/admin/ksi/content/{media_id}")
+async def ksi_content_detail(media_id: str, staff: dict = Depends(require_staff)):
+    """The 'Why was this tagged?' view: arbitrated concepts + full evidence breakdown."""
+    content = await db.ksi_content.find_one({"media_id": media_id})
+    if not content:
+        raise HTTPException(status_code=404, detail="Not indexed yet")
+    content.pop("_id", None)
+    concepts = await db.ksi_content_concept.find({"media_id": media_id}).to_list(500)
+    concepts.sort(key=lambda c: c.get("confidence", 0), reverse=True)
+    for c in concepts:
+        c.pop("_id", None)
+    m = await db.media.find_one({"_id": ObjectId(media_id)})
+    return {"content": content, "concepts": concepts,
+            "media": {"title": (m or {}).get("title"), "existing_tags": (m or {}).get("tags", []),
+                      "url": media_url((m or {}).get("storage_path", "")) if m else None,
+                      "thumb_url": media_url((m or {}).get("thumb_path")) if m and m.get("thumb_path") else None}}
+
 
 
 
@@ -5077,6 +5250,13 @@ async def startup():
     await db.stories.create_index("author_username")
     await db.stories.create_index("category")
     await db.story_likes.create_index([("user_id", 1), ("story_id", 1)], unique=True)
+    await db.ksi_content.create_index("media_id", unique=True)
+    await db.ksi_content.create_index("status")
+    await db.ksi_content_concept.create_index([("media_id", 1), ("concept_key", 1)])
+    await db.ksi_content_concept.create_index([("concept_key", 1), ("state", 1), ("confidence", -1)])
+    await db.ksi_evidence.create_index([("media_id", 1), ("concept_key", 1)])
+    await run_in_threadpool(ksi.ensure_ontology, sync_db())
+    await _load_ai_overrides()
     # Any import jobs still "running"/"cancelling" at startup are orphans — their
     # background workers died with the previous process. Mark them stopped so they
     # stop showing as active and stop counting against resources.

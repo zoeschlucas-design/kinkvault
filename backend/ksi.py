@@ -1,0 +1,290 @@
+"""KSI — KinkVault Semantic Index (Phase 3a: accuracy-focused, shadow mode).
+
+Turns content into evidence -> arbitrated concepts with confidence, state, roles and a
+full "why" breakdown. AI is only ONE evidence source. Runs alongside the existing flat-tag
+system; it does NOT touch production tags/search. Providers are pluggable (Gemini-backed
+now, swappable for specialist detectors later) and every AI output records its provenance.
+"""
+import re
+import math
+import json
+import logging
+from datetime import datetime, timezone
+
+import own_gemini
+
+logger = logging.getLogger(__name__)
+
+ONTOLOGY_VERSION = "3a.1"
+
+# --- Seed ontology (representative, admin-extendable later). kind drives Concept DNA. ---
+# key: (label, kind, parents[], synonyms[])
+_SEED = {
+    # materials (mutually exclusive as PRIMARY material)
+    "leather": ("Leather", "material", [], ["leather"]),
+    "rubber": ("Rubber", "material", [], ["rubber", "rubberised"]),
+    "latex": ("Latex", "material", [], ["latex"]),
+    "vinyl": ("Vinyl", "material", [], ["vinyl", "pvc"]),
+    "denim": ("Denim", "material", [], ["denim", "jeans"]),
+    "spandex": ("Spandex", "material", [], ["spandex", "lycra", "nylon"]),
+    "textile": ("Textile", "material", [], ["cotton", "fabric", "cloth"]),
+    "neoprene": ("Neoprene", "material", [], ["neoprene", "wetsuit"]),
+    # footwear
+    "footwear": ("Footwear", "footwear", [], ["footwear", "shoes"]),
+    "boots": ("Boots", "footwear", ["footwear"], ["boots", "boot"]),
+    "work_boots": ("Work Boots", "footwear", ["boots"], ["work boots", "workboots"]),
+    "combat_boots": ("Combat Boots", "footwear", ["boots"], ["combat boots", "tactical boots"]),
+    "engineer_boots": ("Engineer Boots", "footwear", ["boots"], ["engineer boots"]),
+    "rubber_boots": ("Rubber Boots", "footwear", ["boots"], ["rubber boots", "wellies", "waders"]),
+    "sneakers": ("Sneakers", "footwear", ["footwear"], ["sneakers", "trainers", "kicks"]),
+    # attire / gear
+    "attire": ("Attire", "attire", [], []),
+    "harness": ("Harness", "attire", ["attire"], ["harness"]),
+    "jockstrap": ("Jockstrap", "attire", ["attire"], ["jockstrap", "jock"]),
+    "uniform": ("Uniform", "attire", ["attire"], ["uniform"]),
+    "military_uniform": ("Military Uniform", "attire", ["uniform"], ["military", "camo", "camouflage"]),
+    "sportswear": ("Sportswear", "attire", ["attire"], ["sportswear", "gym gear", "shorts"]),
+    "suit": ("Suit", "attire", ["attire"], ["suit", "dress shirt", "necktie", "tie"]),
+    "mask": ("Mask", "headwear", [], ["mask", "hood", "balaclava", "gas mask"]),
+    "cap": ("Cap", "headwear", [], ["cap", "leather cap", "muir cap"]),
+    "gloves": ("Gloves", "attire", ["attire"], ["gloves"]),
+    # body / presentation
+    "muscular": ("Muscular", "body", [], ["muscle", "muscular", "jacked", "beefy"]),
+    "twink": ("Twink", "body", [], ["twink", "lean", "slim"]),
+    "bear": ("Bear", "body", [], ["bear", "hairy", "burly"]),
+    "tattooed": ("Tattooed", "body", [], ["tattoo", "tattooed", "inked"]),
+    "solo": ("Solo", "presentation", [], ["solo", "single"]),
+    "couple": ("Couple", "presentation", [], ["couple", "duo", "two men"]),
+    "group": ("Group", "presentation", [], ["group", "orgy", "threesome"]),
+    "full_body": ("Full Body", "presentation", [], ["full body", "full-length"]),
+    # environment
+    "industrial": ("Industrial", "environment", [], ["industrial", "warehouse", "factory"]),
+    "dungeon": ("Dungeon", "environment", [], ["dungeon", "playroom"]),
+    "gym": ("Gym", "environment", [], ["gym", "locker room"]),
+    "outdoor": ("Outdoor", "environment", [], ["outdoor", "outside", "forest", "street"]),
+    "bedroom": ("Bedroom", "environment", [], ["bedroom", "bed"]),
+    "office": ("Office", "environment", [], ["office", "corporate"]),
+    # actions
+    "bondage": ("Bondage", "action", [], ["bondage", "tied", "restrained", "rope"]),
+    "domination": ("Domination", "action", [], ["domination", "dominant", "power exchange"]),
+    "wrestling": ("Wrestling", "action", [], ["wrestling", "grappling"]),
+}
+# concepts within these kinds are treated as mutually-exclusive PRIMARY choices
+_EXCLUSIVE_KINDS = {"material"}
+# source reliability (configurable; behavior intentionally 0 for FACTUAL classification)
+SOURCE_WEIGHTS = {
+    "region": 1.15, "material": 1.10, "vision": 1.00, "ocr": 0.85,
+    "filename": 0.70, "title": 0.70, "description": 0.60, "existing_tag": 0.40, "behavior": 0.0,
+}
+# state thresholds (configurable)
+TH_CONFIRMED, TH_PROBABLE, TH_POSSIBLE = 0.80, 0.55, 0.35
+
+
+def ensure_ontology(sync_db):
+    """Idempotently seed/refresh the ontology collection."""
+    col = sync_db.ksi_concepts
+    for key, (label, kind, parents, syns) in _SEED.items():
+        col.update_one({"_id": key}, {"$set": {
+            "_id": key, "label": label, "kind": kind, "parents": parents,
+            "synonyms": sorted(set([label.lower(), key.replace("_", " "), *syns])),
+            "active": True, "ontology_version": ONTOLOGY_VERSION,
+        }}, upsert=True)
+    return col.count_documents({})
+
+
+def _vocab(sync_db):
+    """Return (syn->key map, concepts dict) from the ontology."""
+    concepts, syn2key = {}, {}
+    for c in sync_db.ksi_concepts.find({"active": True}):
+        concepts[c["_id"]] = c
+        for s in c.get("synonyms", []):
+            syn2key[s.lower()] = c["_id"]
+    return syn2key, concepts
+
+
+# ---------------- Providers (pluggable; Gemini-backed now) ----------------
+def _observe_with_gemini(pil_image, hint: str) -> dict:
+    """VisionProvider: ONE structured pass returning grounded observations constrained
+    to the ontology. Returns {} on refusal/parse-failure (=> UNKNOWN, not a fake tag)."""
+    if not own_gemini.enabled() or pil_image is None:
+        return {}
+    vocab = ", ".join(sorted(k for k in _SEED))
+    system = (
+        "You are a precise visual evidence extractor for an adult gay men's kink/fetish "
+        "archive (18+). Report ONLY what is clearly visible. Distinguish materials, worn vs "
+        "held vs background, and the primary subject. Never invent attributes; if unsure, omit. "
+        "Always return the requested JSON only."
+    )
+    prompt = (
+        "Identify concepts visible in this media, choosing keys ONLY from this list: "
+        f"[{vocab}].\n"
+        f"Uploader hint (may be wrong): {hint[:200]}\n"
+        "Return ONLY minified JSON: {\"observations\":[{\"key\":\"<one key>\",\"confidence\":0-1,"
+        "\"role\":\"present|worn|held|attached|primary_subject|background|environment|action\","
+        "\"kind\":\"material|footwear|attire|headwear|body|presentation|environment|action\","
+        "\"region\":\"full|upper|lower|left|right\",\"contradicts\":[\"<key>\"]}],"
+        "\"notes\":\"one short line\"}\n"
+        "Only include a concept if genuinely visible. Prefer fewer, correct observations."
+    )
+    try:
+        raw = own_gemini.generate_vision(system, prompt, [pil_image], True, "tagging")
+        s = raw.strip()
+        a, b = s.find("{"), s.rfind("}")
+        return json.loads(s[a:b + 1]) if a >= 0 else {}
+    except Exception as e:
+        logger.warning(f"KSI observe failed: {e}")
+        return {}
+
+
+# ---------------- Evidence gathering ----------------
+def _text_evidence(media, syn2key):
+    """Cheap textual evidence from filename/title/description/existing tags."""
+    ev = []
+    blob_sources = [
+        ("filename", (media.get("original_filename") or media.get("storage_path", "").split("/")[-1] or "")),
+        ("title", media.get("title", "")),
+        ("description", media.get("description", "")),
+    ]
+    for src, text in blob_sources:
+        low = " " + re.sub(r"[_\-.]+", " ", (text or "").lower()) + " "
+        for syn, key in syn2key.items():
+            if f" {syn} " in low:
+                ev.append({"concept_key": key, "source": src, "value": syn, "confidence": 0.6 if src != "filename" else 0.5})
+    for t in (media.get("tags") or []):
+        key = syn2key.get(str(t).lower())
+        if key:
+            ev.append({"concept_key": key, "source": "existing_tag", "value": t, "confidence": 0.45})
+    return ev
+
+
+def _vision_evidence(observations, concepts):
+    ev = []
+    for o in (observations.get("observations") or []):
+        key = o.get("key")
+        if key not in concepts:
+            continue
+        conf = float(o.get("confidence") or 0)
+        src = "material" if o.get("kind") == "material" else ("region" if o.get("region") not in (None, "full") else "vision")
+        ev.append({"concept_key": key, "source": src, "value": o.get("kind"), "confidence": max(0.0, min(conf, 1.0)),
+                   "role": o.get("role") or "present", "region": o.get("region") or "full",
+                   "contradicts": [c for c in (o.get("contradicts") or []) if c in concepts]})
+    return ev
+
+
+# ---------------- Arbitration ----------------
+def _logistic(x):
+    return 1.0 / (1.0 + math.exp(-x))
+
+
+def arbitrate(evidence, concepts):
+    """Combine evidence per concept -> {concept: {confidence, state, role, breakdown}}."""
+    by_key = {}
+    for e in evidence:
+        by_key.setdefault(e["concept_key"], []).append(e)
+    # contradiction map from vision + ontology exclusivity
+    contradicted = {}
+    for e in evidence:
+        for c in e.get("contradicts", []) or []:
+            contradicted.setdefault(c, 0.0)
+            contradicted[c] += SOURCE_WEIGHTS.get(e["source"], 0.5) * e["confidence"]
+
+    results = {}
+    # ontology exclusivity within a kind: strongest wins, others get a contradiction penalty
+    kind_best = {}
+    for key, evs in by_key.items():
+        kind = concepts[key]["kind"]
+        if kind in _EXCLUSIVE_KINDS:
+            strength = sum(SOURCE_WEIGHTS.get(e["source"], 0.5) * e["confidence"] for e in evs)
+            if strength > kind_best.get(kind, (None, -1))[1]:
+                kind_best[kind] = (key, strength)
+
+    for key, evs in by_key.items():
+        support = sum(SOURCE_WEIGHTS.get(e["source"], 0.5) * e["confidence"] for e in evs)
+        sources = sorted(set(e["source"] for e in evs))
+        agreement = len(sources)
+        neg = contradicted.get(key, 0.0)
+        kind = concepts[key]["kind"]
+        if kind in _EXCLUSIVE_KINDS and kind_best.get(kind, (None,))[0] not in (None, key):
+            neg += 0.6  # a stronger sibling material contradicts this one
+        raw = support + 0.18 * agreement - 0.9 * neg - 0.8
+        conf = round(_logistic(raw), 3)
+        if neg > support and neg > 0.4:
+            state = "CONTRADICTED"
+        elif conf >= TH_CONFIRMED:
+            state = "CONFIRMED"
+        elif conf >= TH_PROBABLE:
+            state = "PROBABLE"
+        elif conf >= TH_POSSIBLE:
+            state = "POSSIBLE"
+        else:
+            state = "UNKNOWN"
+        role = next((e.get("role") for e in evs if e.get("role")), "present")
+        results[key] = {
+            "confidence": conf, "state": state, "role": role,
+            "breakdown": {"support": round(support, 2), "contradiction": round(neg, 2),
+                          "agreement": f"{agreement} source(s): {', '.join(sources)}",
+                          "evidence": [{"source": e["source"], "confidence": e["confidence"],
+                                        "value": e.get("value")} for e in evs]},
+        }
+    return results
+
+
+def _concept_dna(results, concepts):
+    dna = {}
+    for key, r in results.items():
+        if r["state"] in ("CONFIRMED", "PROBABLE", "POSSIBLE"):
+            kind = concepts[key]["kind"]
+            dna.setdefault(kind, {})[key] = r["confidence"]
+    return dna
+
+
+# ---------------- Public: index one media item ----------------
+def index_media(sync_db, media, pil_image):
+    """Full Phase-3a index for one media doc. Writes ksi_content, ksi_evidence,
+    ksi_content_concept (shadow; never edits the media doc's own tags)."""
+    syn2key, concepts = _vocab(sync_db)
+    media_id = str(media["_id"])
+    now = datetime.now(timezone.utc).isoformat()
+
+    evidence = _text_evidence(media, syn2key)
+    hint = " ".join([media.get("title", ""), " ".join(media.get("tags") or [])])[:200]
+    obs = _observe_with_gemini(pil_image, hint)
+    evidence += _vision_evidence(obs, concepts)
+
+    results = arbitrate(evidence, concepts)
+    dna = _concept_dna(results, concepts)
+
+    # persist evidence (replace prior for idempotent reindex)
+    sync_db.ksi_evidence.delete_many({"media_id": media_id})
+    if evidence:
+        sync_db.ksi_evidence.insert_many([{**e, "media_id": media_id, "created_at": now,
+                                           "model": {"provider": "gemini", "name": own_gemini.model_for("tagging"),
+                                                     "version": ONTOLOGY_VERSION}} for e in evidence])
+    sync_db.ksi_content_concept.delete_many({"media_id": media_id})
+    if results:
+        sync_db.ksi_content_concept.insert_many([{
+            "media_id": media_id, "concept_key": k, **v, "ontology_version": ONTOLOGY_VERSION,
+            "updated_at": now} for k, v in results.items()])
+
+    # review triggers: refusal (no vision), contradictions, or nothing confident
+    reasons = []
+    if not obs:
+        reasons.append("vision produced no observations (refusal/unsupported)")
+    if any(v["state"] == "CONTRADICTED" for v in results.values()):
+        reasons.append("evidence contradiction on one or more concepts")
+    if not any(v["state"] in ("CONFIRMED", "PROBABLE") for v in results.values()):
+        reasons.append("no concept reached PROBABLE confidence")
+    status = "needs_review" if reasons else "indexed"
+
+    sync_db.ksi_content.update_one({"media_id": media_id}, {"$set": {
+        "media_id": media_id, "status": status, "concept_dna": dna,
+        "notes": obs.get("notes", ""), "n_concepts": len(results),
+        "n_confident": sum(1 for v in results.values() if v["state"] in ("CONFIRMED", "PROBABLE")),
+        "model_versions": {"vision": own_gemini.model_for("tagging"), "ontology": ONTOLOGY_VERSION},
+        "indexed_at": now}}, upsert=True)
+    if reasons:
+        sync_db.ksi_review_queue.update_one({"media_id": media_id}, {"$set": {
+            "media_id": media_id, "reasons": reasons, "created_at": now, "resolved": False}}, upsert=True)
+    else:
+        sync_db.ksi_review_queue.delete_one({"media_id": media_id})
+    return {"status": status, "concepts": len(results), "dna": dna, "reasons": reasons}
