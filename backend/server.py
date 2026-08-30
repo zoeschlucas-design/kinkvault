@@ -2681,6 +2681,90 @@ async def ksi_content_detail(media_id: str, staff: dict = Depends(require_staff)
                       "thumb_url": media_url((m or {}).get("thumb_path")) if m and m.get("thumb_path") else None}}
 
 
+class KsiSearchReq(BaseModel):
+    query: str
+    limit: int = 20
+
+
+@api_router.post("/admin/ksi/search")
+async def ksi_search(req: KsiSearchReq, staff: dict = Depends(require_staff)):
+    """Shadow hybrid search (semantic vector + ontology concepts). Does NOT touch the
+    production search engine — for evaluation only."""
+    if not own_gemini.enabled():
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured")
+    results, expanded = await run_in_threadpool(ksi.search, sync_db(), req.query, min(req.limit, 50))
+    out = []
+    for r in results:
+        m = await db.media.find_one({"_id": ObjectId(r["media_id"])},
+                                    {"title": 1, "storage_path": 1, "thumb_path": 1, "media_type": 1})
+        if not m:
+            continue
+        out.append({**r, "title": m.get("title"), "media_type": m.get("media_type"),
+                    "thumb_url": media_url(m["thumb_path"]) if m.get("thumb_path") else None})
+    return {"query": req.query, "expanded_concepts": expanded, "count": len(out), "results": out}
+
+
+class KsiCorrectionReq(BaseModel):
+    concept_key: str
+    action: str  # confirm | add | remove
+    reason: str = ""
+
+
+@api_router.post("/admin/ksi/content/{media_id}/correct")
+async def ksi_correct(media_id: str, req: KsiCorrectionReq, staff: dict = Depends(require_staff)):
+    if req.action not in ("confirm", "add", "remove"):
+        raise HTTPException(status_code=400, detail="action must be confirm|add|remove")
+    concept = await db.ksi_concepts.find_one({"_id": req.concept_key, "active": True})
+    if not concept:
+        raise HTTPException(status_code=404, detail="Unknown concept key")
+    return await run_in_threadpool(ksi.apply_correction, sync_db(), media_id,
+                                   req.concept_key, req.action, req.reason, staff["username"])
+
+
+class KsiConceptReq(BaseModel):
+    key: str
+    label: str
+    kind: str
+    parents: List[str] = []
+    synonyms: List[str] = []
+
+
+@api_router.post("/admin/ksi/ontology")
+async def ksi_ontology_upsert(req: KsiConceptReq, staff: dict = Depends(require_staff)):
+    key = req.key.strip().lower().replace(" ", "_")
+    await db.ksi_concepts.update_one({"_id": key}, {"$set": {
+        "label": req.label.strip() or key, "kind": req.kind.strip() or "concept",
+        "parents": [p.strip().lower().replace(" ", "_") for p in req.parents if p.strip()],
+        "synonyms": sorted({s.strip().lower() for s in req.synonyms if s.strip()}),
+        "active": True, "ontology_version": ksi.ONTOLOGY_VERSION}}, upsert=True)
+    return {"ok": True, "key": key}
+
+
+@api_router.post("/admin/ksi/ontology/{key}/deactivate")
+async def ksi_ontology_deactivate(key: str, staff: dict = Depends(require_staff)):
+    r = await db.ksi_concepts.update_one({"_id": key}, {"$set": {"active": False}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Concept not found")
+    return {"ok": True}
+
+
+class KsiMergeReq(BaseModel):
+    from_key: str
+    into_key: str
+
+
+@api_router.post("/admin/ksi/ontology/merge")
+async def ksi_ontology_merge(req: KsiMergeReq, staff: dict = Depends(require_staff)):
+    src = await db.ksi_concepts.find_one({"_id": req.from_key})
+    dst = await db.ksi_concepts.find_one({"_id": req.into_key, "active": True})
+    if not src or not dst:
+        raise HTTPException(status_code=404, detail="Concept not found")
+    merged_syn = sorted(set(dst.get("synonyms", []) + src.get("synonyms", []) + [src["_id"], src.get("label", "").lower()]))
+    await db.ksi_concepts.update_one({"_id": req.into_key}, {"$set": {"synonyms": merged_syn}})
+    await db.ksi_concepts.update_one({"_id": req.from_key}, {"$set": {"active": False, "merged_into": req.into_key}})
+    return {"ok": True, "into": req.into_key, "synonyms": merged_syn}
+
+
 
 
 
@@ -5255,6 +5339,7 @@ async def startup():
     await db.ksi_content_concept.create_index([("media_id", 1), ("concept_key", 1)])
     await db.ksi_content_concept.create_index([("concept_key", 1), ("state", 1), ("confidence", -1)])
     await db.ksi_evidence.create_index([("media_id", 1), ("concept_key", 1)])
+    await db.ksi_embeddings.create_index([("media_id", 1), ("scope", 1)])
     await run_in_threadpool(ksi.ensure_ontology, sync_db())
     await _load_ai_overrides()
     # Any import jobs still "running"/"cancelling" at startup are orphans — their

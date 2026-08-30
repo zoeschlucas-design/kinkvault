@@ -1,5 +1,18 @@
 # KinkVault — Changelog
 
+## 2026-08-30 (later) — KSI Phase 3b: embeddings + vector search + corrections + ontology editor
+- **Embeddings + vector search**: `own_gemini.embed_text` (gemini-embedding-001, 3072-dim). KSI indexing
+  now stores a semantic embedding per item in `ksi_embeddings`. `ksi.search` = hybrid **in-Mongo cosine**
+  (interim, swappable) + ontology-concept lexical boost. Shadow endpoint `POST /api/admin/ksi/search`
+  (does NOT touch production search). Admin KSI panel has a shadow search box. Verified.
+- **Tag Corrections**: `POST /api/admin/ksi/content/{id}/correct` (confirm/add/remove) → sets the concept
+  to CONFIRMED@1.0 (or CONTRADICTED), writes a human evidence row, and appends to append-only
+  `ksi_corrections` (future training data). Inspector has ✓/✗ buttons per concept. Verified.
+- **Ontology Editor**: `POST /api/admin/ksi/ontology` (upsert), `/ontology/{key}/deactivate`,
+  `/ontology/merge`. Admin form to add concepts (key/label/kind/synonyms). Verified.
+- Deferred: **Recommendations Engine (Phase 4)** — user-interest vector + diverse "For You" + "Why
+  recommended?" — a large phase to build next on its own.
+
 ## 2026-08-30 — KSI (KinkVault Semantic Index) Phase 3a + per-feature model switcher + key health + rename fix
 - **KSI Phase 3a (shadow, accuracy-first)** — `ksi.py` + new collections (`ksi_concepts`,
   `ksi_evidence`, `ksi_content`, `ksi_content_concept`, `ksi_review_queue`, `ksi_runs`).

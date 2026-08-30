@@ -7,7 +7,7 @@ import {
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
   Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
-  Download, FileText, BookOpen,
+  Download, FileText, BookOpen, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -1239,6 +1239,48 @@ function KsiPanel() {
   const [review, setReview] = useState([]);
   const [detail, setDetail] = useState(null);
   const [running, setRunning] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [nc, setNc] = useState({ key: "", label: "", kind: "material", synonyms: "" });
+
+  const doSearch = async (e) => {
+    e?.preventDefault();
+    if (!query.trim()) return;
+    setSearching(true);
+    try {
+      const { data } = await api.post("/admin/ksi/search", { query: query.trim(), limit: 20 });
+      setResults(data);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Search failed");
+    } finally { setSearching(false); }
+  };
+
+  const correct = async (mid, key, action) => {
+    try {
+      await api.post(`/admin/ksi/content/${mid}/correct`, { concept_key: key, action });
+      toast.success(action === "remove" ? "Marked incorrect" : "Confirmed");
+      inspect(mid);
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Failed");
+    }
+  };
+
+  const addConcept = async (e) => {
+    e.preventDefault();
+    if (!nc.key.trim()) return toast.error("Concept key required");
+    try {
+      await api.post("/admin/ksi/ontology", {
+        key: nc.key, label: nc.label || nc.key, kind: nc.kind,
+        parents: nc.kind ? [nc.kind] : [], synonyms: nc.synonyms.split(",").map((s) => s.trim()).filter(Boolean),
+      });
+      toast.success(`Concept "${nc.key}" saved`);
+      setNc({ key: "", label: "", kind: "material", synonyms: "" });
+      load();
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Failed");
+    }
+  };
 
   const load = () => {
     api.get("/admin/ksi/stats").then(({ data }) => setStats(data)).catch(() => {});
@@ -1299,6 +1341,40 @@ function KsiPanel() {
         {running ? <Loader2 size={16} className="animate-spin" /> : <Network size={16} />} Index sample (200)
       </button>
 
+      <form onSubmit={doSearch} className="flex gap-2 mb-6" data-testid="ksi-search-form">
+        <input data-testid="ksi-search-input" value={query} onChange={(e) => setQuery(e.target.value)}
+          placeholder="Shadow semantic search — e.g. 'rubber boots in an industrial setting'"
+          className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-2.5 rounded-xl text-sm focus:outline-none focus:border-[#00E5FF] placeholder:text-[#52525B]" />
+        <button type="submit" disabled={searching} className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#00E5FF]/40 text-[#00E5FF] hover:bg-[#00E5FF]/10 text-sm font-semibold disabled:opacity-50">
+          {searching ? <Loader2 size={15} className="animate-spin" /> : <BarChart3 size={15} />} Search
+        </button>
+      </form>
+      {results && (
+        <div className="mb-6 bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-search-results">
+          <p className="text-[#52525B] text-[11px] font-mono mb-2">expanded concepts: {results.expanded_concepts.join(", ") || "none"} · {results.count} results (shadow, not production)</p>
+          {results.results.map((r) => (
+            <div key={r.media_id} className="flex items-center gap-2 py-1.5 border-b border-white/[0.04] last:border-0">
+              <span className="text-[#00E5FF] font-mono text-xs w-12">{r.score}</span>
+              <span className="text-white text-sm truncate flex-1">{r.title || "Untitled"}</span>
+              <span className="text-[#52525B] text-[10px] font-mono">{r.matched_concepts.map((c) => c.key).join(",")}</span>
+            </div>
+          ))}
+          {results.count === 0 && <p className="text-[#52525B] text-xs">No indexed matches yet — index more items first.</p>}
+        </div>
+      )}
+
+      <form onSubmit={addConcept} className="flex flex-wrap gap-2 mb-6 items-end bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-ontology-form">
+        <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Concept key</label>
+          <input data-testid="ksi-oc-key" value={nc.key} onChange={(e) => setNc({ ...nc, key: e.target.value })} placeholder="neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[#00E5FF]" /></div>
+        <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Label</label>
+          <input value={nc.label} onChange={(e) => setNc({ ...nc, label: e.target.value })} placeholder="Neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[#00E5FF]" /></div>
+        <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Kind</label>
+          <input value={nc.kind} onChange={(e) => setNc({ ...nc, kind: e.target.value })} placeholder="material" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-28 focus:outline-none focus:border-[#00E5FF]" /></div>
+        <div className="flex flex-col flex-1 min-w-[160px]"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Synonyms (comma)</label>
+          <input value={nc.synonyms} onChange={(e) => setNc({ ...nc, synonyms: e.target.value })} placeholder="wetsuit, scuba" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[#00E5FF]" /></div>
+        <button type="submit" data-testid="ksi-oc-add" className="px-4 py-2 rounded-lg bg-[#00E5FF] text-black text-sm font-semibold hover:bg-[#00c9e0]">Add concept</button>
+      </form>
+
       <div className="grid md:grid-cols-2 gap-5">
         <div>
           <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><AlertTriangle size={15} className="text-[#F1A817]" /> Review queue ({review.length})</h3>
@@ -1325,11 +1401,15 @@ function KsiPanel() {
               <div className="flex flex-col gap-2">
                 {detail.concepts.map((c) => (
                   <div key={c.concept_key} className="bg-[#141414] border border-[#1C1C1F] rounded-lg px-3 py-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-white text-sm">{c.concept_key} <span className="text-[#52525B] text-[10px]">· {c.role}</span></span>
-                      <span className="font-mono text-[11px] px-2 py-0.5 rounded-full" style={{ color: stateColor[c.state], background: `${stateColor[c.state]}18` }}>{c.state} {Math.round(c.confidence * 100)}%</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[11px] px-2 py-0.5 rounded-full" style={{ color: stateColor[c.state], background: `${stateColor[c.state]}18` }}>{c.state} {Math.round(c.confidence * 100)}%</span>
+                        <button title="Confirm correct" data-testid={`ksi-confirm-${c.concept_key}`} onClick={() => correct(detail.content.media_id, c.concept_key, "confirm")} className="text-[#31A24C] hover:bg-[#31A24C]/15 rounded p-1"><Check size={14} /></button>
+                        <button title="Mark incorrect" data-testid={`ksi-remove-${c.concept_key}`} onClick={() => correct(detail.content.media_id, c.concept_key, "remove")} className="text-[#E60023] hover:bg-[#E60023]/15 rounded p-1"><X size={14} /></button>
+                      </div>
                     </div>
-                    <p className="text-[#8A8D91] text-[11px] mt-1">support {c.breakdown?.support} · contra {c.breakdown?.contradiction} · {c.breakdown?.agreement}</p>
+                    <p className="text-[#8A8D91] text-[11px] mt-1">support {c.breakdown?.support} · contra {c.breakdown?.contradiction} · {c.breakdown?.agreement}{c.human_verified ? " · ✔ human" : ""}</p>
                   </div>
                 ))}
                 {detail.concepts.length === 0 && <p className="text-[#52525B] text-xs">No concepts reached threshold — model was uncertain.</p>}

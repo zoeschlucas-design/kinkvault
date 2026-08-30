@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 TEXT_MODEL = os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.6-flash")
 IMAGE_MODEL = os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+EMBED_MODEL = os.environ.get("GEMINI_EMBED_MODEL", "gemini-embedding-001")
 
 # Per-feature model overrides (set at runtime from admin settings in the DB).
 # Keys: tagging, descriptions, stories, search, chat, image.
@@ -119,3 +120,19 @@ def generate_image_bytes(prompt: str) -> bytes:
             if inline and inline.data:
                 return inline.data
     raise RuntimeError("The model returned no image (the prompt may have been refused).")
+
+
+def embed_text(text: str) -> list:
+    """Return an embedding vector for text (EmbeddingProvider). [] on failure."""
+    if not GEMINI_API_KEY:
+        return []
+    try:
+        r = _c().models.embed_content(model=EMBED_MODEL, contents=(text or " ")[:8000])
+        embs = getattr(r, "embeddings", None)
+        if embs:
+            return list(embs[0].values)
+        one = getattr(r, "embedding", None)
+        return list(one.values) if one else []
+    except Exception as e:
+        logger.warning(f"embed_text failed: {e}")
+        return []

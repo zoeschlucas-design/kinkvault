@@ -287,4 +287,89 @@ def index_media(sync_db, media, pil_image):
             "media_id": media_id, "reasons": reasons, "created_at": now, "resolved": False}}, upsert=True)
     else:
         sync_db.ksi_review_queue.delete_one({"media_id": media_id})
+
+    # Phase 3b: store a semantic text embedding of the item for vector search.
+    confident = [concepts[k]["label"] for k, v in results.items()
+                 if v["state"] in ("CONFIRMED", "PROBABLE", "POSSIBLE")]
+    semantic = " ".join([media.get("title", ""), media.get("description", ""),
+                         obs.get("notes", ""), " ".join(confident),
+                         " ".join(media.get("tags") or [])]).strip()
+    vec = own_gemini.embed_text(semantic)
+    if vec:
+        sync_db.ksi_embeddings.update_one({"media_id": media_id, "scope": "content"}, {"$set": {
+            "media_id": media_id, "scope": "content", "vector": vec, "dim": len(vec),
+            "text": semantic[:600], "model": own_gemini.EMBED_MODEL, "created_at": now}}, upsert=True)
     return {"status": status, "concepts": len(results), "dna": dna, "reasons": reasons}
+
+
+def _cosine(a, b):
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def search(sync_db, query, limit=20):
+    """Hybrid shadow search: semantic vector (in-Mongo cosine) + ontology-concept lexical
+    boost. Returns ranked media_ids with an explainable 'why'. Read-only, shadow."""
+    syn2key, concepts = _vocab(sync_db)
+    qlow = " " + re.sub(r"[_\-.]+", " ", (query or "").lower()) + " "
+    matched = sorted({key for syn, key in syn2key.items() if f" {syn} " in qlow})
+    qvec = own_gemini.embed_text(query)
+
+    # candidate concept-hit map
+    concept_hits = {}
+    if matched:
+        for cc in sync_db.ksi_content_concept.find({"concept_key": {"$in": matched},
+                                                     "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}}):
+            concept_hits.setdefault(cc["media_id"], []).append((cc["concept_key"], cc.get("confidence", 0)))
+
+    scored = {}
+    if qvec:
+        for e in sync_db.ksi_embeddings.find({"scope": "content"}):
+            sim = _cosine(qvec, e.get("vector"))
+            if sim > 0.15:
+                scored[e["media_id"]] = {"semantic": round(sim, 3), "concepts": []}
+    for mid, hits in concept_hits.items():
+        rec = scored.setdefault(mid, {"semantic": 0.0, "concepts": []})
+        rec["concepts"] = [{"key": k, "confidence": c} for k, c in hits]
+
+    ranked = []
+    for mid, rec in scored.items():
+        concept_boost = sum(0.25 * c["confidence"] for c in rec["concepts"])
+        final = 0.7 * rec["semantic"] + concept_boost
+        ranked.append((final, mid, rec))
+    ranked.sort(reverse=True)
+    return [{"media_id": mid, "score": round(f, 3), "semantic": rec["semantic"],
+             "matched_concepts": rec["concepts"]} for f, mid, rec in ranked[:limit]], matched
+
+
+def apply_correction(sync_db, media_id, concept_key, action, reason, actor):
+    """Human correction: confirm/add -> CONFIRMED@1.0 (human evidence); remove -> CONTRADICTED.
+    Appends to ksi_corrections (append-only history / future training data)."""
+    now = datetime.now(timezone.utc).isoformat()
+    prev = sync_db.ksi_content_concept.find_one({"media_id": media_id, "concept_key": concept_key})
+    if action == "remove":
+        new_state, new_conf = "CONTRADICTED", 0.0
+    else:
+        new_state, new_conf = "CONFIRMED", 1.0
+    sync_db.ksi_content_concept.update_one(
+        {"media_id": media_id, "concept_key": concept_key},
+        {"$set": {"media_id": media_id, "concept_key": concept_key, "state": new_state,
+                  "confidence": new_conf, "role": (prev or {}).get("role", "present"),
+                  "human_verified": action != "remove", "updated_at": now,
+                  "breakdown": {**((prev or {}).get("breakdown") or {}), "human": f"{action} by {actor}"}}},
+        upsert=True)
+    sync_db.ksi_evidence.update_one(
+        {"media_id": media_id, "concept_key": concept_key, "source": "human"},
+        {"$set": {"media_id": media_id, "concept_key": concept_key, "source": "human",
+                  "value": action, "confidence": 1.0, "created_at": now,
+                  "model": {"provider": "human", "name": actor, "version": ONTOLOGY_VERSION}}}, upsert=True)
+    sync_db.ksi_corrections.insert_one({
+        "media_id": media_id, "concept_key": concept_key,
+        "from": {"state": (prev or {}).get("state"), "confidence": (prev or {}).get("confidence")},
+        "to": {"state": new_state, "confidence": new_conf}, "action": action,
+        "reason": reason, "source": actor, "ontology_version": ONTOLOGY_VERSION, "ts": now})
+    return {"ok": True, "state": new_state}
