@@ -376,3 +376,13 @@ A gay kink and fetish site where users can upload videos and photos that everyon
 - Endpoints: POST /api/admin/upscale {media_id,target} (require_admin), GET /api/admin/upscale/status (require_staff), POST /api/admin/upscale/{job_id}/cancel (stale>180s -> direct cancel).
 - Frontend: new Admin "Upscale" tab (UpscalePanel, testids admin-upscale-panel, upscale-search/-btn, upscale-results, upscale-pick-{id}, upscale-target-{t}, upscale-start, upscale-jobs, upscale-cancel-{id}). Search videos via GET /api/admin/media?filter=video&q=, pick, choose resolution, start; live "Recent upscales" list with View/cancel.
 - VERIFIED: upscaled a 720p clip -> 1080p new post (96.9MB), streams HTTP206 video/mp4 with thumbnail. Compile clean (added Wand2, StopCircle icons). Goes live on redeploy.
+
+
+### 2026-08-30 — KSI Phase 4: Recommendations Engine + Concept Browse (DONE, verified)
+- Backend (already built, now wired to UI): `ksi.recommend()` builds a user-interest vector from db.likes (weight 2.0) + db.saved (weight 3.0) → aggregates KSI concept confidences + an embedding centroid, scores all indexed media (0.55*concept + 0.4*semantic cosine + 0.05 novelty), diversifies (caps 3 per dominant concept), returns per-item "why" {concept, semantic, matched[]}. Cold-start falls back to recent public media.
+- Endpoints: GET /api/foryou?limit= (auth-only) → {items(with .why), interest[], personalized}; GET /api/concepts → {concepts:[{key,label,kind,count}]}; GET /api/c/{key} → {concept, items[], count}.
+- Frontend wired into routing/nav:
+  - /foryou (ProtectedRoute, login-only) → ForYou.jsx — masonry feed + interest chips linking to /c/{key} + per-card "Why" tooltip. Sidebar link sidebar-foryou (login-only).
+  - /concepts (public) → Concepts.jsx (NEW) — directory grouped by ontology kind, color-coded chips w/ live counts, filter box. Sidebar link sidebar-concepts. testids: concepts-page, concepts-search, concept-kind-{kind}, concept-chip-{key}.
+  - /c/:key (public) → ConceptPage.jsx — SEO-friendly landing, items mathematically linked to the concept. testids: concept-page, concept-grid, concept-404.
+- VERIFIED: /api/concepts + /api/c/leather return data; /api/foryou (admin) returns personalized=True, interest=[leather,uniform,dungeon,solo], per-item why. Concepts UI screenshot confirms grouped color-coded grid. Frontend compiles clean. Goes live on redeploy.

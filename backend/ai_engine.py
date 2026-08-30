@@ -18,7 +18,6 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY")
 AI_PROVIDER = os.environ.get("AI_PROVIDER", "gemini")
 AI_MODEL = os.environ.get("AI_MODEL", "gemini-3-flash-preview")
 

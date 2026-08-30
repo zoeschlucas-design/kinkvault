@@ -373,3 +373,60 @@ def apply_correction(sync_db, media_id, concept_key, action, reason, actor):
         "to": {"state": new_state, "confidence": new_conf}, "action": action,
         "reason": reason, "source": actor, "ontology_version": ONTOLOGY_VERSION, "ts": now})
     return {"ok": True, "state": new_state}
+
+
+def recommend(sync_db, liked_ids, saved_ids, seen_ids, limit=30):
+    """User-interest vector (from KSI concepts of liked/saved media) + embedding
+    centroid -> scored, diversified 'For You' with per-item reasons. Explainable."""
+    weights = {}
+    for mid in liked_ids:
+        weights[mid] = 2.0
+    for mid in saved_ids:
+        weights[mid] = weights.get(mid, 0) + 3.0
+    src_ids = list(weights)
+    interest = {}
+    for cc in sync_db.ksi_content_concept.find(
+            {"media_id": {"$in": src_ids}, "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}}):
+        w = weights.get(cc["media_id"], 1.0)
+        interest[cc["concept_key"]] = interest.get(cc["concept_key"], 0) + w * cc.get("confidence", 0)
+    mx = max(interest.values()) if interest else 1.0
+    interest = {k: v / mx for k, v in interest.items()}
+    vecs = [e["vector"] for e in sync_db.ksi_embeddings.find(
+        {"scope": "content", "media_id": {"$in": src_ids}}) if e.get("vector")]
+    centroid = None
+    if vecs:
+        dim = len(vecs[0])
+        centroid = [sum(v[i] for v in vecs) / len(vecs) for i in range(dim)]
+    exclude = set(map(str, src_ids)) | set(map(str, seen_ids))
+    scored = []
+    for c in sync_db.ksi_content.find({"status": {"$in": ["indexed", "needs_review"]}}):
+        mid = c["media_id"]
+        if mid in exclude:
+            continue
+        cm, matched = 0.0, []
+        for kind, concepts in (c.get("concept_dna") or {}).items():
+            for ck, conf in concepts.items():
+                if ck in interest:
+                    cm += interest[ck] * conf
+                    matched.append(ck)
+        sem = 0.0
+        if centroid:
+            e = sync_db.ksi_embeddings.find_one({"scope": "content", "media_id": mid})
+            if e and e.get("vector"):
+                sem = _cosine(centroid, e["vector"])
+        final = 0.55 * min(cm, 3) / 3 + 0.4 * sem + 0.05
+        scored.append((final, mid, {"concept": round(cm, 2), "semantic": round(sem, 3),
+                                    "matched": sorted(set(matched))[:5]}))
+    scored.sort(reverse=True)
+    out, cluster = [], {}
+    for f, mid, rec in scored:
+        top = rec["matched"][0] if rec["matched"] else "_"
+        if cluster.get(top, 0) >= 3:  # diversity: cap per dominant concept
+            continue
+        cluster[top] = cluster.get(top, 0) + 1
+        out.append({"media_id": mid, "score": round(f, 3), **rec})
+        if len(out) >= limit:
+            break
+    top_interest = sorted(interest, key=interest.get, reverse=True)[:12]
+    return out, top_interest
+
