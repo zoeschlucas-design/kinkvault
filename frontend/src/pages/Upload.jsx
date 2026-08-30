@@ -356,11 +356,8 @@ export default function Upload() {
           )}
         </div>
 
-        <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description applied to all (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
-        <div>
-          <input data-testid="upload-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Tags applied to the whole batch, comma separated (e.g. leather, bdsm)" className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
-          <p className="text-[#52525B] font-mono text-[10px] mt-2">Tags + description apply to every file in the batch. AI auto-tags each one after upload and gives generic filenames (IMG_1234, VID_0001…) a real title. Videos up to 2.5 hours supported.</p>
-        </div>
+        <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <p className="text-[#52525B] font-mono text-[10px]">The Semantic Index (KSI) understands and organizes every upload automatically — no tagging needed. Videos up to 2.5 hours supported.</p>
 
         {stats.total > 0 && (
           <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,229,255,0.35)]">

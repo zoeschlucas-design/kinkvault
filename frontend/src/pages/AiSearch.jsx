@@ -26,7 +26,7 @@ export default function AiSearch() {
     if (preset) setQuery(preset);
     setLoading(true); setSearched(true);
     try {
-      const { data } = await api.post("/ai/search", { query: q });
+      const { data } = await api.post("/ksi/search", { query: q });
       setItems(data.items || []);
       setStories(data.stories || []);
       setInterpreted(data.interpreted || null);

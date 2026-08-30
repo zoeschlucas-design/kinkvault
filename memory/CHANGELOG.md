@@ -1,5 +1,16 @@
 # KinkVault — Changelog
 
+## 2026-08-30 (later 2) — KSI becomes the core: bulk index, KSI-powered search, tag removal
+- **Bulk index whole library**: `/api/admin/ksi/reindex?all=true` runs a resumable background job over
+  every item with live progress (`/api/admin/ksi/progress`) + cancel (`/api/admin/ksi/cancel`).
+  Admin KSI panel: "Index entire library", progress meter, Stop.
+- **KSI powers public search**: new `POST /api/ksi/search` (semantic embeddings + ontology concepts,
+  with a title/caption keyword fallback for coverage). AI Discover (`AiSearch.jsx`) now calls it.
+- **Tag fields removed**: Upload page no longer has a tags input ("KSI organizes automatically").
+- **Purge legacy tags**: `POST /api/admin/ksi/purge-tags` unsets `media.tags` everywhere (KSI evidence
+  kept). Admin button with confirm. Ran on preview (120 cleared). With tags gone, tag chips no longer render.
+- ⚠️ Production order: redeploy → **Index entire library FIRST** (copies tags into KSI evidence) → then Purge.
+
 ## 2026-08-30 (later) — KSI Phase 3b: embeddings + vector search + corrections + ontology editor
 - **Embeddings + vector search**: `own_gemini.embed_text` (gemini-embedding-001, 3072-dim). KSI indexing
   now stores a semantic embedding per item in `ksi_embeddings`. `ksi.search` = hybrid **in-Mongo cosine**

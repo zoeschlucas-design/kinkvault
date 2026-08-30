@@ -1243,6 +1243,42 @@ function KsiPanel() {
   const [results, setResults] = useState(null);
   const [searching, setSearching] = useState(false);
   const [nc, setNc] = useState({ key: "", label: "", kind: "material", synonyms: "" });
+  const [progress, setProgress] = useState(null);
+  const progRef = useRef(null);
+
+  const pollProgress = () => {
+    clearInterval(progRef.current);
+    progRef.current = setInterval(async () => {
+      try {
+        const { data } = await api.get("/admin/ksi/progress");
+        setProgress(data);
+        if (!data.running) { clearInterval(progRef.current); load(); }
+      } catch { clearInterval(progRef.current); }
+    }, 3000);
+  };
+  useEffect(() => () => clearInterval(progRef.current), []);
+
+  const runAll = async () => {
+    try {
+      await api.post("/admin/ksi/reindex?all=true&only_unindexed=true");
+      toast.success("Indexing the entire library — this runs in the background.");
+      setProgress({ running: true, processed: 0 });
+      pollProgress();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed to start");
+    }
+  };
+  const cancelRun = async () => { try { await api.post("/admin/ksi/cancel"); toast("Stopping after current item…"); } catch {} };
+
+  const purgeTags = async () => {
+    if (!window.confirm("Permanently delete ALL legacy tags from every media item? KSI evidence already imported is kept. This cannot be undone.")) return;
+    try {
+      const { data } = await api.post("/admin/ksi/purge-tags");
+      toast.success(`Cleared legacy tags from ${data.cleared} items.`);
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed");
+    }
+  };
 
   const doSearch = async (e) => {
     e?.preventDefault();
@@ -1336,10 +1372,30 @@ function KsiPanel() {
         </div>
       )}
 
-      <button data-testid="ksi-run-btn" onClick={run} disabled={running}
-        className="flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 mb-6">
-        {running ? <Loader2 size={16} className="animate-spin" /> : <Network size={16} />} Index sample (200)
-      </button>
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <button data-testid="ksi-run-btn" onClick={run} disabled={running || progress?.running}
+          className="flex items-center gap-2 bg-[#141414] border border-[#00E5FF]/40 text-[#00E5FF] font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00E5FF]/10 transition-colors disabled:opacity-50">
+          {running ? <Loader2 size={16} className="animate-spin" /> : <Network size={16} />} Index sample (200)
+        </button>
+        <button data-testid="ksi-run-all-btn" onClick={runAll} disabled={progress?.running}
+          className="flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50">
+          <Network size={16} /> Index entire library
+        </button>
+        <button data-testid="ksi-purge-tags-btn" onClick={purgeTags}
+          className="flex items-center gap-2 text-[#E60023] border border-[#E60023]/40 px-4 py-3 rounded-xl text-xs font-semibold hover:bg-[#E60023]/10">
+          <Trash2 size={15} /> Purge legacy tags
+        </button>
+        {progress?.running && (
+          <button data-testid="ksi-cancel-btn" onClick={cancelRun} className="flex items-center gap-2 text-[#E60023] border border-[#E60023]/40 px-4 py-3 rounded-xl text-xs font-semibold hover:bg-[#E60023]/10">
+            <StopCircle size={15} /> Stop
+          </button>
+        )}
+        {progress && (
+          <span className="text-[#8A8D91] font-mono text-xs" data-testid="ksi-progress">
+            {progress.running ? "indexing… " : "last run: "}{progress.processed || 0}{progress.target ? `/${progress.target}` : ""} · ✔{progress.indexed || 0} · ⚑{progress.review || 0} · ✖{progress.failed || 0}
+          </span>
+        )}
+      </div>
 
       <form onSubmit={doSearch} className="flex gap-2 mb-6" data-testid="ksi-search-form">
         <input data-testid="ksi-search-input" value={query} onChange={(e) => setQuery(e.target.value)}

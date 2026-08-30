@@ -1950,6 +1950,44 @@ async def _semantic_or_text_search(q, base_query, skip, limit):
 class AiSearchReq(BaseModel):
     query: str
 
+
+@api_router.post("/ksi/search")
+async def public_ksi_search(req: AiSearchReq, request: Request):
+    """KSI-powered public search: semantic (embeddings) + ontology concepts, with a
+    keyword fallback so coverage stays complete while the library finishes indexing."""
+    cu = await optional_user(request)
+    q = (req.query or "").strip()
+    if not q:
+        return {"items": [], "stories": [], "concepts": []}
+    results, expanded = await run_in_threadpool(ksi.search, sync_db(), q, 60)
+    docs, seen = [], set()
+    for r in results:
+        try:
+            d = await db.media.find_one({"_id": ObjectId(r["media_id"]), "is_deleted": {"$ne": True},
+                                         "is_private": {"$ne": True}})
+        except Exception:
+            d = None
+        if d:
+            docs.append(d)
+            seen.add(str(d["_id"]))
+    if len(docs) < 40:
+        kw = [t for t in re.split(r"\W+", q.lower()) if len(t) > 2]
+        or_terms = [{"title": {"$regex": re.escape(q), "$options": "i"}},
+                    {"ai_caption": {"$regex": re.escape(q), "$options": "i"}}]
+        if kw:
+            or_terms.append({"tags": {"$in": kw}})
+        cur = await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True},
+                                   "$or": or_terms}).sort("created_at", -1).limit(60).to_list(60)
+        for d in cur:
+            if str(d["_id"]) not in seen:
+                docs.append(d)
+                seen.add(str(d["_id"]))
+    items = await _attach_liked(docs[:60], cu)
+    stories = await _search_stories(q, limit=12)
+    return {"items": items, "stories": stories, "concepts": expanded,
+            "interpreted": {"tags": expanded, "keywords": []}, "count": len(items)}
+
+
 @api_router.post("/ai/search")
 async def ai_search(req: AiSearchReq, request: Request):
     """Natural-language search: Gemini expands the query into kink tags/keywords,
@@ -2599,37 +2637,79 @@ def _ksi_reindex_job(limit: int, only_unindexed: bool):
     sync = sync_db()
     ksi.ensure_ontology(sync)
     q = {"is_deleted": {"$ne": True}}
-    if only_unindexed:
-        done = {c["media_id"] for c in sync.ksi_content.find({}, {"media_id": 1})}
-    else:
-        done = set()
-    n_ok = n_review = n_fail = 0
-    for m in sync.media.find(q).sort("created_at", -1).limit(2000):
-        if str(m["_id"]) in done:
-            continue
-        if n_ok + n_review + n_fail >= limit:
-            break
-        try:
-            frame = _ksi_first_frame(m)
-            r = ksi.index_media(sync, m, frame)
-            if r["status"] == "needs_review":
-                n_review += 1
-            else:
-                n_ok += 1
-        except Exception as e:
-            logger.error(f"KSI index failed for {m.get('_id')}: {e}")
-            n_fail += 1
+    done = {c["media_id"] for c in sync.ksi_content.find({}, {"media_id": 1})} if only_unindexed else set()
+    total_target = sync.media.count_documents(q)
+    sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
+        "_id": "state", "running": True, "processed": 0, "indexed": 0, "review": 0,
+        "failed": 0, "target": min(limit, total_target), "started_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    n_ok = n_review = n_fail = n_proc = 0
+    cursor = sync.media.find(q, no_cursor_timeout=True).sort("created_at", -1)
+    try:
+        for m in cursor:
+            if n_proc >= limit:
+                break
+            if str(m["_id"]) in done:
+                continue
+            # cooperative cancel
+            st = sync.ksi_progress.find_one({"_id": "state"})
+            if st and st.get("cancel"):
+                break
+            try:
+                r = ksi.index_media(sync, m, _ksi_first_frame(m))
+                if r["status"] == "needs_review":
+                    n_review += 1
+                else:
+                    n_ok += 1
+            except Exception as e:
+                logger.error(f"KSI index failed for {m.get('_id')}: {e}")
+                n_fail += 1
+            n_proc += 1
+            if n_proc % 5 == 0 or n_proc == 1:
+                sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
+                    "processed": n_proc, "indexed": n_ok, "review": n_review, "failed": n_fail}})
+    finally:
+        cursor.close()
+    sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
+        "running": False, "cancel": False, "processed": n_proc, "indexed": n_ok,
+        "review": n_review, "failed": n_fail, "finished_at": datetime.now(timezone.utc).isoformat()}})
     sync.ksi_runs.insert_one({"limit": limit, "indexed": n_ok, "review": n_review, "failed": n_fail,
-                              "finished_at": datetime.now(timezone.utc).isoformat()})
+                              "processed": n_proc, "finished_at": datetime.now(timezone.utc).isoformat()})
 
 
 @api_router.post("/admin/ksi/reindex")
 async def ksi_reindex(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff),
-                      limit: int = 200, only_unindexed: bool = True):
+                      limit: int = 200, only_unindexed: bool = True, all: bool = False):
     if not own_gemini.enabled():
         raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured")
-    background_tasks.add_task(_ksi_reindex_job, min(limit, 2000), only_unindexed)
-    return {"ok": True, "queued": min(limit, 2000)}
+    st = await db.ksi_progress.find_one({"_id": "state"})
+    if st and st.get("running"):
+        raise HTTPException(status_code=409, detail="An index run is already in progress")
+    eff_limit = 10_000_000 if all else min(limit, 5000)
+    background_tasks.add_task(_ksi_reindex_job, eff_limit, only_unindexed)
+    return {"ok": True, "queued": "all" if all else eff_limit}
+
+
+@api_router.get("/admin/ksi/progress")
+async def ksi_progress(staff: dict = Depends(require_staff)):
+    st = await db.ksi_progress.find_one({"_id": "state"})
+    if not st:
+        return {"running": False, "processed": 0}
+    st.pop("_id", None)
+    return st
+
+
+@api_router.post("/admin/ksi/cancel")
+async def ksi_cancel(staff: dict = Depends(require_staff)):
+    await db.ksi_progress.update_one({"_id": "state"}, {"$set": {"cancel": True}}, upsert=True)
+    return {"ok": True}
+
+
+@api_router.post("/admin/ksi/purge-tags")
+async def ksi_purge_tags(staff: dict = Depends(require_staff)):
+    """Permanently remove the legacy flat `tags` field from all media. Existing tags
+    that were already imported into KSI as evidence are preserved in ksi_evidence."""
+    r = await db.media.update_many({"tags": {"$exists": True}}, {"$unset": {"tags": ""}})
+    return {"ok": True, "cleared": r.modified_count}
 
 
 @api_router.get("/admin/ksi/stats")
