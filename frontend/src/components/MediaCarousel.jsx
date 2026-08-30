@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { mediaSrc } from "../lib/api";
-import { ChevronLeft, ChevronRight, Layers } from "lucide-react";
+import { ChevronLeft, ChevronRight, Layers, Star } from "lucide-react";
 
 // Swipeable multi-asset viewer used for photo/video "sets".
 // compact=true -> feed card (dots, no thumb strip); compact=false -> detail (thumb strip).
@@ -9,6 +9,8 @@ export default function MediaCarousel({
   compact = false,
   heightClass = "max-h-[82vh]",
   onImageClick,
+  coverIndex = 0,
+  onSetCover = null,
   testid = "carousel",
 }) {
   const [i, setI] = useState(0);
@@ -50,6 +52,23 @@ export default function MediaCarousel({
           <Layers size={11} /> {i + 1}/{n}
         </span>
 
+        {onSetCover && (
+          <button
+            type="button"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); if (i !== coverIndex) onSetCover(i); }}
+            disabled={i === coverIndex}
+            data-testid={`${testid}-set-cover`}
+            className={`absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full font-mono text-[11px] flex items-center gap-1.5 transition-colors ${
+              i === coverIndex
+                ? "bg-[#00E5FF] text-black cursor-default"
+                : "bg-black/70 text-white hover:bg-black/90 cursor-pointer"
+            }`}
+          >
+            <Star size={11} fill={i === coverIndex ? "black" : "none"} />
+            {i === coverIndex ? "Cover" : "Set as cover"}
+          </button>
+        )}
+
         {n > 1 && (
           <>
             <button type="button" onClick={(e) => go(-1, e)} data-testid={`${testid}-prev`} aria-label="Previous" className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 flex items-center justify-center text-white transition-colors">
@@ -73,8 +92,13 @@ export default function MediaCarousel({
       {!compact && n > 1 && (
         <div className="flex gap-2 mt-2 overflow-x-auto py-1" data-testid={`${testid}-strip`}>
           {assets.map((a, idx) => (
-            <button key={idx} type="button" onClick={() => setI(idx)} data-testid={`${testid}-thumb-${idx}`} className={`shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 transition-all ${idx === i ? "border-[#00E5FF]" : "border-transparent opacity-55 hover:opacity-100"}`}>
+            <button key={idx} type="button" onClick={() => setI(idx)} data-testid={`${testid}-thumb-${idx}`} className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 transition-all ${idx === i ? "border-[#00E5FF]" : "border-transparent opacity-55 hover:opacity-100"}`}>
               <img src={mediaSrc(a.thumb_url || a.url)} alt="" className="w-full h-full object-cover" />
+              {idx === coverIndex && (
+                <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-[#00E5FF] flex items-center justify-center" title="Album cover">
+                  <Star size={9} className="text-black" fill="black" />
+                </span>
+              )}
             </button>
           ))}
         </div>

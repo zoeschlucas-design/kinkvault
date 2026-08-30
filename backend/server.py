@@ -787,6 +787,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "comments_locked": m.get("comments_locked", False),
         "is_set": bool(m.get("is_set")) and len(m.get("assets") or []) > 1,
         "asset_count": len(m.get("assets") or []) or 1,
+        "cover_index": m.get("cover_index", 0),
         "assets": [
             {"url": media_url(a["storage_path"]),
              "thumb_url": media_url(a["thumb_path"]) if a.get("thumb_path") else None,
@@ -3288,6 +3289,36 @@ async def set_media_visibility(media_id: str, req: VisibilityReq, user: dict = D
         raise HTTPException(status_code=403, detail="Not allowed")
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": bool(req.is_private)}})
     return {"ok": True, "is_private": bool(req.is_private)}
+
+class CoverReq(BaseModel):
+    index: int
+
+@api_router.post("/media/{media_id}/cover")
+async def set_media_cover(media_id: str, req: CoverReq, user: dict = Depends(get_current_user)):
+    """Choose which asset in a photo set is the album cover. Owner or staff only.
+    Points the doc's cover fields (used for feed cards/thumbnails) at the chosen asset."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    assets = m.get("assets") or []
+    if not m.get("is_set") or len(assets) < 2:
+        raise HTTPException(status_code=400, detail="This post is not a photo set")
+    if req.index < 0 or req.index >= len(assets):
+        raise HTTPException(status_code=400, detail="Invalid cover index")
+    a = assets[req.index]
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {
+        "storage_path": a["storage_path"],
+        "content_type": a.get("content_type"),
+        "media_type": a.get("media_type", "image"),
+        "thumb_path": a.get("thumb_path"),
+        "cover_index": req.index,
+    }})
+    return {"ok": True, "cover_index": req.index}
 
 @api_router.delete("/media/{media_id}")
 async def delete_media(media_id: str, user: dict = Depends(get_current_user)):

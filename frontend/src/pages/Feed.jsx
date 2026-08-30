@@ -67,12 +67,13 @@ function Composer() {
   const nav = useNavigate();
   if (!user) {
     return (
-      <div data-testid="feed-guest-cta" className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-5 mb-4 text-center">
-        <p className="text-[#FFFFFF] font-semibold text-lg mb-1">Welcome to KinkVault</p>
-        <p className="text-[#A1A1AA] text-sm mb-4">Join to upload, follow creators and build your feed.</p>
+      <div data-testid="feed-guest-cta" className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-6 mb-4 text-center">
+        <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#00E5FF] mb-2">A living archive · 18+</p>
+        <p className="text-[#FFFFFF] font-heading font-black text-2xl uppercase tracking-tight mb-2">Queer erotic history, preserved</p>
+        <p className="text-[#A1A1AA] text-sm mb-5 max-w-md mx-auto">KinkVault is a community-built archive of gay kink &amp; fetish culture — uploaded, understood and made searchable so it's never lost. Preservation, not just porn.</p>
         <div className="flex gap-2 justify-center">
-          <Link to="/register" className="px-5 py-2 rounded-md bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold text-sm transition-colors">Join now</Link>
-          <Link to="/login" className="px-5 py-2 rounded-md bg-[#141414] hover:bg-[#2A2A2E] text-[#FFFFFF] font-semibold text-sm transition-colors">Log in</Link>
+          <Link to="/register" className="px-5 py-2 rounded-md bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold text-sm transition-colors">Join the archive</Link>
+          <Link to="/about" className="px-5 py-2 rounded-md bg-[#141414] hover:bg-[#2A2A2E] text-[#FFFFFF] font-semibold text-sm transition-colors">What is this?</Link>
         </div>
       </div>
     );

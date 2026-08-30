@@ -220,7 +220,7 @@ export function RightRail() {
         <AdSlot />
       </div>
       <p className="px-2 text-[11px] text-[#52525B] leading-relaxed">
-        KinkVault · 18+ only · Upload, tag &amp; discover. All content is user-submitted.
+        <Link to="/about" data-testid="rail-about-link" className="text-[#7fe9ff] hover:text-white transition-colors">KinkVault</Link> · a living archive of queer erotic history · 18+ only · all content is community-submitted.
       </p>
     </div>
   );

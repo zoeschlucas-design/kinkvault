@@ -25,6 +25,7 @@ import StoryReview from "@/pages/StoryReview";
 import ForYou from "@/pages/ForYou";
 import Concepts from "@/pages/Concepts";
 import ConceptPage from "@/pages/ConceptPage";
+import About from "@/pages/About";
 import OAuthCallback from "@/pages/OAuthCallback";
 
 function Shell() {
@@ -36,6 +37,7 @@ function Shell() {
         <Route path="/foryou" element={<ProtectedRoute><ForYou /></ProtectedRoute>} />
         <Route path="/concepts" element={<Concepts />} />
         <Route path="/c/:key" element={<ConceptPage />} />
+        <Route path="/about" element={<About />} />
         <Route path="/discover" element={<AiSearch />} />
         <Route path="/create" element={<ProtectedRoute><AiCreate /></ProtectedRoute>} />
         <Route path="/stories" element={<Stories />} />

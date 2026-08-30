@@ -109,6 +109,16 @@ export default function MediaDetail() {
     }
   };
 
+  const setCover = async (index) => {
+    try {
+      await api.post(`/media/${id}/cover`, { index });
+      setMedia((m) => ({ ...m, cover_index: index }));
+      toast.success("Album cover updated");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't set cover");
+    }
+  };
+
   const toggleVisibility = async () => {
     const next = !media.is_private;
     setTogglingVis(true);
@@ -151,7 +161,13 @@ export default function MediaDetail() {
           )}
           {media.is_set && media.assets?.length > 1 ? (
             <div className="w-full p-2" data-testid="detail-set">
-              <MediaCarousel assets={media.assets} testid="detail-carousel" heightClass="max-h-[78vh]" />
+              <MediaCarousel
+                assets={media.assets}
+                testid="detail-carousel"
+                heightClass="max-h-[78vh]"
+                coverIndex={media.cover_index ?? 0}
+                onSetCover={canEdit ? setCover : null}
+              />
             </div>
           ) : media.media_type === "video" ? (
             <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop className="w-full max-h-[82vh]" />
