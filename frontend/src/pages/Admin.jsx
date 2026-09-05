@@ -1269,7 +1269,21 @@ function KsiPanel() {
       toast.error(formatApiError(e.response?.data?.detail) || "Failed to start");
     }
   };
-  const cancelRun = async () => { try { await api.post("/admin/ksi/cancel"); toast("Stopping after current item…"); } catch {} };
+  const cancelRun = async () => {
+    try {
+      const { data } = await api.post("/admin/ksi/cancel");
+      if (data.cleared) {
+        toast.success("Cleared a stuck run — you can start again now.");
+        setProgress((p) => ({ ...(p || {}), running: false }));
+        clearInterval(progRef.current);
+        load();
+      } else {
+        toast("Stopping after the current item…");
+      }
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Couldn't cancel");
+    }
+  };
 
   const rescanAll = async () => {
     if (!window.confirm("Re-scan the ENTIRE library against the latest concepts? This re-runs AI vision on every item (uses your Gemini key) and lets older uploads pick up newly-added concepts.")) return;
@@ -1358,9 +1372,10 @@ function KsiPanel() {
   const load = () => {
     api.get("/admin/ksi/stats").then(({ data }) => setStats(data)).catch(() => {});
     api.get("/admin/ksi/review").then(({ data }) => setReview(data || [])).catch(() => {});
+    api.get("/admin/ksi/progress").then(({ data }) => { setProgress(data); if (data?.running) pollProgress(); }).catch(() => {});
     loadSuggestions();
   };
-  useEffect(load, []);
+  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async () => {
     setRunning(true);

@@ -2726,7 +2726,9 @@ def _ksi_reindex_job(limit: int, only_unindexed: bool):
     total_target = sync.media.count_documents(q)
     sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
         "_id": "state", "running": True, "processed": 0, "indexed": 0, "review": 0,
-        "failed": 0, "target": min(limit, total_target), "started_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+        "failed": 0, "target": min(limit, total_target),
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
     n_ok = n_review = n_fail = n_proc = 0
     cursor = sync.media.find(q, no_cursor_timeout=True).sort("created_at", -1)
     try:
@@ -2751,7 +2753,8 @@ def _ksi_reindex_job(limit: int, only_unindexed: bool):
             n_proc += 1
             if n_proc % 5 == 0 or n_proc == 1:
                 sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
-                    "processed": n_proc, "indexed": n_ok, "review": n_review, "failed": n_fail}})
+                    "processed": n_proc, "indexed": n_ok, "review": n_review, "failed": n_fail,
+                    "updated_at": datetime.now(timezone.utc).isoformat()}})
     finally:
         cursor.close()
     sync.ksi_progress.update_one({"_id": "state"}, {"$set": {
@@ -2785,8 +2788,24 @@ async def ksi_progress(staff: dict = Depends(require_staff)):
 
 @api_router.post("/admin/ksi/cancel")
 async def ksi_cancel(staff: dict = Depends(require_staff)):
+    """Stop a running index. If the worker is alive it halts after the current item;
+    if the run is stale (worker died — no heartbeat for >90s), clear it immediately so
+    a new run can start."""
+    st = await db.ksi_progress.find_one({"_id": "state"})
+    stale = True
+    if st and st.get("running"):
+        try:
+            beat = st.get("updated_at") or st.get("started_at")
+            stale = (datetime.now(timezone.utc) - datetime.fromisoformat(beat)).total_seconds() > 90
+        except Exception:
+            stale = True
+    if stale:
+        await db.ksi_progress.update_one({"_id": "state"}, {"$set": {
+            "running": False, "cancel": False,
+            "finished_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+        return {"ok": True, "cleared": True}
     await db.ksi_progress.update_one({"_id": "state"}, {"$set": {"cancel": True}}, upsert=True)
-    return {"ok": True}
+    return {"ok": True, "cleared": False}
 
 
 @api_router.post("/admin/ksi/purge-tags")
@@ -5661,6 +5680,12 @@ async def startup():
                   "updated_at": datetime.now(timezone.utc).isoformat()}})
     if crawl_orphan.modified_count:
         logger.info(f"startup: cleared {crawl_orphan.modified_count} orphaned crawl job(s)")
+    ksi_orphan = await db.ksi_progress.update_one(
+        {"_id": "state", "running": True},
+        {"$set": {"running": False, "cancel": False,
+                  "finished_at": datetime.now(timezone.utc).isoformat()}})
+    if ksi_orphan.modified_count:
+        logger.info("startup: cleared a stuck KSI index run")
     await seed_admin()
     try:
         init_storage()
