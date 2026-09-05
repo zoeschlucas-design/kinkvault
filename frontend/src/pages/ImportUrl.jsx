@@ -43,6 +43,11 @@ export default function ImportUrl() {
   const [job, setJob] = useState(null);
   const [htmlFiles, setHtmlFiles] = useState([]);
   const [dragOver, setDragOver] = useState(false);
+  const [deepCrawl, setDeepCrawl] = useState(false);
+  const [crawlDepth, setCrawlDepth] = useState(2);
+  const [crawlMaxPages, setCrawlMaxPages] = useState(300);
+  const [crawlMaxMedia, setCrawlMaxMedia] = useState(10000);
+  const [crawl, setCrawl] = useState(null); // {id, status, pages_visited, found, count}
 
   // resume an in-progress import on mount
   useEffect(() => {
@@ -88,7 +93,29 @@ export default function ImportUrl() {
   };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
-  const switchMode = (m) => { setMode(m); reset(); setHtmlFiles([]); };
+  const switchMode = (m) => { setMode(m); reset(); setHtmlFiles([]); setCrawl(null); };
+
+  // poll the active deep-crawl, streaming discovered media into the grid
+  useEffect(() => {
+    if (!crawl?.id || ["completed", "cancelled", "failed"].includes(crawl.status)) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const { data } = await api.get(`/scrape/crawl/${crawl.id}`);
+        if (stop) return;
+        setCrawl(data);
+        if (data.items?.length) applyCrawlItems(data);
+        if (["completed", "cancelled", "failed"].includes(data.status)) {
+          if (data.status === "failed") toast.error(data.reason || "Crawl failed");
+          else toast.success(`Crawl ${data.status} — found ${data.count || (data.items || []).length} media across ${data.pages_visited} page(s)`);
+          return;
+        }
+      } catch { /* transient */ }
+      if (!stop) setTimeout(tick, 2000);
+    };
+    tick();
+    return () => { stop = true; };
+  }, [crawl?.id, crawl?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parseHtml = async (fileList) => {
     const files = Array.from(fileList || []).filter((f) => /\.html?$/i.test(f.name));
@@ -126,6 +153,7 @@ export default function ImportUrl() {
         isPlaylist = !!data.is_playlist;
       } else if (mode === "page") {
         if (!url.trim()) { toast.error("Paste a page URL to scan"); return; }
+        if (deepCrawl) { setScanning(false); return startCrawl(); }
         const { data } = await api.post("/scrape/scan", { url, cookies: cookies || null });
         if (data.status !== "ok") { toast.error(data.reason || "No media found on this page"); return; }
         norm = data.items.map((it, i) => ({ key: `p${i}`, title: it.name || "media", thumb: it.thumb, type: it.type, dur: null, sub: null, raw: it }));
@@ -166,6 +194,33 @@ export default function ImportUrl() {
   };
 
   const toggle = (key) => setSelected((prev) => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+
+  const applyCrawlItems = (data) => {
+    const norm = (data.items || []).map((it, i) => ({ key: `c${i}`, title: it.name || "media", thumb: it.thumb, type: it.type, dur: null, sub: null, raw: it }));
+    setItems(norm);
+    setSelected(new Set());
+    if (data.title && !sourceTitle) setSourceTitle(data.title);
+  };
+
+  const startCrawl = async () => {
+    reset();
+    try {
+      const { data } = await api.post("/scrape/crawl", {
+        url, cookies: cookies || null, depth: Number(crawlDepth) || 2,
+        max_pages: Number(crawlMaxPages) || 300, max_media: Number(crawlMaxMedia) || 10000,
+      });
+      setCrawl({ id: data.job_id, status: "running", pages_visited: 0, found: 0, count: 0 });
+      toast.success("Deep crawl started — media will stream in as pages are scanned.");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't start crawl");
+    }
+  };
+
+  const stopCrawl = async () => {
+    if (!crawl?.id) return;
+    try { await api.post(`/scrape/crawl/${crawl.id}/cancel`); toast("Stopping crawl…"); } catch {}
+  };
+
   const allSelected = items.length > 0 && selected.size === items.length;
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.key)));
 
@@ -268,6 +323,30 @@ export default function ImportUrl() {
           </button>
         </div>
 
+        {mode === "page" && (
+          <div className="border border-[#1C1C1F] bg-[#0A0A0A] rounded-xl p-4" data-testid="import-crawl-panel">
+            <button type="button" onClick={() => setDeepCrawl((v) => !v)} data-testid="import-crawl-toggle" className="flex items-center gap-3 w-full text-left">
+              <span className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${deepCrawl ? "bg-[#0066FF]" : "bg-[#1C1C1F]"}`}>
+                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${deepCrawl ? "translate-x-5" : ""}`} />
+              </span>
+              <span>
+                <span className="flex items-center gap-2 text-white font-heading uppercase tracking-widest text-xs"><Globe size={14} className="text-[#0066FF]" /> Deep crawl (render + scroll + follow links)</span>
+                <span className="block text-[#52525B] font-mono text-[10px] mt-1">Loads the page in a real browser, scrolls to force lazy images, then follows same-site links to grab everything.</span>
+              </span>
+            </button>
+            {deepCrawl && (
+              <div className="grid grid-cols-3 gap-3 mt-4">
+                <label className="flex flex-col gap-1"><span className="text-[#52525B] text-[10px] font-mono uppercase">Link depth</span>
+                  <input data-testid="import-crawl-depth" type="number" min={0} max={4} value={crawlDepth} onChange={(e) => setCrawlDepth(e.target.value)} className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]" /></label>
+                <label className="flex flex-col gap-1"><span className="text-[#52525B] text-[10px] font-mono uppercase">Max pages</span>
+                  <input data-testid="import-crawl-pages" type="number" min={1} max={2000} value={crawlMaxPages} onChange={(e) => setCrawlMaxPages(e.target.value)} className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]" /></label>
+                <label className="flex flex-col gap-1"><span className="text-[#52525B] text-[10px] font-mono uppercase">Max media</span>
+                  <input data-testid="import-crawl-media" type="number" min={1} max={20000} value={crawlMaxMedia} onChange={(e) => setCrawlMaxMedia(e.target.value)} className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[#0066FF]" /></label>
+              </div>
+            )}
+          </div>
+        )}
+
         {(mode === "url" || mode === "page") && (
           <>
             {mode === "url" && (
@@ -357,6 +436,33 @@ export default function ImportUrl() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {crawl && (
+        <div className="border border-[#1C1C1F] bg-[#0A0A0A] mb-6 rounded-xl" data-testid="import-crawl-progress">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2 min-w-0">
+              {crawl.status === "completed" ? <CheckCircle2 size={18} className="text-[#3fb950]" />
+                : crawl.status === "cancelled" ? <XCircle size={18} className="text-[#e57373]" />
+                : crawl.status === "failed" ? <XCircle size={18} className="text-[#e57373]" />
+                : <Loader2 size={18} className="animate-spin text-[#0066FF]" />}
+              <span className="font-heading uppercase tracking-widest text-xs text-white">
+                {crawl.status === "running" ? "Crawling…" : `Crawl ${crawl.status}`}
+              </span>
+              <span className="font-mono text-[11px] text-[#A1A1AA]" data-testid="import-crawl-count">
+                {crawl.pages_visited || 0} page(s) · {crawl.found ?? crawl.count ?? 0} media found
+              </span>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {crawl.status === "running" && (
+                <button onClick={stopCrawl} data-testid="import-crawl-stop" className="flex items-center gap-1.5 bg-[#e5484d] text-white font-heading uppercase tracking-widest text-[10px] px-3 py-1.5 rounded-md hover:bg-[#d13438] transition-colors">
+                  <StopCircle size={13} /> Stop crawl
+                </button>
+              )}
+              <button onClick={() => setCrawl(null)} data-testid="import-crawl-dismiss" className="text-[#52525B] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -15,7 +15,7 @@ import own_gemini
 
 logger = logging.getLogger(__name__)
 
-ONTOLOGY_VERSION = "3a.1"
+ONTOLOGY_VERSION = "4a.1"
 
 # --- Seed ontology (representative, admin-extendable later). kind drives Concept DNA. ---
 # key: (label, kind, parents[], synonyms[])
@@ -68,6 +68,48 @@ _SEED = {
     "bondage": ("Bondage", "action", [], ["bondage", "tied", "restrained", "rope"]),
     "domination": ("Domination", "action", [], ["domination", "dominant", "power exchange"]),
     "wrestling": ("Wrestling", "action", [], ["wrestling", "grappling"]),
+    # --- expanded seed (common gay kink/fetish vocabulary) ---
+    # attire / gear
+    "chaps": ("Chaps", "attire", ["attire"], ["chaps", "assless chaps"]),
+    "collar": ("Collar", "attire", ["attire"], ["collar", "posture collar"]),
+    "leash": ("Leash", "attire", ["attire"], ["leash", "lead"]),
+    "cockring": ("Cock Ring", "attire", ["attire"], ["cock ring", "cockring"]),
+    "chastity": ("Chastity", "attire", ["attire"], ["chastity", "chastity cage", "cage"]),
+    "singlet": ("Singlet", "attire", ["sportswear"], ["singlet", "wrestling singlet"]),
+    "underwear": ("Underwear", "attire", ["attire"], ["underwear", "briefs", "boxers", "undies"]),
+    "socks": ("Socks", "attire", ["attire"], ["socks", "sports socks", "tube socks"]),
+    "codpiece": ("Codpiece", "attire", ["attire"], ["codpiece"]),
+    "puppy_hood": ("Puppy Hood", "headwear", [], ["puppy hood", "pup hood", "dog hood"]),
+    # body / presentation
+    "daddy": ("Daddy", "body", [], ["daddy", "older man", "dilf"]),
+    "otter": ("Otter", "body", [], ["otter"]),
+    "cub": ("Cub", "body", [], ["cub"]),
+    "chub": ("Chub", "body", [], ["chub", "chubby", "chaser"]),
+    "smooth": ("Smooth", "body", [], ["smooth", "shaved", "hairless"]),
+    "uncut": ("Uncut", "body", [], ["uncut", "uncircumcised"]),
+    "feet": ("Feet", "body", [], ["feet", "foot", "foot fetish", "soles"]),
+    "pov": ("POV", "presentation", [], ["pov", "point of view", "selfie"]),
+    "closeup": ("Close-up", "presentation", [], ["close-up", "closeup", "detail shot"]),
+    # environment
+    "locker_room": ("Locker Room", "environment", [], ["locker room", "changing room"]),
+    "shower": ("Shower", "environment", [], ["shower", "showers"]),
+    "public": ("Public", "environment", [], ["public", "cruising", "glory hole"]),
+    "prison": ("Prison", "environment", [], ["prison", "jail", "cell"]),
+    "medical": ("Medical", "environment", [], ["medical", "clinic", "exam room"]),
+    # objects / furniture
+    "sling": ("Sling", "object", [], ["sling", "sex sling"]),
+    "restraints": ("Restraints", "object", [], ["restraints", "cuffs", "handcuffs", "shackles"]),
+    # actions / play
+    "puppy_play": ("Puppy Play", "action", [], ["puppy play", "pup play", "petplay"]),
+    "watersports": ("Watersports", "action", [], ["watersports", "piss", "golden shower"]),
+    "spanking": ("Spanking", "action", [], ["spanking", "paddling"]),
+    "flogging": ("Flogging", "action", [], ["flogging", "whipping"]),
+    "electro": ("Electro", "action", [], ["electro", "estim", "e-stim"]),
+    "fisting": ("Fisting", "action", [], ["fisting", "fist"]),
+    "edging": ("Edging", "action", [], ["edging", "tease and denial"]),
+    "cbt": ("CBT", "action", [], ["cbt", "ball busting"]),
+    "cigar": ("Cigar", "action", [], ["cigar", "smoking", "cigarette"]),
+    "gagged": ("Gagged", "action", [], ["gagged", "gag", "ball gag", "muzzle"]),
 }
 # concepts within these kinds are treated as mutually-exclusive PRIMARY choices
 _EXCLUSIVE_KINDS = {"material"}
@@ -78,6 +120,15 @@ SOURCE_WEIGHTS = {
 }
 # state thresholds (configurable)
 TH_CONFIRMED, TH_PROBABLE, TH_POSSIBLE = 0.80, 0.55, 0.35
+# concept discovery: auto-approve a newly-seen concept once it has been observed on at
+# least N distinct media with peak confidence >= threshold; otherwise it waits in review.
+DISCOVERY_AUTO_MIN_COUNT = 3
+DISCOVERY_AUTO_MIN_CONF = 0.82
+
+
+def _slug(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_")
+    return s[:40] or "concept"
 
 
 def ensure_ontology(sync_db):
@@ -121,10 +172,16 @@ def _observe_with_gemini(pil_image, hint: str) -> dict:
         f"Uploader hint (may be wrong): {hint[:200]}\n"
         "Return ONLY minified JSON: {\"observations\":[{\"key\":\"<one key>\",\"confidence\":0-1,"
         "\"role\":\"present|worn|held|attached|primary_subject|background|environment|action\","
-        "\"kind\":\"material|footwear|attire|headwear|body|presentation|environment|action\","
+        "\"kind\":\"material|footwear|attire|headwear|body|presentation|environment|action|object\","
         "\"region\":\"full|upper|lower|left|right\",\"contradicts\":[\"<key>\"]}],"
+        "\"discovered\":[{\"label\":\"<short concept name, 1-3 words>\","
+        "\"kind\":\"material|footwear|attire|headwear|body|presentation|environment|action|object\","
+        "\"confidence\":0-1,\"role\":\"present|worn|held|background|environment|action\"}],"
         "\"notes\":\"one short line\"}\n"
-        "Only include a concept if genuinely visible. Prefer fewer, correct observations."
+        "In 'observations' use ONLY keys from the list above. In 'discovered' report clearly-visible "
+        "kink/fetish concepts that are NOT already in that list (new gear, materials, play types, "
+        "objects) so the archive can learn them — never duplicate a listed concept. "
+        "Only include a concept if genuinely visible. Prefer fewer, correct items."
     )
     try:
         raw = own_gemini.generate_vision(system, prompt, [pil_image], True, "tagging")
@@ -238,6 +295,107 @@ def _concept_dna(results, concepts):
     return dna
 
 
+# ---------------- Concept discovery (the index learns new concepts) ----------------
+def _rearbitrate(sync_db, media_id):
+    """Recompute a media item's arbitrated concepts + Concept DNA from its ALREADY-STORED
+    evidence (no new AI call). Used after a discovered concept is approved & promoted."""
+    syn2key, concepts = _vocab(sync_db)
+    evs = [e for e in sync_db.ksi_evidence.find({"media_id": media_id}) if e.get("concept_key") in concepts]
+    results = arbitrate(evs, concepts)
+    dna = _concept_dna(results, concepts)
+    now = datetime.now(timezone.utc).isoformat()
+    sync_db.ksi_content_concept.delete_many({"media_id": media_id})
+    if results:
+        sync_db.ksi_content_concept.insert_many([{
+            "media_id": media_id, "concept_key": k, **v, "ontology_version": ONTOLOGY_VERSION,
+            "updated_at": now} for k, v in results.items()])
+    sync_db.ksi_content.update_one({"media_id": media_id}, {"$set": {
+        "concept_dna": dna, "n_concepts": len(results),
+        "n_confident": sum(1 for v in results.values() if v["state"] in ("CONFIRMED", "PROBABLE")),
+        "updated_at": now}})
+
+
+def approve_suggestion(sync_db, key, actor="auto"):
+    """Promote a discovered concept into the live ontology and back-fill every media it was
+    already seen on (from pending evidence) — then re-arbitrate those items. No AI re-run."""
+    sug = sync_db.ksi_concept_suggestions.find_one({"_id": key})
+    now = datetime.now(timezone.utc).isoformat()
+    label = (sug or {}).get("label") or key.replace("_", " ").title()
+    kind = (sug or {}).get("kind") or "other"
+    sync_db.ksi_concepts.update_one({"_id": key}, {"$set": {
+        "_id": key, "label": label, "kind": kind, "parents": [],
+        "synonyms": sorted(set([label.lower(), key.replace("_", " ")] + (sug or {}).get("synonyms", []))),
+        "active": True, "ontology_version": ONTOLOGY_VERSION,
+        "discovered": True, "approved_by": actor, "approved_at": now}}, upsert=True)
+    if sug:
+        sync_db.ksi_concept_suggestions.update_one({"_id": key}, {"$set": {
+            "status": "approved", "approved_by": actor, "approved_at": now}})
+    media_ids = set()
+    for p in sync_db.ksi_pending_evidence.find({"concept_key": key}):
+        sync_db.ksi_evidence.update_one(
+            {"media_id": p["media_id"], "concept_key": key, "source": "vision"},
+            {"$set": {"media_id": p["media_id"], "concept_key": key, "source": "vision",
+                      "value": p.get("kind"), "confidence": p.get("confidence", 0.6),
+                      "role": p.get("role", "present"), "created_at": now,
+                      "model": {"provider": "gemini", "name": "discovered", "version": ONTOLOGY_VERSION}}},
+            upsert=True)
+        media_ids.add(p["media_id"])
+    sync_db.ksi_pending_evidence.delete_many({"concept_key": key})
+    for mid in media_ids:
+        try:
+            _rearbitrate(sync_db, mid)
+        except Exception as e:
+            logger.warning(f"KSI re-arbitrate failed for {mid}: {e}")
+    return {"key": key, "label": label, "kind": kind, "media_updated": len(media_ids), "actor": actor}
+
+
+def reject_suggestion(sync_db, key, actor="admin"):
+    """Dismiss a discovered concept and drop its pending evidence."""
+    now = datetime.now(timezone.utc).isoformat()
+    sync_db.ksi_concept_suggestions.update_one({"_id": key}, {"$set": {
+        "status": "rejected", "rejected_by": actor, "rejected_at": now}})
+    n = sync_db.ksi_pending_evidence.delete_many({"concept_key": key}).deleted_count
+    return {"key": key, "dropped_evidence": n}
+
+
+def _record_discovery(sync_db, media_id, discovered, concepts, syn2key):
+    """Turn Gemini's 'discovered' (out-of-ontology) observations into pending evidence +
+    concept suggestions. Auto-approves ones seen often & confidently; else queues for review."""
+    auto = []
+    now = datetime.now(timezone.utc).isoformat()
+    for d in (discovered or []):
+        label = (d.get("label") or "").strip()
+        if not label:
+            continue
+        key = _slug(label)
+        kind = (d.get("kind") or "other").strip().lower()
+        conf = max(0.0, min(float(d.get("confidence") or 0), 1.0))
+        role = d.get("role") or "present"
+        # already known (or a synonym of a known concept)? skip — real reindex will map it.
+        if key in concepts or label.lower() in syn2key:
+            continue
+        sync_db.ksi_pending_evidence.update_one(
+            {"media_id": media_id, "concept_key": key},
+            {"$set": {"media_id": media_id, "concept_key": key, "label": label,
+                      "kind": kind, "confidence": conf, "role": role, "created_at": now}}, upsert=True)
+        sug = sync_db.ksi_concept_suggestions.find_one({"_id": key})
+        if sug and sug.get("status") == "rejected":
+            continue  # respect an admin's earlier rejection
+        samples = set((sug or {}).get("sample_media_ids", []))
+        samples.add(media_id)
+        maxc = max((sug or {}).get("max_confidence", 0), conf)
+        status = (sug or {}).get("status", "pending")
+        sync_db.ksi_concept_suggestions.update_one({"_id": key}, {
+            "$set": {"label": label, "kind": kind, "count": len(samples),
+                     "max_confidence": round(maxc, 3), "sample_media_ids": list(samples)[:50],
+                     "status": status, "updated_at": now},
+            "$setOnInsert": {"created_at": now}}, upsert=True)
+        if status == "pending" and len(samples) >= DISCOVERY_AUTO_MIN_COUNT and maxc >= DISCOVERY_AUTO_MIN_CONF:
+            approve_suggestion(sync_db, key, actor="auto")
+            auto.append(key)
+    return auto
+
+
 # ---------------- Public: index one media item ----------------
 def index_media(sync_db, media, pil_image):
     """Full Phase-3a index for one media doc. Writes ksi_content, ksi_evidence,
@@ -288,6 +446,10 @@ def index_media(sync_db, media, pil_image):
     else:
         sync_db.ksi_review_queue.delete_one({"media_id": media_id})
 
+    # Concept discovery: record clearly-visible concepts that are NOT yet in the ontology
+    # so the index keeps learning. High-frequency + high-confidence ones auto-approve.
+    discovered = _record_discovery(sync_db, media_id, obs.get("discovered"), concepts, syn2key)
+
     # Phase 3b: store a semantic text embedding of the item for vector search.
     confident = [concepts[k]["label"] for k, v in results.items()
                  if v["state"] in ("CONFIRMED", "PROBABLE", "POSSIBLE")]
@@ -299,7 +461,8 @@ def index_media(sync_db, media, pil_image):
         sync_db.ksi_embeddings.update_one({"media_id": media_id, "scope": "content"}, {"$set": {
             "media_id": media_id, "scope": "content", "vector": vec, "dim": len(vec),
             "text": semantic[:600], "model": own_gemini.EMBED_MODEL, "created_at": now}}, upsert=True)
-    return {"status": status, "concepts": len(results), "dna": dna, "reasons": reasons}
+    return {"status": status, "concepts": len(results), "dna": dna, "reasons": reasons,
+            "discovered": discovered}
 
 
 def _cosine(a, b):

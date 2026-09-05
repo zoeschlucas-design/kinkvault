@@ -238,6 +238,7 @@ import story_ai
 import own_gemini
 import ksi
 import scraper
+import crawler
 import discord_import
 import gdrive
 import remote_browser
@@ -1457,12 +1458,95 @@ async def scrape_scan_page(req: PageScanReq, user: dict = Depends(get_current_us
 
 @api_router.post("/scrape/import-urls")
 async def scrape_import_urls(req: PageImportReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
-    urls = [u for u in req.urls if u][:120]
+    urls = [u for u in req.urls if u][:1000]
     if not urls:
         raise HTTPException(status_code=400, detail="No items selected")
     background_tasks.add_task(_page_import_job, urls, req.cookies, req.tags or "",
                               str(user["_id"]), user["username"], bool(req.private), req.source_url)
     return {"ok": True, "queued": len(urls)}
+
+
+class CrawlReq(BaseModel):
+    url: str
+    cookies: Optional[str] = None
+    max_media: int = 10000
+    max_pages: int = 300
+    depth: int = 2
+
+
+async def _crawl_job(job_oid, url, cookies, max_media, max_pages, depth):
+    def _now():
+        return datetime.now(timezone.utc).isoformat()
+
+    async def _progress(pages, seen, found):
+        await db.crawl_jobs.update_one({"_id": job_oid}, {"$set": {
+            "pages_visited": pages, "pages_seen": seen, "found": found, "updated_at": _now()}})
+
+    async def _cancelled():
+        j = await db.crawl_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})
+        return bool(j and j.get("cancel_requested"))
+
+    cookie_header = None
+    if cookies:
+        d = await run_in_threadpool(scraper._scan_cookies, cookies)
+        if d:
+            cookie_header = "; ".join(f"{k}={v}" for k, v in d.items())
+    try:
+        res = await crawler.crawl(url, cookie_header, max_media=max_media, max_pages=max_pages,
+                                  depth=depth, should_cancel=_cancelled, on_progress=_progress)
+        status = "cancelled" if await _cancelled() else (
+            "completed" if res.get("status") in ("ok", "no_data") else "failed")
+        await db.crawl_jobs.update_one({"_id": job_oid}, {"$set": {
+            "status": status, "items": (res.get("items") or [])[:8000], "count": res.get("count", 0),
+            "title": res.get("page_title", ""), "pages_visited": res.get("pages_visited", 0),
+            "reason": res.get("reason", ""), "updated_at": _now()}})
+    except Exception as e:
+        logger.error(f"crawl job failed: {e}")
+        await db.crawl_jobs.update_one({"_id": job_oid}, {"$set": {
+            "status": "failed", "reason": str(e)[:300], "updated_at": _now()}})
+
+
+@api_router.post("/scrape/crawl")
+async def scrape_crawl_start(req: CrawlReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    """Start a deep crawl: renders + auto-scrolls each page and follows same-site
+    links (branching) to collect every image/video. Runs in the background."""
+    if not req.url.strip():
+        raise HTTPException(status_code=400, detail="Paste a page URL to crawl")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {"user_id": str(user["_id"]), "url": req.url.strip(), "status": "running",
+           "pages_visited": 0, "pages_seen": 0, "found": 0, "count": 0, "items": [],
+           "cancel_requested": False, "created_at": now, "updated_at": now}
+    res = await db.crawl_jobs.insert_one(job)
+    background_tasks.add_task(_crawl_job, res.inserted_id, req.url.strip(), req.cookies,
+                             max(1, min(req.max_media, 20000)), max(1, min(req.max_pages, 2000)),
+                             max(0, min(req.depth, 4)))
+    return {"ok": True, "job_id": str(res.inserted_id)}
+
+
+@api_router.get("/scrape/crawl/{job_id}")
+async def scrape_crawl_status(job_id: str, user: dict = Depends(get_current_user)):
+    try:
+        j = await db.crawl_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j or j.get("user_id") != str(user["_id"]):
+        raise HTTPException(status_code=404, detail="Crawl not found")
+    return {"id": job_id, "status": j.get("status"), "url": j.get("url"),
+            "pages_visited": j.get("pages_visited", 0), "pages_seen": j.get("pages_seen", 0),
+            "found": j.get("found", 0), "count": j.get("count", 0), "title": j.get("title", ""),
+            "reason": j.get("reason", ""), "items": j.get("items", [])}
+
+
+@api_router.post("/scrape/crawl/{job_id}/cancel")
+async def scrape_crawl_cancel(job_id: str, user: dict = Depends(get_current_user)):
+    try:
+        j = await db.crawl_jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        j = None
+    if not j or (j.get("user_id") != str(user["_id"]) and user.get("role") not in ("admin", "moderator")):
+        raise HTTPException(status_code=404, detail="Crawl not found")
+    await db.crawl_jobs.update_one({"_id": ObjectId(job_id)}, {"$set": {"cancel_requested": True}})
+    return {"ok": True}
 
 def _page_import_job(urls, cookies, tags, user_id, username, private, source_url):
     import shutil
@@ -2780,11 +2864,12 @@ async def ksi_stats(staff: dict = Depends(require_staff)):
     indexed = await db.ksi_content.count_documents({"status": "indexed"})
     review = await db.ksi_content.count_documents({"status": "needs_review"})
     concepts = await db.ksi_concepts.count_documents({"active": True})
+    suggestions = await db.ksi_concept_suggestions.count_documents({"status": "pending"})
     last = await db.ksi_runs.find_one(sort=[("finished_at", -1)])
     if last:
         last.pop("_id", None)
     return {"media_total": total, "ksi_indexed": indexed, "ksi_needs_review": review,
-            "ontology_concepts": concepts, "last_run": last}
+            "ontology_concepts": concepts, "pending_suggestions": suggestions, "last_run": last}
 
 
 @api_router.get("/admin/ksi/ontology")
@@ -2905,6 +2990,47 @@ async def ksi_ontology_merge(req: KsiMergeReq, staff: dict = Depends(require_sta
     await db.ksi_concepts.update_one({"_id": req.into_key}, {"$set": {"synonyms": merged_syn}})
     await db.ksi_concepts.update_one({"_id": req.from_key}, {"$set": {"active": False, "merged_into": req.into_key}})
     return {"ok": True, "into": req.into_key, "synonyms": merged_syn}
+
+
+@api_router.get("/admin/ksi/suggestions")
+async def ksi_suggestions(staff: dict = Depends(require_staff)):
+    """Concepts the index DISCOVERED in media but that aren't in the ontology yet.
+    Pending ones await approval; approved ones were auto-added (frequent + confident)."""
+    pending = await db.ksi_concept_suggestions.find({"status": "pending"}).to_list(500)
+    pending.sort(key=lambda s: (s.get("count", 0), s.get("max_confidence", 0)), reverse=True)
+    approved = await db.ksi_concept_suggestions.find(
+        {"status": "approved"}).sort("approved_at", -1).limit(30).to_list(30)
+
+    async def _thumb(s):
+        for mid in (s.get("sample_media_ids") or [])[:1]:
+            try:
+                m = await db.media.find_one({"_id": ObjectId(mid)}, {"thumb_path": 1})
+                if m and m.get("thumb_path"):
+                    return media_url(m["thumb_path"])
+            except Exception:
+                pass
+        return None
+
+    out_pending = []
+    for s in pending:
+        out_pending.append({"key": s["_id"], "label": s.get("label"), "kind": s.get("kind"),
+                            "count": s.get("count", 0), "max_confidence": s.get("max_confidence", 0),
+                            "thumb_url": await _thumb(s)})
+    out_approved = [{"key": s["_id"], "label": s.get("label"), "kind": s.get("kind"),
+                     "approved_by": s.get("approved_by")} for s in approved]
+    return {"pending": out_pending, "approved": out_approved}
+
+
+@api_router.post("/admin/ksi/suggestions/{key}/approve")
+async def ksi_suggestion_approve(key: str, staff: dict = Depends(require_staff)):
+    res = await run_in_threadpool(ksi.approve_suggestion, sync_db(), key, staff["username"])
+    return {"ok": True, **res}
+
+
+@api_router.post("/admin/ksi/suggestions/{key}/reject")
+async def ksi_suggestion_reject(key: str, staff: dict = Depends(require_staff)):
+    res = await run_in_threadpool(ksi.reject_suggestion, sync_db(), key, staff["username"])
+    return {"ok": True, **res}
 
 
 
@@ -5529,6 +5655,12 @@ async def startup():
                   "updated_at": datetime.now(timezone.utc).isoformat()}})
     if up_orphan.modified_count:
         logger.info(f"startup: cleared {up_orphan.modified_count} orphaned upscale job(s)")
+    crawl_orphan = await db.crawl_jobs.update_many(
+        {"status": "running"},
+        {"$set": {"status": "cancelled", "reason": "server restart",
+                  "updated_at": datetime.now(timezone.utc).isoformat()}})
+    if crawl_orphan.modified_count:
+        logger.info(f"startup: cleared {crawl_orphan.modified_count} orphaned crawl job(s)")
     await seed_admin()
     try:
         init_storage()

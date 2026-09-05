@@ -1237,6 +1237,7 @@ function fmtBytes(n) {
 function KsiPanel() {
   const [stats, setStats] = useState(null);
   const [review, setReview] = useState([]);
+  const [suggestions, setSuggestions] = useState({ pending: [], approved: [] });
   const [detail, setDetail] = useState(null);
   const [running, setRunning] = useState(false);
   const [query, setQuery] = useState("");
@@ -1269,6 +1270,42 @@ function KsiPanel() {
     }
   };
   const cancelRun = async () => { try { await api.post("/admin/ksi/cancel"); toast("Stopping after current item…"); } catch {} };
+
+  const rescanAll = async () => {
+    if (!window.confirm("Re-scan the ENTIRE library against the latest concepts? This re-runs AI vision on every item (uses your Gemini key) and lets older uploads pick up newly-added concepts.")) return;
+    try {
+      await api.post("/admin/ksi/reindex?all=true&only_unindexed=false");
+      toast.success("Full re-scan started — older media will pick up new concepts.");
+      setProgress({ running: true, processed: 0 });
+      pollProgress();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed to start");
+    }
+  };
+
+  const approveSuggestion = async (key) => {
+    try {
+      const { data } = await api.post(`/admin/ksi/suggestions/${key}/approve`);
+      toast.success(`Added "${data.label}" — tagged ${data.media_updated} item${data.media_updated === 1 ? "" : "s"}`);
+      loadSuggestions(); load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed");
+    }
+  };
+
+  const rejectSuggestion = async (key) => {
+    try {
+      await api.post(`/admin/ksi/suggestions/${key}/reject`);
+      toast("Suggestion dismissed");
+      loadSuggestions();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed");
+    }
+  };
+
+  const loadSuggestions = () => {
+    api.get("/admin/ksi/suggestions").then(({ data }) => setSuggestions(data || { pending: [], approved: [] })).catch(() => {});
+  };
 
   const purgeTags = async () => {
     if (!window.confirm("Permanently delete ALL legacy tags from every media item? KSI evidence already imported is kept. This cannot be undone.")) return;
@@ -1321,6 +1358,7 @@ function KsiPanel() {
   const load = () => {
     api.get("/admin/ksi/stats").then(({ data }) => setStats(data)).catch(() => {});
     api.get("/admin/ksi/review").then(({ data }) => setReview(data || [])).catch(() => {});
+    loadSuggestions();
   };
   useEffect(load, []);
 
@@ -1359,16 +1397,17 @@ function KsiPanel() {
       <div className="flex items-center gap-3 mb-2">
         <Network className="text-[#00E5FF]" size={24} />
         <h2 className="font-heading text-2xl uppercase tracking-tight text-white">KinkVault Semantic Index</h2>
-        <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full">shadow · phase 3a</span>
+        <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full">phase 4 · learning</span>
       </div>
-      <p className="text-[#A1A1AA] text-sm mb-5">Evidence-weighted concepts with confidence, roles and contradictions — runs alongside your existing tags without changing them. Every concept is explainable ("Why was this tagged?").</p>
+      <p className="text-[#A1A1AA] text-sm mb-5">Evidence-weighted concepts with confidence, roles and contradictions — every tag is explainable ("Why was this tagged?"). The index also <span className="text-white">discovers new concepts</span> it sees in your media: frequent, confident ones are added automatically, the rest wait for your approval below.</p>
 
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5" data-testid="ksi-stats">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5" data-testid="ksi-stats">
           <S label="Media total" value={stats.media_total} />
           <S label="KSI indexed" value={stats.ksi_indexed} color="#31A24C" />
           <S label="Needs review" value={stats.ksi_needs_review} color="#F1A817" />
           <S label="Ontology concepts" value={stats.ontology_concepts} color="#00E5FF" />
+          <S label="New suggestions" value={stats.pending_suggestions ?? 0} color="#A855F7" />
         </div>
       )}
 
@@ -1379,7 +1418,11 @@ function KsiPanel() {
         </button>
         <button data-testid="ksi-run-all-btn" onClick={runAll} disabled={progress?.running}
           className="flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50">
-          <Network size={16} /> Index entire library
+          <Network size={16} /> Index new items
+        </button>
+        <button data-testid="ksi-rescan-btn" onClick={rescanAll} disabled={progress?.running}
+          className="flex items-center gap-2 bg-[#141414] border border-[#A855F7]/40 text-[#A855F7] font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#A855F7]/10 transition-colors disabled:opacity-50">
+          <Network size={16} /> Re-scan for new concepts
         </button>
         <button data-testid="ksi-purge-tags-btn" onClick={purgeTags}
           className="flex items-center gap-2 text-[#E60023] border border-[#E60023]/40 px-4 py-3 rounded-xl text-xs font-semibold hover:bg-[#E60023]/10">
@@ -1418,6 +1461,44 @@ function KsiPanel() {
           {results.count === 0 && <p className="text-[#52525B] text-xs">No indexed matches yet — index more items first.</p>}
         </div>
       )}
+
+      <div className="mb-6 bg-[#0A0A0A] border border-[#A855F7]/25 rounded-2xl p-4" data-testid="ksi-suggestions">
+        <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-1 flex items-center gap-2">
+          <Sparkles size={15} className="text-[#A855F7]" /> Discovered concepts ({suggestions.pending.length})
+        </h3>
+        <p className="text-[#52525B] text-[11px] font-mono mb-3">Concepts the AI spotted that aren't in the ontology yet. Approve to add them (and back-tag every item they were seen on) or dismiss.</p>
+        {suggestions.pending.length === 0 ? (
+          <p className="text-[#52525B] text-xs font-mono" data-testid="ksi-suggestions-empty">Nothing new discovered yet — index or re-scan media and fresh concepts will surface here.</p>
+        ) : (
+          <div className="flex flex-col gap-2 max-h-[360px] overflow-y-auto">
+            {suggestions.pending.map((s) => (
+              <div key={s.key} data-testid={`ksi-suggestion-${s.key}`} className="flex items-center gap-3 bg-[#141414] border border-[#1C1C1F] rounded-xl px-3 py-2">
+                {s.thumb_url ? (
+                  <img src={mediaSrc(s.thumb_url)} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0 bg-black" />
+                ) : (
+                  <span className="w-10 h-10 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/30 flex items-center justify-center shrink-0"><Sparkles size={16} className="text-[#A855F7]" /></span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-white text-sm font-semibold truncate">{s.label} <span className="text-[#52525B] font-mono text-[10px] uppercase">· {s.kind}</span></p>
+                  <p className="text-[#8A8D91] text-[11px] font-mono">seen on {s.count} item{s.count === 1 ? "" : "s"} · peak {Math.round((s.max_confidence || 0) * 100)}%</p>
+                </div>
+                <button data-testid={`ksi-suggestion-approve-${s.key}`} onClick={() => approveSuggestion(s.key)} title="Add to ontology" className="flex items-center gap-1 text-[#31A24C] border border-[#31A24C]/40 hover:bg-[#31A24C]/15 rounded-lg px-2.5 py-1.5 text-xs font-semibold"><Check size={13} /> Add</button>
+                <button data-testid={`ksi-suggestion-reject-${s.key}`} onClick={() => rejectSuggestion(s.key)} title="Dismiss" className="text-[#E60023] hover:bg-[#E60023]/15 rounded-lg p-1.5"><X size={14} /></button>
+              </div>
+            ))}
+          </div>
+        )}
+        {suggestions.approved.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-white/[0.06]">
+            <p className="text-[#52525B] text-[11px] font-mono mb-2">Recently auto-added:</p>
+            <div className="flex flex-wrap gap-1.5">
+              {suggestions.approved.map((s) => (
+                <span key={s.key} className="text-[11px] text-[#31A24C] bg-[#31A24C]/10 border border-[#31A24C]/25 px-2 py-0.5 rounded-full">{s.label}{s.approved_by === "auto" ? " ·auto" : ""}</span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
 
       <form onSubmit={addConcept} className="flex flex-wrap gap-2 mb-6 items-end bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-ontology-form">
         <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Concept key</label>
