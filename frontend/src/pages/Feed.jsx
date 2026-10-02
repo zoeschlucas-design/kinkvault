@@ -5,10 +5,14 @@ import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
 import MediaRail from "../components/MediaRail";
 import { RightRail } from "../components/Layout";
-import { Loader2, ImagePlus, Link2, Sparkles, Flame, Clock, Play, Heart, Layers, ArrowRight } from "lucide-react";
+import { Loader2, ImagePlus, Link2, Sparkles, Flame, Clock, Play, Heart, Layers, ArrowRight, Network } from "lucide-react";
 
 const PAGE = 8;
 const FEED_CACHE = { items: null, hasMore: true, seen: [], scrollY: 0 };
+const KIND_ACCENT = {
+  material: "#00E5FF", footwear: "#F1A817", attire: "#A855F7", headwear: "#EC4899",
+  body: "#31A24C", presentation: "#0066FF", environment: "#14B8A6", action: "#E60023", object: "#F97316",
+};
 
 function HeroSpotlight({ item }) {
   if (!item) return null;
@@ -54,10 +58,12 @@ function HomeRails() {
   const [popular, setPopular] = useState([]);
   const [recent, setRecent] = useState([]);
   const [recs, setRecs] = useState([]);
+  const [collections, setCollections] = useState([]);
 
   useEffect(() => {
     api.get("/media", { params: { sort: "popular", limit: 20 } }).then(({ data }) => setPopular(data || [])).catch(() => {});
     api.get("/media", { params: { sort: "recent", limit: 20 } }).then(({ data }) => setRecent(data || [])).catch(() => {});
+    api.get("/home/collections", { params: { limit: 6, per: 14 } }).then(({ data }) => setCollections(data.collections || [])).catch(() => {});
     if (user) api.get("/recommendations", { params: { limit: 18 } }).then(({ data }) => setRecs(data || [])).catch(() => {});
   }, [user]);
 
@@ -94,6 +100,17 @@ function HomeRails() {
         testid="rail-fresh"
         cta={<Link to="/explore?sort=recent" data-testid="rail-fresh-more" className="hidden sm:inline text-xs font-mono uppercase tracking-wider text-[#6B7280] hover:text-white mr-1 transition-colors">See all</Link>}
       />
+      {collections.map((col) => (
+        <MediaRail
+          key={col.key}
+          title={col.label}
+          icon={Network}
+          accent={KIND_ACCENT[col.kind] || "#0066FF"}
+          items={col.items}
+          testid={`rail-concept-${col.key}`}
+          cta={<Link to={`/c/${col.key}`} data-testid={`rail-concept-more-${col.key}`} className="hidden sm:inline text-xs font-mono uppercase tracking-wider text-[#6B7280] hover:text-white mr-1 transition-colors">See all</Link>}
+        />
+      ))}
     </div>
   );
 }

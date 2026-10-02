@@ -35,26 +35,27 @@ export default function Stories() {
   useEffect(() => { load(); }, [sort, activeCat]); // eslint-disable-line
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="stories-page">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <div className="flex items-center gap-3">
-            <BookOpen className="text-[#00E5FF]" size={30} />
-            <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Stories</h1>
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-16" data-testid="stories-page">
+      <div className="relative rounded-3xl overflow-hidden mb-6 border border-white/[0.08] bg-gradient-to-br from-[#00E5FF]/15 via-[#0F1117] to-[#0066FF]/15 p-7 sm:p-9">
+        <div className="absolute -right-12 -top-14 w-64 h-64 rounded-full bg-[#00E5FF]/10 blur-3xl pointer-events-none" />
+        <div className="relative flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[#00E5FF] mb-3"><BookOpen size={13} /> Fiction &amp; Histories</span>
+            <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Stories</h1>
+            <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Erotic fiction &amp; personal histories — a living archive of queer voices. Every submission is AI-scanned and tagged.</p>
           </div>
-          <p className="text-[#A1A1AA] text-sm mt-2 max-w-2xl">Erotic fiction &amp; personal histories — a living archive of queer voices. Every submission is AI-scanned and tagged.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {isStaff && (
-            <Link to="/admin/stories" data-testid="stories-review-link" className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#F1A817]/40 text-[#F1A817] hover:bg-[#F1A817]/10 font-semibold text-sm transition-colors">
-              <ShieldCheck size={16} /> Review queue
-            </Link>
-          )}
-          {user && (
-            <Link to="/stories/upload" data-testid="stories-write-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs hover:bg-[#00c9e0] transition-colors">
-              <PenLine size={16} /> Add a story
-            </Link>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {isStaff && (
+              <Link to="/admin/stories" data-testid="stories-review-link" className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#F1A817]/40 text-[#F1A817] hover:bg-[#F1A817]/10 font-semibold text-sm transition-colors">
+                <ShieldCheck size={16} /> Review queue
+              </Link>
+            )}
+            {user && (
+              <Link to="/stories/upload" data-testid="stories-write-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs hover:bg-[#00c9e0] transition-colors">
+                <PenLine size={16} /> Add a story
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 

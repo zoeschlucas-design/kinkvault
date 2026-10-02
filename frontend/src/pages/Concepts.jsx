@@ -34,12 +34,15 @@ export default function Concepts() {
   const kinds = Object.keys(grouped).sort();
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="concepts-page">
-      <div className="flex items-center gap-3 mb-1">
-        <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#00E5FF]/12 border border-[#00E5FF]/25"><Network size={20} className="text-[#00E5FF]" /></span>
-        <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Concepts</h1>
+    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-16" data-testid="concepts-page">
+      <div className="relative rounded-3xl overflow-hidden mb-8 border border-white/[0.08] bg-gradient-to-br from-[#0066FF]/20 via-[#0F1117] to-[#00E5FF]/10 p-7 sm:p-10">
+        <div className="absolute -right-12 -top-12 w-60 h-60 rounded-full bg-[#00E5FF]/10 blur-3xl pointer-events-none" />
+        <div className="relative">
+          <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[#00E5FF] mb-3"><Network size={13} /> Semantic Index</span>
+          <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Concepts</h1>
+          <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Every concept the Semantic Index understands. Tap one to browse everything mathematically linked to it.</p>
+        </div>
       </div>
-      <p className="text-[#A1A1AA] text-sm mb-6">Every concept the Semantic Index understands. Tap one to browse everything mathematically linked to it.</p>
 
       <div className="relative max-w-md mb-10">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" />

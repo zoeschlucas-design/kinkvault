@@ -3063,6 +3063,45 @@ async def concept_page(key: str, request: Request):
                         "synonyms": concept.get("synonyms", [])}, "items": items, "count": len(items)}
 
 
+@api_router.get("/home/collections")
+async def home_collections(request: Request, limit: int = 6, per: int = 14):
+    """Top KSI concepts as Netflix-style themed rows for the Home page."""
+    cu = await optional_user(request)
+    states = {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}
+    concepts = await db.ksi_concepts.find({"active": True}).to_list(1000)
+    scored = []
+    for d in concepts:
+        cnt = await db.ksi_content_concept.count_documents({"concept_key": d["_id"], "state": states})
+        if cnt >= 2:
+            scored.append((cnt, d))
+    scored.sort(key=lambda x: -x[0])
+    out = []
+    for cnt, d in scored[: max(1, min(limit, 10))]:
+        ccs = await db.ksi_content_concept.find(
+            {"concept_key": d["_id"], "state": states}
+        ).sort("confidence", -1).limit(per * 3).to_list(per * 3)
+        docs, seen = [], set()
+        for cc in ccs:
+            mid = cc["media_id"]
+            if mid in seen:
+                continue
+            seen.add(mid)
+            try:
+                md = await db.media.find_one({"_id": ObjectId(mid), "is_deleted": {"$ne": True},
+                                              "is_private": {"$ne": True}})
+            except Exception:
+                md = None
+            if md:
+                docs.append(md)
+            if len(docs) >= per:
+                break
+        if len(docs) < 2:
+            continue
+        items = await _attach_liked(docs, cu)
+        out.append({"key": d["_id"], "label": d["label"], "kind": d["kind"], "count": cnt, "items": items})
+    return {"collections": out}
+
+
 @api_router.get("/admin/ksi/stats")
 async def ksi_stats(staff: dict = Depends(require_staff)):
     total = await db.media.count_documents({"is_deleted": {"$ne": True}})
