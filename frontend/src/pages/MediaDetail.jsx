@@ -163,12 +163,13 @@ export default function MediaDetail() {
       <meta property="og:title" content={media.title} />
       <meta property="og:description" content={seoDesc?.slice(0, 160)} />
       {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
-      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-wider mb-5 transition-colors" data-testid="back-btn">
-        <ArrowLeft size={15} /> Back
+      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-[0.2em] mb-5 transition-colors group" data-testid="back-btn">
+        <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back to the archive
       </button>
 
       <div className="grid lg:grid-cols-[1.7fr_1fr] gap-6 items-start">
-        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-white/10 shadow-[0_30px_80px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative">
+        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-white/10 shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative">
+          <div className="pointer-events-none absolute inset-0 z-[5] opacity-70" style={{ boxShadow: "inset 0 0 120px 20px rgba(0,0,0,0.65)" }} />
           {media.is_private && canEdit && (
             <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#0066FF]/90 backdrop-blur-md text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
               <Lock size={13} /> Private draft — only you can see this
@@ -230,7 +231,12 @@ export default function MediaDetail() {
           )}
 
           {!editing && (
-            <div className="flex flex-wrap gap-2 mb-5 items-center">
+            <div className="mb-5">
+              <div className="flex items-center gap-3 mb-3">
+                <span className="h-px w-8 bg-[#00E5FF]/70" />
+                <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">Semantic Index</span>
+              </div>
+              <div className="flex flex-wrap gap-2 items-center">
               {media.category && (
                 <span data-testid="detail-category" className="rounded-full border border-[#a78bfa]/40 bg-[#a78bfa]/10 px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
               )}
@@ -252,6 +258,7 @@ export default function MediaDetail() {
                   {upscaling ? <Loader2 size={11} className="animate-spin" /> : <Maximize2 size={11} />} {upscaling ? "Upscaling…" : "Upscale"}
                 </button>
               )}
+            </div>
             </div>
           )}
 
@@ -283,9 +290,12 @@ export default function MediaDetail() {
       </div>
 
       {related.length > 0 && (
-        <section className="mt-12" data-testid="related-section">
-          <h2 className="font-heading uppercase text-2xl tracking-tight text-white mb-1">More like this</h2>
-          <p className="text-[#52525B] font-mono text-[11px] uppercase tracking-wider mb-5">Recommended from shared tags, category &amp; content</p>
+        <section className="mt-16" data-testid="related-section">
+          <div className="flex items-center gap-3 mb-5">
+            <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">You may also like</span>
+            <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
+          </div>
+          <h2 className="font-heading uppercase text-2xl tracking-tight text-white mb-6">More like this</h2>
           <div className="columns-2 sm:columns-3 lg:columns-4 gap-3 [column-fill:_balance]">
             {related.map((m) => (
               <div key={m.id} className="mb-3 break-inside-avoid" data-testid={`related-item-${m.id}`}>

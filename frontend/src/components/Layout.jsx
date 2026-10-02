@@ -62,13 +62,19 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
       {({ isActive }) => (
         <>
           <span
-            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-6 rounded-full transition-opacity duration-200"
-            style={{ background: accent, boxShadow: `0 0 10px ${accent}`, opacity: isActive ? 1 : 0 }}
+            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-7 rounded-full transition-all duration-300"
+            style={{ background: accent, boxShadow: `0 0 12px ${accent}`, opacity: isActive ? 1 : 0 }}
           />
-          <span className="w-9 h-9 rounded-xl flex items-center justify-center transition-transform duration-200 group-hover:scale-110" style={{ background: `${accent}1F`, border: `1px solid ${accent}2A` }}>
-            <Icon size={19} style={{ color: accent }} />
+          <span
+            className="w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 group-hover:scale-110"
+            style={isActive
+              ? { background: `linear-gradient(135deg, ${accent}, ${accent}99)`, boxShadow: `0 6px 18px -6px ${accent}` }
+              : { background: `${accent}14`, border: `1px solid ${accent}26` }}
+          >
+            <Icon size={19} style={{ color: isActive ? "#fff" : accent }} />
           </span>
-          <span className={`font-medium text-[15px] transition-colors ${isActive ? "text-white" : "text-[#D4D4D8] group-hover:text-white"}`}>{label}</span>
+          <span className={`font-semibold text-[15px] tracking-tight transition-colors ${isActive ? "text-white" : "text-[#C9CAD1] group-hover:text-white"}`}>{label}</span>
+          {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />}
         </>
       )}
     </NavLink>
@@ -82,33 +88,43 @@ function LeftSidebar({ onNavigate }) {
     api.get("/tags/popular", { params: { limit: 8 } }).then(({ data }) => setTags(data)).catch(() => {});
   }, []);
   return (
-    <nav className="flex flex-col gap-1 px-2 py-4">
+    <nav className="flex flex-col gap-1 px-3 py-5">
       {user && (
         <SidebarItem to={`/u/${user.username}`} icon={User} label={user.display_name || user.username} testid="sidebar-profile" accent="#0066FF" onClick={onNavigate} />
       )}
+
+      <NavSection label="Discover" />
       <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
       {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" accent="#00E5FF" onClick={onNavigate} />}
+      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
+
+      <NavSection label="Archive" />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" accent="#A855F7" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
-      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
-      {user && <SidebarItem to="/create" icon={ImagePlus} label="Create with AI" testid="sidebar-create" accent="#A855F7" onClick={onNavigate} />}
-      {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
-      {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
+      {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
+
+      {user && <NavSection label="Create" />}
+      {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
+      {user && <SidebarItem to="/create" icon={ImagePlus} label="Create with AI" testid="sidebar-create" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
       {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}
+
       {user && (user.role === "admin" || user.role === "moderator") && (
-        <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" accent="#E60023" onClick={onNavigate} />
+        <>
+          <NavSection label="Admin" />
+          <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" accent="#E60023" onClick={onNavigate} />
+        </>
       )}
+
       {tags.length > 0 && (
         <>
-          <div className="h-px bg-[#1C1C1F] my-3 mx-3" />
-          <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#52525B]">Trending kinks</div>
-          <div className="flex flex-wrap gap-2 px-3 pt-1">
+          <NavSection label="Trending" />
+          <div className="flex flex-wrap gap-2 px-2 pt-1">
             {tags.map((t) => (
-              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors flex items-center gap-1">
+              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.06] text-[#D4D4D8] text-xs font-medium hover:bg-white/10 hover:text-white transition-colors flex items-center gap-1">
                 <Hash size={11} className="text-[#4599FF]" />{t.tag}
               </Link>
             ))}
@@ -116,6 +132,15 @@ function LeftSidebar({ onNavigate }) {
         </>
       )}
     </nav>
+  );
+}
+
+function NavSection({ label }) {
+  return (
+    <div className="flex items-center gap-2 px-2 mt-5 mb-1.5 first:mt-1">
+      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.3em] text-[#5a5a66]">{label}</span>
+      <span className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
+    </div>
   );
 }
 
@@ -244,12 +269,12 @@ function Header({ unread }) {
   const doLogout = async () => { await logout(); nav("/"); };
   return (
     <>
-    <header data-testid="app-header" className="sticky top-0 z-50 h-14 glass border-b border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.5)] flex items-center justify-between gap-2 px-2 sm:px-4">
+    <header data-testid="app-header" className="sticky top-3 z-50 max-w-[1560px] mx-auto mt-3 h-14 rounded-2xl glass border border-white/10 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-between gap-2 px-2 sm:px-4">
       {/* left: logo + search */}
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/5 flex items-center justify-center text-[#FFFFFF]"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
-          <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0066FF] to-[#0047B3] flex items-center justify-center shadow-[0_0_18px_rgba(0,102,255,0.45)] transition-transform duration-200 group-hover:scale-105"><Flame size={21} className="text-white" fill="white" /></span>
+          <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0066FF] to-[#00E5FF] flex items-center justify-center shadow-[0_0_22px_rgba(0,180,255,0.6)] transition-transform duration-200 group-hover:scale-105 group-hover:rotate-3"><Flame size={21} className="text-white" fill="white" /></span>
           <span className="hidden sm:inline font-heading font-black text-xl tracking-tighter text-[#FFFFFF]">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
         </Link>
         <div className="hidden sm:block max-w-[260px] w-full ml-1"><SearchBox variant="nav" /></div>
@@ -361,13 +386,15 @@ export default function Layout({ children }) {
   }, [user]);
 
   return (
-    <div className="min-h-screen bg-[#020202]">
+    <div className="min-h-screen">
       <AnnouncementBar />
       <Header unread={unread} />
       <VerifyBanner />
-      <div className="max-w-[1600px] mx-auto flex">
-        <aside className="hidden lg:block w-[300px] xl:w-[320px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar">
-          <LeftSidebar />
+      <div className="max-w-[1600px] mx-auto flex gap-0 lg:gap-4 lg:px-4">
+        <aside className="hidden lg:block w-[292px] xl:w-[312px] shrink-0 sticky top-[72px] h-[calc(100vh-5rem)] mt-3">
+          <div className="h-full rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-2xl shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.05)] overflow-y-auto custom-scrollbar">
+            <LeftSidebar />
+          </div>
         </aside>
         <main className="flex-1 min-w-0 pb-20 md:pb-8">{children}</main>
       </div>

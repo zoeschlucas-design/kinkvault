@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800;900&family=Figtree:wght@400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800;900&family=Figtree:wght@400;500;600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500;1,600;1,700&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -23,10 +23,12 @@ html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
-  background-color: var(--bg);
+  background-color: #060608;
   background-image:
-    radial-gradient(1100px 560px at 50% -8%, rgba(0, 102, 255, 0.10), transparent 60%),
-    radial-gradient(900px 520px at 100% 108%, rgba(0, 229, 255, 0.06), transparent 55%);
+    radial-gradient(1200px 700px at 78% -12%, rgba(99, 102, 241, 0.22), transparent 58%),
+    radial-gradient(1000px 640px at 8% 6%, rgba(0, 150, 255, 0.16), transparent 55%),
+    radial-gradient(1100px 760px at 100% 112%, rgba(0, 229, 255, 0.10), transparent 55%),
+    linear-gradient(180deg, #080810 0%, #060608 40%, #040406 100%);
   background-attachment: fixed;
   color: var(--text);
   font-family: 'Figtree', 'Outfit', -apple-system, sans-serif;
@@ -41,13 +43,18 @@ body::before {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: 0.035;
+  opacity: 0.05;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 ::selection { background: var(--primary); color: #fff; }
 
 .font-heading { font-family: 'Unbounded', 'Figtree', sans-serif; letter-spacing: -0.01em; font-weight: 800; }
+.font-serif { font-family: 'Playfair Display', Georgia, serif; }
+.font-serif-italic { font-family: 'Playfair Display', Georgia, serif; font-style: italic; }
+.text-bone { color: #ECE6D8; }
+.text-gold { color: #C9A227; }
+.bg-ink { background-color: #0B0A08; }
 .font-mono { font-family: 'Space Mono', monospace; }
 
 /* futuristic electric-blue glow on primary buttons, applied globally & cheaply */

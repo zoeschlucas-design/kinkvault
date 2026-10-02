@@ -138,19 +138,23 @@ export default function Explore() {
   return (
     <div className="min-h-screen">
       {showHero && (
-        <div className="border-b border-[#1C1C1F] bg-[#0A0A0A] relative overflow-hidden">
-          <div className="absolute inset-0 opacity-10" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #0066FF, transparent 50%)" }} />
+        <div className="relative overflow-hidden border-b border-white/[0.07]">
+          <div className="absolute inset-0 opacity-[0.16]" style={{ backgroundImage: "radial-gradient(60% 80% at 75% 0%, #0066FF, transparent 60%)" }} />
+          <div className="absolute inset-0 opacity-[0.10]" style={{ backgroundImage: "radial-gradient(50% 60% at 10% 100%, #00E5FF, transparent 55%)" }} />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#020202] via-[#020202]/70 to-transparent" />
           <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-16 sm:pt-28 sm:pb-24 relative">
-            <div className="font-mono text-[10px] tracking-[0.3em] text-[#0066FF] mb-4 flex items-center gap-2">
-              <Flame size={13} /> UNCENSORED · TAGGED · ENDLESS
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] backdrop-blur px-3.5 py-1.5 mb-7">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_10px_#00E5FF] animate-pulse" />
+              <span className="font-mono text-[10px] tracking-[0.25em] text-white/70 uppercase">Uncensored · Indexed · 18+</span>
             </div>
-            <h1 className="font-heading text-5xl sm:text-7xl uppercase tracking-tighter text-white leading-[0.9] max-w-3xl">
-              The wall of <span className="text-[#0066FF]">kink</span>.
+            <h1 className="font-heading text-6xl sm:text-8xl lg:text-[8.5rem] uppercase tracking-[-0.04em] leading-[0.82] text-white">
+              The wall<br />of{" "}
+              <span className="bg-gradient-to-r from-[#00E5FF] via-[#3b9cff] to-[#0066FF] bg-clip-text text-transparent">kink</span>
             </h1>
-            <p className="text-[#A1A1AA] mt-5 max-w-lg text-sm sm:text-base">
-              Upload, tag and discover gay fetish photos &amp; videos shared by the community. Search any kink — it's all indexed.
+            <p className="text-[#9aa0aa] mt-7 max-w-xl text-base sm:text-lg leading-relaxed">
+              Every photo, set and film — preserved, understood and instantly searchable. A living archive of queer erotic history. <span className="text-white/85">Preservation, not just porn.</span>
             </p>
-            <div className="mt-8">
+            <div className="mt-9 max-w-2xl">
               <SearchBox variant="hero" />
             </div>
           </div>
@@ -165,11 +169,18 @@ export default function Explore() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+        <div className="mb-5">
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">The Collection</span>
+            <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
+          </div>
+        </div>
+
+        <div className="sticky top-16 z-30 flex flex-wrap items-center justify-between gap-4 mb-8 rounded-2xl border border-white/[0.07] bg-[#0A0A0C]/80 backdrop-blur-xl px-5 py-3.5 shadow-[0_12px_34px_-14px_rgba(0,0,0,0.9)]">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
             {(q || tag) && (
-              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[#0066FF] border border-[#1C1C1F] hover:border-[#0066FF] px-3 py-1.5 transition-colors">
+              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[#00E5FF] border border-white/10 hover:border-[#00E5FF] px-3 py-1.5 rounded-full transition-colors">
                 Clear ✕
               </button>
             )}
@@ -235,24 +246,28 @@ export default function Explore() {
               <>
                 <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Your feed is empty</p>
                 <p className="text-[#52525B] text-sm mb-6">Follow some creators to see their drops here.</p>
-                <button onClick={() => setFeed("all")} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#0055CC] transition-colors">Explore creators</button>
+                <button onClick={() => setFeed("all")} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Explore creators</button>
               </>
             ) : (
               <>
-                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Nothing here yet</p>
-                <p className="text-[#52525B] text-sm mb-6">Be the first to drop something.</p>
-                <Link to="/upload" className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#0055CC] transition-colors">Upload Media</Link>
+                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Nothing archived yet</p>
+                <p className="text-[#52525B] text-sm mb-6">Be the first to preserve something.</p>
+                <Link to="/upload" className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Upload Media</Link>
               </>
             )}
           </div>
         ) : (
           <>
-            <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="media-grid">
+            <div className="columns-2 md:columns-3 lg:columns-4 gap-3 sm:gap-5" data-testid="media-grid">
               {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
               {loadingMore && <Loader2 className="animate-spin text-[#0066FF]" size={24} />}
-              {!hasMore && <span className="font-mono text-[10px] uppercase tracking-widest text-[#2A2A2E]">— end of the wall —</span>}
+              {!hasMore && (
+                <span className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.3em] text-[#3a3a3e]">
+                  <span className="h-px w-8 bg-[#D4AF37]/40" /> end of the archive <span className="h-px w-8 bg-[#D4AF37]/40" />
+                </span>
+              )}
             </div>
           </>
         )}
@@ -267,8 +282,8 @@ function Filter({ active, onClick, children, testid }) {
       data-testid={testid}
       onClick={onClick}
       aria-pressed={active}
-      className={`flex items-center gap-1.5 px-3 py-2 font-heading uppercase tracking-widest text-xs transition-colors border ${
-        active ? "bg-white text-black border-white" : "bg-transparent text-[#A1A1AA] border-[#1C1C1F] hover:text-white hover:border-[#2A2A2E]"
+      className={`flex items-center gap-1.5 px-4 py-2 rounded-full font-heading uppercase tracking-widest text-xs transition-all border ${
+        active ? "bg-white text-black border-white shadow-[0_4px_16px_rgba(255,255,255,0.15)]" : "bg-white/[0.03] text-[#A1A1AA] border-white/10 hover:text-white hover:border-white/25 hover:-translate-y-0.5"
       }`}
     >
       {children}
