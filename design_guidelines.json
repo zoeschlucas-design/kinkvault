@@ -1,160 +1,166 @@
 {
-  "project_name": "KinkVault",
-  "app_tagline": "A living archive of queer erotic history: preservation, not just porn.",
-  "design_archetype": "LUXURY & SWISS HYBRID / GALLERY-MUSEUM EDITORIAL",
-  "visual_mood": "Cinematic, museum-grade, dark-void archival, highly structured yet sensual and tactile",
-  "file_type_convention": "JavaScript (.js / .jsx)",
-  
+  "archetype": "Facebook x Netflix x Pinterest Hybrid - Contemporary Social Media Archive",
+  "visual_mood_statement": "A bold, modern adult archive platform designed as a high-octane hybrid of Facebook's social app shell (left navigation bar, center interactive feed, right community/trending rail), Netflix's cinematic dark theater canvas with horizontal themed carousels and immersive hero spotlights, and Pinterest's dynamic masonry walls for exploratory discovery. It intentionally rejects museum-grade serif stiffness and generic glowing aurora glassmorphism in favor of a crisp, tactile, obsidian-and-crimson visual language that balances erotic liberation with archival dignity.",
+  "design_principles": [
+    "Fusion over Imitation: Synthesize social feeds, video streaming carousels, and masonry boards into a unified app shell.",
+    "Obsidian Canvas First: Pure dark mode (#08090C) keeps media vibrant and maintains total privacy and low light comfort.",
+    "Tactile High-Density Cards: 1px micro-borders, subtle scale-on-hover, and instant metadata overlays on image tiles.",
+    "Tactical Typography: Bold geometric sans-serif for headings (Outfit / Space Grotesk) and pristine body sans (Plus Jakarta Sans) with tight tracking.",
+    "Emotion-Driven Accents: Velvet Crimson (#FF1E56) for primary media actions, Electric Indigo (#6366F1) for AI KSI semantic features, and Neon Amber (#FFB800) for archival badges."
+  ],
   "colors": {
-    "theme_mode": "dark_only",
-    "backgrounds": {
-      "base": "#020202",
-      "surface_card": "#0A0A0A",
-      "surface_elevated": "#121214",
-      "surface_overlay": "#18181B",
-      "modal_backdrop": "rgba(0, 0, 0, 0.88)"
+    "mode": "dark_only",
+    "theme_tokens": {
+      "--bg-canvas": "#08090C",
+      "--bg-surface": "#0F1117",
+      "--bg-surface-elevated": "#161922",
+      "--bg-surface-hover": "#1E2230",
+      "--border-subtle": "rgba(255, 255, 255, 0.08)",
+      "--border-medium": "rgba(255, 255, 255, 0.16)",
+      "--border-accent": "rgba(255, 30, 86, 0.4)",
+      "--text-primary": "#F3F4F6",
+      "--text-secondary": "#9CA3AF",
+      "--text-muted": "#6B7280",
+      "--accent-primary": "#FF1E56",
+      "--accent-primary-hover": "#E0174A",
+      "--accent-secondary": "#6366F1",
+      "--accent-secondary-hover": "#4F46E5",
+      "--accent-ai-ksi": "#00E5FF",
+      "--accent-warning": "#FFB800",
+      "--accent-success": "#10B981",
+      "--accent-danger": "#EF4444"
     },
-    "accents": {
-      "primary": "#0066FF",
-      "primary_hover": "#0055CC",
-      "primary_glow": "rgba(0, 102, 255, 0.35)",
-      "neon_cyan": "#00E5FF",
-      "neon_cyan_glow": "rgba(0, 229, 255, 0.25)",
-      "warning_amber": "#F59E0B",
-      "destructive_crimson": "#E11D48",
-      "archival_gold": "#D4AF37"
-    },
-    "neutrals": {
-      "text_primary": "#FFFFFF",
-      "text_secondary": "#A1A1AA",
-      "text_muted": "#71717A",
-      "border_subtle": "rgba(255, 255, 255, 0.08)",
-      "border_medium": "rgba(255, 255, 255, 0.16)",
-      "hairline_gradient": "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent)"
-    },
-    "forbidden_colors": [
-      "#7351B7",
-      "#1B93A4",
-      "pure #000000 flat rectangles without inset bevels or subtle borders",
-      "light/bright white global backgrounds"
-    ]
+    "guidelines": "Never use pure #000000 or full-bleed bright gradients. Use dark charcoal surfaces with 1px border highlights (`border-white/10`). Primary actions use Crimson Velvet (#FF1E56). AI semantic indexing and KSI tags use Electric Cyan/Indigo. Badges and warnings use Neon Amber (#FFB800)."
   },
-
   "typography": {
-    "font_families": {
-      "display_heading": "Unbounded, Outfit, sans-serif",
-      "body_ui": "Figtree, Outfit, -apple-system, sans-serif",
-      "mono_labels": "Space Mono, monospace",
-      "serif_editorial": "Cormorant Garamond, Georgia, serif (optional for Stories reader & museum collection intros)"
+    "heading_font": "Outfit, sans-serif",
+    "body_font": "Plus Jakarta Sans, sans-serif",
+    "mono_font": "JetBrains Mono, monospace",
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-none",
+      "h2": "text-2xl sm:text-3xl font-bold tracking-tight",
+      "h3": "text-xl sm:text-2xl font-semibold tracking-tight",
+      "h4_card_title": "text-base sm:text-lg font-bold tracking-normal",
+      "body_base": "text-base leading-relaxed text-gray-300",
+      "body_sm": "text-sm leading-normal text-gray-400",
+      "label_overline": "text-xs font-mono uppercase tracking-widest text-gray-400"
     },
-    "scale": {
-      "h1_hero": "text-4xl sm:text-5xl lg:text-6xl tracking-tight font-extrabold leading-none",
-      "h2_section": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-bold leading-tight",
-      "h3_subsection": "text-xl sm:text-2xl font-semibold tracking-tight",
-      "h4_card_title": "text-lg sm:text-xl font-medium tracking-snug",
-      "body_text": "text-base leading-relaxed text-zinc-300",
-      "small_text": "text-sm text-zinc-400",
-      "label_mono": "font-mono text-[11px] uppercase tracking-[0.2em] font-bold text-[#00E5FF]"
+    "rules": "FORBIDDEN fonts for headings: Inter, Roboto, Times New Roman, Garamond, Playfair. Headings must use Outfit with tight letter spacing (`tracking-tight`). Overlines and KSI metadata tags must use JetBrains Mono in uppercase."
+  },
+  "layout_architecture": {
+    "app_shell": "3-Column Social-Archive Shell (Facebook layout structure)",
+    "left_sidebar": {
+      "width": "w-64 xl:w-72",
+      "type": "Persistent fixed navigation drawer on desktop",
+      "contents": "Brand Logo (KinkVault with KSI status indicator), Navigation links (Home, Explore, For You, Concepts, Stories, AI Create, Upload, Import URL, Saved, Profile, Admin), Quick Collections list, User mini-profile summary."
     },
-    "typesetting_rules": [
-      "Headings (H1/H2) must use tight letter-spacing: tracking-tight or tracking-tighter.",
-      "Overlines and metadata tags MUST be uppercase, tiny, with font-mono and tracking-[0.2em].",
-      "Paragraphs in Stories view MUST have comfortable line-height (leading-relaxed or leading-loose) and constrained max-width (max-w-2xl or max-w-3xl) for optimal legibility."
+    "center_feed_column": {
+      "width": "flex-1 max-w-4xl mx-auto px-4 py-6",
+      "type": "Scrollable central content area",
+      "contents": "Marquee Announcement bar at top, Hero spotlight carousel or Create post prompt, Feeding tabs/filters, Story carousels, and main media cards."
+    },
+    "right_sidebar": {
+      "width": "w-80 xl:w-96 hidden lg:block",
+      "type": "Persistent contextual rail",
+      "contents": "KSI Trending Kinks/Ontology list, AI Discover suggestions, Featured Curators/Queer Historians to follow, Ad Banner slot, and Quick Archive statistics."
+    },
+    "mobile_navigation": "Sticky top bar with search and notification bell + Bottom fixed tab bar (Home, Explore, Create/Upload +, Stories, Profile)."
+  },
+  "page_blueprints": {
+    "AgeGate": "Full-screen dark modal overlay (18+ Age Gate) with obsidian backdrop (#08090C), high-contrast warning banner, age confirmation checkboxes, disclaimers, and smooth entry CTA.",
+    "Feed_Home": "Facebook x Netflix synthesis: Central column features a Netflix-style Hero Spotlight for curated historic sets, horizontal themed rails ('Leather Archival Series', 'Rubber & Synthetic History', 'Queer Erotic Fiction Highlights'), followed by a central Facebook-style social feed with user posts, comments, and KSI concept chips.",
+    "Explore": "Pinterest-style Masonry Grid wall with sticky category filter pill bar (All, Photo, Multi-Photo Set, Video, Fiction, Archival Documents). Dynamic 2/3/4-column fluid layout with instant hover media preview overlay and quick 'Save to Collection' pin button.",
+    "MediaDetail": "Netflix-style theater layout with prominent media player or swipeable photo set carousel, horizontal thumbnail strip, collapsible right-side AI Semantic Indexing (KSI) panel detailing AI vision embeddings, concept hierarchy, confidence scores, curator notes, and threaded Facebook-style comment system.",
+    "ForYou": "AI-personalized feed with top 'Interest Tuning' tag slider bar, section headers explaining recommendation triggers ('Recommended because you saved Leather History'), and mixed media card stream.",
+    "Concepts": "Directory of KSI Ontology topics displayed as a hybrid Pinterest grid of concept cards with cover art, video preview, item counts, and hierarchical child tags.",
+    "ConceptPage": "Cinematic header hero image for the specific concept (e.g. 'Bondage Archival 1970-1990') with description and related sub-concepts, leading into a Pinterest masonry grid of tagged media.",
+    "Stories": "Editorial reader hub with featured fiction spotlight, filtering by length/kink, grid of story cards with reader progress indicators, estimated read time, and writer badges.",
+    "StoryReader": "Distraction-free dark mode reader view with adjustable typography controls (font size, line spacing, reading width), floating progress bar, bookmark action, and author bio card.",
+    "Upload": "Interactive drag-and-drop media upload wizard with live thumbnail processing, automated KSI AI tagging preview, content safety status, and batch metadata editor.",
+    "ImportUrl": "Deep crawler importer tool with target URL input, live progress step timeline (Fetching page -> Extracting media -> AI Scanning -> R2 Storage), preview drawer, and auto-tagging options.",
+    "AiCreate": "AI prompt playground for generating erotic historical fiction or concept art, model selector (Gemini/KSI Engine), style presets, and live generation queue.",
+    "Profile": "Curator profile header with full-width banner, avatar with verified archivist badge, stats summary (Uploads, Collections, Followers), bio, and tabbed view (Uploaded, Saved Sets, Custom Collections).",
+    "Admin": "Data-dense command center with top KPI summary cards, KSI Ontology approval queue, content safety moderation table with live actions, import job queues, and systemic health metrics.",
+    "Auth": "Sleek tabbed sign-in/sign-up card centered over a dimmed media collage background with social login buttons and clear 18+ agreement.",
+    "About": "Interactive mission manifesto highlighting queer erotic preservation, KSI semantic engine architecture, community guidelines, and contributor links."
+  },
+  "component_specifications": {
+    "MediaCard": {
+      "container": "relative group overflow-hidden rounded-xl bg-surface border border-white/10 hover:border-accent-primary/50 transition-all duration-300 shadow-lg hover:-translate-y-1",
+      "aspect_ratio": "aspect-[4/5] or aspect-video depending on layout view",
+      "badge": "absolute top-3 left-3 px-2 py-1 rounded-md bg-black/60 backdrop-blur-md text-xs font-mono text-white flex items-center gap-1 border border-white/20",
+      "overlay": "absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 p-4 flex flex-col justify-end"
+    },
+    "PostCard": {
+      "container": "rounded-xl bg-surface border border-white/10 p-4 space-y-4 shadow-md",
+      "header": "flex items-center justify-between gap-3",
+      "content": "text-base text-gray-200 space-y-3",
+      "actions": "flex items-center justify-between pt-3 border-t border-white/10 text-sm text-gray-400"
+    },
+    "StoryCard": {
+      "container": "rounded-xl bg-surface border border-white/10 p-5 flex flex-col justify-between hover:border-accent-secondary/50 transition-all group",
+      "tags": "flex flex-wrap gap-1.5 my-3",
+      "meta": "flex items-center justify-between text-xs font-mono text-gray-400 pt-3 border-t border-white/5"
+    },
+    "CategoryPill": {
+      "active": "bg-accent-primary text-white font-semibold shadow-md shadow-accent-primary/20 rounded-full px-4 py-1.5 text-sm transition-all",
+      "inactive": "bg-surface-elevated text-gray-400 hover:text-white hover:bg-surface-hover rounded-full px-4 py-1.5 text-sm border border-white/10 transition-all"
+    },
+    "Buttons": {
+      "primary": "bg-accent-primary hover:bg-accent-primary-hover text-white font-bold rounded-lg px-5 py-2.5 transition-all shadow-md active:scale-[0.98] flex items-center justify-center gap-2",
+      "secondary": "bg-surface-elevated hover:bg-surface-hover text-gray-200 border border-white/10 font-medium rounded-lg px-4 py-2 transition-all flex items-center justify-center gap-2",
+      "ai_ksi": "bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold rounded-lg px-4 py-2 transition-all shadow-lg flex items-center justify-center gap-2"
+    },
+    "Inputs": {
+      "field": "bg-surface-elevated border border-white/10 focus:border-accent-primary focus:ring-1 focus:ring-accent-primary text-white rounded-lg px-4 py-2.5 outline-none transition-all placeholder:text-gray-500"
+    }
+  },
+  "motion_and_interactions": {
+    "scroll_behavior": "Smooth native scrolling with Lenis optimization where applicable; horizontal carousels with smooth touch-swipe and pagination controls.",
+    "hover_states": "Micro-transform lifts (-2px to -4px) with subtle border color transitions and image zoom (scale-105).",
+    "page_transitions": "Staggered fade-in and scale-in entrance animations for grid items using Framer Motion.",
+    "accessibility": "Respect prefers-reduced-motion media query by disabling scale and translate transitions for sensitive users."
+  },
+  "pwa_and_mobile_rules": {
+    "viewport_padding": "Bottom padding pb-20 on mobile to avoid content occlusion by the bottom fixed tab bar.",
+    "touch_targets": "Minimum 44x44px touch target sizes for all primary mobile navigation items and action buttons.",
+    "offline_ready": "Responsive full-screen mobile shell with offline indicators and cached image support."
+  },
+  "forbidden_anti_patterns": [
+    "DO NOT use serif font families (Playfair, Garamond, Times) for headings or body.",
+    "DO NOT use light mode or full white backgrounds.",
+    "DO NOT use default Vercel-style clean white sans layouts or corporate blues.",
+    "DO NOT use full-screen dark gradient backgrounds with muddy blue glassmorphism.",
+    "DO NOT omit data-testid attributes on interactive components.",
+    "DO NOT use generic centered empty screens without social or archival context."
+  ],
+  "data_testid_conventions": {
+    "rule": "Every button, link, input, card, dropdown, tab, and notification badge MUST include kebab-case data-testid.",
+    "examples": [
+      "data-testid=\"age-gate-accept-button\"",
+      "data-testid=\"nav-link-home\"",
+      "data-testid=\"nav-link-explore\"",
+      "data-testid=\"nav-link-for-you\"",
+      "data-testid=\"nav-link-stories\"",
+      "data-testid=\"nav-link-upload\"",
+      "data-testid=\"media-card-item\"",
+      "data-testid=\"media-card-like-button\"",
+      "data-testid=\"media-card-save-button\"",
+      "data-testid=\"explore-filter-pill-all\"",
+      "data-testid=\"explore-masonry-grid\"",
+      "data-testid=\"right-rail-trending-kinks\"",
+      "data-testid=\"story-reader-font-size-button\"",
+      "data-testid=\"admin-tab-moderation\""
     ]
   },
-
-  "surface_and_depth_strategy": {
-    "film_grain": "subtle SVG fractal noise overlay on body::before with opacity-035 to kill digital flatness",
-    "card_bevels": "box-shadow: 0 12px 34px -14px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05)",
-    "input_recessed": "box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5)",
-    "glassmorphism": "backdrop-blur-xl bg-black/75 border border-white/10 z-50",
-    "hover_elevation": "hover:-translate-y-1 hover:border-white/25 hover:shadow-[0_16px_40px_rgba(0,102,255,0.2)]"
-  },
-
-  "key_functionalities_guidelines": {
-    "1_landing_and_age_gate": {
-      "age_gate": {
-        "style": "Museum-grade entry ceremony with heavy glassmorphic blur (backdrop-blur-2xl bg-black/90)",
-        "content": "Tasteful typography, 18+ verification button with electric pulse glow, clear archival mission statement: 'Queer erotic history, preserved.'",
-        "data_testid": "age-gate-modal"
-      },
-      "hero_section": {
-        "layout": "Asymmetric editorial split with dynamic media wall background (black/50 gradient overlay - never obscure the image completely)",
-        "headline": "A Living Archive of Queer Erotic History",
-        "cta_buttons": "Primary electric blue pill button with shadow glow + secondary ghost outline button with neon hover border"
-      }
-    },
-    "2_explore_wall_of_kink": {
-      "layout": "Masonry grid (columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4)",
-      "controls": "Top sticky glass control bar containing search input with glass icon, media type pills (All, Photo, Set, Video, Fiction), and sort toggle (Recent / For You / Most Archival)",
-      "fyp_mode": "Optional full-screen vertical snap-scroll view ('The Archival Feed') with quiet sidebar controls and inline concept tags"
-    },
-    "3_media_detail_page": {
-      "layout": "Hero media viewer canvas with dark vignette backdrop",
-      "photo_sets": "Horizontal thumbnail strip with smooth snap scrolling, active border indicator, owner actions ('Set as Cover', 'Upscale AI', 'Edit Tags')",
-      "ai_semantic_panel": "Dedicated collapsible section for AI Description, Concept Chips (category-coded pills), and Confidence Scores",
-      "engagement": "Like button with micro-heart burst, comment drawer/section, and archival view count"
-    },
-    "4_for_you_feed": {
-      "layout": "Personalized masonry feed with subtle visual indicator pills: 'Recommended because you liked Leather Archival Series'",
-      "concept_chips": "Interactive horizontal tag bar allowing immediate filtering or tuning of interests"
-    },
-    "5_concepts_and_concept_page": {
-      "directory": "Grouped accordions/grids by semantic kind (Material, Attire, Body, Environment, Action, Era)",
-      "concept_card": "Minimalist card with glowing count pill and background subtle thumbnail preview",
-      "individual_page": "Cinematic hero banner utilizing auto-picked top-liked image with heavy bottom fade to #020202 + masonry media grid"
-    },
-    "6_stories": {
-      "grid_view": "Editorial book/manuscript style cards with estimated reading time, author, excerpts, and concept tags",
-      "reader_view": "Distraction-free reading canvas with customizable serif/sans typography, font size adjuster, ambient dark reader mode, and chapter/bookmark progress bar"
-    },
-    "7_upload_and_import": {
-      "layout": "Tabbed creation studio (Upload Single/Set vs Deep URL Crawler)",
-      "deep_crawler": "Live scanner animation, extracted media grid selection with batch tagging, status indicators, and progress bar",
-      "drag_drop": "Dashed border drop area with interactive icon bounce and file preview grid"
-    },
-    "8_profile": {
-      "header": "Archival Curator header with banner, avatar, badge tags ('Curator', 'Contributor'), bio, follower counts, and tabs (Uploaded, Saved, Collections)",
-      "media_grid": "Masonry grid with filter controls and owner edit overlays"
-    },
-    "9_admin_dashboard": {
-      "layout": "Data-dense Swiss grid layout with tight gap-4 and cardless/low-profile borders",
-      "widgets": [
-        "Overview Stats (Total Media, Storage, KSI Indexing Rate, Active Curators) using clean minimalist line charts",
-        "KSI Semantic Index Panel (Ontology tree, Discovered Concepts Queue with Approve/Reject actions)",
-        "Content Moderation & Safety Scan Table with action drawers",
-        "Media Upscale & Import Job Queue with live progress meters"
-      ]
-    },
-    "10_navigation": {
-      "sidebar": "Left fixed sidebar with glass effect (w-64), glowing active nav pill, count badges, and section headers (DISCOVERY, ARCHIVE, CURATE, ADMIN)",
-      "mobile": "Sticky bottom bar with essential icon navigation and quick upload FAB button"
-    }
-  },
-
-  "testing_guidelines": {
-    "rule": "All interactive and key informational elements MUST include a kebab-case data-testid attribute.",
-    "examples": {
-      "search_input": "data-testid=\"explore-search-input\"",
-      "media_card": "data-testid=\"media-card-{id}\"",
-      "age_gate_confirm": "data-testid=\"age-gate-confirm-button\"",
-      "admin_approve_concept": "data-testid=\"concept-approve-button-{conceptId}\"",
-      "nav_item": "data-testid=\"nav-link-{route}\""
-    }
-  },
-
-  "motion_and_framer": {
-    "entrance": "fade-up with y: 16px, duration: 0.35s, ease: [0.25, 1, 0.5, 1]",
-    "hover": "scale: 1.02, transition: { duration: 0.2 }",
-    "tap": "scale: 0.97",
-    "reduced_motion": "Respect prefers-reduced-motion CSS media query and disable heavy transforms"
-  },
-
-  "instructions_to_main_agent": [
-    "Ensure all components are in .js / .jsx format.",
-    "Do NOT use pure transparent backgrounds on headers or dropdowns — always apply backdrop-blur and a semi-opaque background color.",
-    "Maintain high contrast for all text over dark surfaces (APCA / WCAG AA compliant).",
-    "Keep media items as the hero of the visual design while chrome recedes with dark glass and fine hairline borders.",
-    "Always place data-testid on buttons, inputs, modals, and major content cards."
-  ]
+  "image_urls": {
+    "hero_spotlight": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1200&auto=format&fit=crop",
+    "leather_category": "https://images.unsplash.com/photo-1509631179647-0177331693ae?q=80&w=800&auto=format&fit=crop",
+    "rubber_category": "https://images.unsplash.com/photo-1520607162513-77705c0f0d4a?q=80&w=800&auto=format&fit=crop",
+    "bondage_category": "https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?q=80&w=800&auto=format&fit=crop",
+    "archival_queer": "https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?q=80&w=800&auto=format&fit=crop",
+    "curator_avatar_1": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop",
+    "curator_avatar_2": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&auto=format&fit=crop",
+    "banner_profile": "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1200&auto=format&fit=crop"
+  }
 }

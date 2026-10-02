@@ -8,7 +8,7 @@ import AssistantWidget from "./AssistantWidget";
 import AnnouncementBar from "./AnnouncementBar";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -17,7 +17,7 @@ import {
 } from "./ui/dropdown-menu";
 
 function Avatar({ src, name, size = 36, testid }) {
-  if (src) return <img data-testid={testid} src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#141414]" />;
+  if (src) return <img data-testid={testid} src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#161922]" />;
   return (
     <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">
       {name?.[0]?.toUpperCase() || "?"}
@@ -31,12 +31,12 @@ function HeaderIcon({ to, icon: Icon, label, active, badge }) {
       to={to}
       data-testid={`nav-${label.toLowerCase()}`}
       aria-label={label}
-      className="relative w-11 h-11 md:w-14 md:h-11 rounded-lg flex items-center justify-center transition-colors hover:bg-[#141414]"
+      className="relative w-14 h-11 rounded-lg flex items-center justify-center transition-colors hover:bg-white/[0.06]"
     >
-      <Icon size={24} className={active ? "text-[#00E5FF]" : "text-[#FFFFFF]"} strokeWidth={active ? 2.4 : 2} />
-      {active && <span className="hidden md:block absolute bottom-0 left-2 right-2 h-[3px] bg-[#00E5FF] rounded-full shadow-[0_0_10px_#00E5FF]" />}
+      <Icon size={23} className={active ? "text-[#0066FF]" : "text-[#9CA3AF]"} strokeWidth={active ? 2.4 : 2} />
+      {active && <span className="absolute bottom-0 left-2 right-2 h-[3px] bg-[#0066FF] rounded-full" />}
       {badge > 0 && (
-        <span data-testid="nav-messages-badge" className="absolute top-1 right-1.5 min-w-[18px] h-[18px] px-1 bg-[#E60023] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+        <span data-testid="nav-messages-badge" className="absolute top-1 right-2 min-w-[18px] h-[18px] px-1 bg-[#E60023] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
           {badge > 99 ? "99+" : badge}
         </span>
       )}
@@ -52,32 +52,31 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
       data-testid={testid}
       end={to === "/"}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3 pl-3.5 pr-3 py-2.5 rounded-xl transition-[background-color,box-shadow] duration-200 ${
-          isActive
-            ? "bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-            : "hover:bg-white/[0.04]"
+        `group relative flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
+          isActive ? "bg-[#0066FF]/[0.12] text-white" : "text-[#9CA3AF] hover:bg-white/[0.05] hover:text-white"
         }`
       }
     >
       {({ isActive }) => (
         <>
           <span
-            className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-7 rounded-full transition-all duration-300"
-            style={{ background: accent, boxShadow: `0 0 12px ${accent}`, opacity: isActive ? 1 : 0 }}
+            className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-r-full transition-opacity duration-200"
+            style={{ background: accent, opacity: isActive ? 1 : 0 }}
           />
-          <span
-            className="w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 group-hover:scale-110"
-            style={isActive
-              ? { background: `linear-gradient(135deg, ${accent}, ${accent}99)`, boxShadow: `0 6px 18px -6px ${accent}` }
-              : { background: `${accent}14`, border: `1px solid ${accent}26` }}
-          >
-            <Icon size={19} style={{ color: isActive ? "#fff" : accent }} />
-          </span>
-          <span className={`font-semibold text-[15px] tracking-tight transition-colors ${isActive ? "text-white" : "text-[#C9CAD1] group-hover:text-white"}`}>{label}</span>
-          {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ background: accent, boxShadow: `0 0 8px ${accent}` }} />}
+          <Icon size={20} style={{ color: isActive ? accent : undefined }} className="shrink-0" />
+          <span className="text-[15px] font-semibold tracking-tight truncate">{label}</span>
         </>
       )}
     </NavLink>
+  );
+}
+
+function NavSection({ label }) {
+  return (
+    <div className="flex items-center gap-2 px-3 mt-5 mb-1.5 first:mt-1">
+      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.28em] text-[#54586a]">{label}</span>
+      <span className="h-px flex-1 bg-white/[0.06]" />
+    </div>
   );
 }
 
@@ -88,13 +87,24 @@ function LeftSidebar({ onNavigate }) {
     api.get("/tags/popular", { params: { limit: 8 } }).then(({ data }) => setTags(data)).catch(() => {});
   }, []);
   return (
-    <nav className="flex flex-col gap-1 px-3 py-5">
+    <nav className="flex flex-col gap-0.5 px-3 py-4">
       {user && (
-        <SidebarItem to={`/u/${user.username}`} icon={User} label={user.display_name || user.username} testid="sidebar-profile" accent="#0066FF" onClick={onNavigate} />
+        <Link
+          to={`/u/${user.username}`}
+          onClick={onNavigate}
+          data-testid="sidebar-profile"
+          className="flex items-center gap-3 px-2 py-2.5 mb-2 rounded-xl hover:bg-white/[0.05] transition-colors"
+        >
+          <Avatar src={user.avatar_url} name={user.username} size={40} />
+          <div className="min-w-0">
+            <p className="text-white font-bold text-[15px] leading-tight truncate">{user.display_name || user.username}</p>
+            <p className="text-[#6B7280] text-xs truncate">@{user.username}</p>
+          </div>
+        </Link>
       )}
 
       <NavSection label="Discover" />
-      <SidebarItem to="/" icon={Home} label="Home Feed" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
+      <SidebarItem to="/" icon={Home} label="Home" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
       {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" accent="#00E5FF" onClick={onNavigate} />}
       <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
@@ -124,7 +134,7 @@ function LeftSidebar({ onNavigate }) {
           <NavSection label="Trending" />
           <div className="flex flex-wrap gap-2 px-2 pt-1">
             {tags.map((t) => (
-              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.06] text-[#D4D4D8] text-xs font-medium hover:bg-white/10 hover:text-white transition-colors flex items-center gap-1">
+              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.06] text-[#C9CAD1] text-xs font-medium hover:bg-white/10 hover:text-white transition-colors flex items-center gap-1">
                 <Hash size={11} className="text-[#4599FF]" />{t.tag}
               </Link>
             ))}
@@ -132,15 +142,6 @@ function LeftSidebar({ onNavigate }) {
         </>
       )}
     </nav>
-  );
-}
-
-function NavSection({ label }) {
-  return (
-    <div className="flex items-center gap-2 px-2 mt-5 mb-1.5 first:mt-1">
-      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.3em] text-[#5a5a66]">{label}</span>
-      <span className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" />
-    </div>
   );
 }
 
@@ -157,20 +158,20 @@ function MobileBottomNav({ unread }) {
   const nav = useNavigate();
   const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile" }];
   return (
-    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0A0A0A] border-t border-[#1C1C1F] z-50 flex justify-around items-center">
+    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0B0C10] border-t border-white/[0.07] z-50 flex justify-around items-center">
       {items.map((it) => {
         const active = it.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(it.to.split("?")[0]) && it.to !== "/";
         const go = (e) => { if (it.auth && !user) { e.preventDefault(); nav("/login"); } };
         if (it.center) {
           return (
-            <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="w-12 h-12 -mt-2 rounded-full bg-[#0066FF] flex items-center justify-center text-white shadow-lg active:scale-95 transition-transform">
+            <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="w-12 h-12 -mt-2 rounded-full bg-[#0066FF] flex items-center justify-center text-white shadow-[0_6px_20px_rgba(0,102,255,0.5)] active:scale-95 transition-transform">
               <PlusSquare size={24} />
             </Link>
           );
         }
         return (
           <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="relative flex flex-col items-center justify-center w-14 h-full">
-            <it.icon size={22} className={active ? "text-[#4599FF]" : "text-[#A1A1AA]"} />
+            <it.icon size={22} className={active ? "text-[#0066FF]" : "text-[#8A8D99]"} />
             {it.badge && unread > 0 && (
               <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 bg-[#E60023] text-white text-[9px] font-bold rounded-full flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>
             )}
@@ -184,7 +185,7 @@ function MobileBottomNav({ unread }) {
 function SuggestedPeople() {
   const { user } = useAuth();
   const [people, setPeople] = useState([]);
-  const [followed, setFollowed] = useState({}); // id -> bool
+  const [followed, setFollowed] = useState({});
   const [busy, setBusy] = useState({});
   useEffect(() => {
     api.get("/users/suggested", { params: { limit: 5 } }).then(({ data }) => setPeople(data || [])).catch(() => {});
@@ -201,8 +202,8 @@ function SuggestedPeople() {
   const visible = people.filter((p) => !followed[p.id]);
   if (visible.length === 0) return null;
   return (
-    <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5" data-testid="rail-suggested-people">
-      <h3 className="text-white font-heading font-black text-sm uppercase tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#0066FF]" /> People to follow</h3>
+    <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl p-5" data-testid="rail-suggested-people">
+      <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#0066FF]" /> People to follow</h3>
       <div className="flex flex-col gap-3">
         {visible.map((p) => (
           <div key={p.id} className="flex items-center gap-2" data-testid={`suggested-user-${p.id}`}>
@@ -211,9 +212,9 @@ function SuggestedPeople() {
             </Link>
             <Link to={`/u/${p.username}`} className="flex-1 min-w-0">
               <p className="text-[13px] font-semibold text-[#FFFFFF] truncate hover:underline">{p.display_name}</p>
-              <p className="text-[11px] text-[#52525B] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
+              <p className="text-[11px] text-[#6B7280] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
             </Link>
-            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-md bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
+            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
               <UserPlus size={13} /> Follow
             </button>
           </div>
@@ -231,28 +232,27 @@ export function RightRail() {
   return (
     <div className="flex flex-col gap-4 py-4">
       <SuggestedPeople />
-      <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5">
-        <h3 className="text-white font-heading font-black text-sm uppercase tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#FF2A5F]" /> Trending kinks</h3>
+      <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl p-5">
+        <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#FF2A5F]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">
-          {tags.length === 0 && <span className="text-[#52525B] text-sm">Nothing trending yet.</span>}
+          {tags.length === 0 && <span className="text-[#6B7280] text-sm">Nothing trending yet.</span>}
           {tags.map((t) => (
-            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.06] text-[#FFFFFF] text-xs font-medium hover:bg-white/10 hover:border-[#00E5FF]/30 transition-colors flex items-center gap-1">
-              #{t.tag}<span className="text-[#52525B]">{t.count}</span>
+            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.07] text-[#F3F4F6] text-xs font-medium hover:bg-white/10 hover:border-[#0066FF]/40 transition-colors flex items-center gap-1">
+              #{t.tag}<span className="text-[#6B7280]">{t.count}</span>
             </Link>
           ))}
         </div>
       </div>
-      <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl overflow-hidden">
+      <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl overflow-hidden">
         <AdSlot />
       </div>
-      <p className="px-2 text-[11px] text-[#52525B] leading-relaxed">
+      <p className="px-2 text-[11px] text-[#6B7280] leading-relaxed">
         <Link to="/about" data-testid="rail-about-link" className="text-[#7fe9ff] hover:text-white transition-colors">KinkVault</Link> · a living archive of queer erotic history · 18+ only · all content is community-submitted.
       </p>
     </div>
   );
 }
 
-// lazy require to avoid ad script on SSR-less pages
 function AdSlot() {
   const [AdBanner, setAdBanner] = useState(null);
   useEffect(() => { import("./AdBanner").then((m) => setAdBanner(() => m.default)); }, []);
@@ -269,18 +269,16 @@ function Header({ unread }) {
   const doLogout = async () => { await logout(); nav("/"); };
   return (
     <>
-    <header data-testid="app-header" className="sticky top-3 z-50 max-w-[1560px] mx-auto mt-3 h-14 rounded-2xl glass border border-white/10 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-between gap-2 px-2 sm:px-4">
-      {/* left: logo + search */}
+    <header data-testid="app-header" className="sticky top-0 z-50 h-14 bg-[#0B0C10]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center gap-2 px-3 sm:px-4">
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/5 flex items-center justify-center text-[#FFFFFF]"><Menu size={22} /></button>
+        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/[0.06] flex items-center justify-center text-[#F3F4F6]"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
-          <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0066FF] to-[#00E5FF] flex items-center justify-center shadow-[0_0_22px_rgba(0,180,255,0.6)] transition-transform duration-200 group-hover:scale-105 group-hover:rotate-3"><Flame size={21} className="text-white" fill="white" /></span>
-          <span className="hidden sm:inline font-heading font-black text-xl tracking-tighter text-[#FFFFFF]">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
+          <span className="w-9 h-9 rounded-xl bg-[#0066FF] flex items-center justify-center shadow-[0_4px_16px_rgba(0,102,255,0.5)] transition-transform duration-200 group-hover:scale-105"><Flame size={19} className="text-white" fill="white" /></span>
+          <span className="hidden sm:inline font-heading text-xl tracking-tight text-[#FFFFFF]">Kink<span className="text-[#0066FF]">Vault</span></span>
         </Link>
-        <div className="hidden sm:block max-w-[260px] w-full ml-1"><SearchBox variant="nav" /></div>
+        <div className="hidden sm:block max-w-[280px] w-full ml-2"><SearchBox variant="nav" /></div>
       </div>
 
-      {/* center: primary nav */}
       <nav className="hidden md:flex items-center gap-1 flex-1 justify-center max-w-[420px]">
         <HeaderIcon to="/" icon={Home} label="Home" active={p === "/"} />
         <HeaderIcon to="/explore" icon={Compass} label="Explore" active={p.startsWith("/explore")} />
@@ -288,52 +286,48 @@ function Header({ unread }) {
         {user && <HeaderIcon to="/chat" icon={MessageCircle} label="Messages" active={p.startsWith("/chat")} badge={unread} />}
       </nav>
 
-      {/* right: account */}
       <div className="flex items-center gap-2 flex-1 justify-end min-w-0">
         {user ? (
           <>
           <NotificationBell />
           <DropdownMenu>
             <DropdownMenuTrigger data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#0066FF]">
-              <Avatar src={user.avatar_url} name={user.username} size={40} testid="account-avatar" />
+              <Avatar src={user.avatar_url} name={user.username} size={38} testid="account-avatar" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
+            <DropdownMenuContent align="end" className="bg-[#0F1117] border-white/10 text-[#F3F4F6] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.6)]">
               <DropdownMenuItem asChild>
-                <Link to={`/u/${user.username}`} data-testid="menu-profile" className="cursor-pointer focus:bg-[#141414]"><User size={16} className="mr-2" /> Your Profile</Link>
+                <Link to={`/u/${user.username}`} data-testid="menu-profile" className="cursor-pointer focus:bg-white/[0.06]"><User size={16} className="mr-2" /> Your Profile</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link to="/upload" data-testid="menu-upload" className="cursor-pointer focus:bg-[#141414]"><UploadIcon size={16} className="mr-2" /> Upload</Link>
+                <Link to="/upload" data-testid="menu-upload" className="cursor-pointer focus:bg-white/[0.06]"><UploadIcon size={16} className="mr-2" /> Upload</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-[#141414]"><Link2 size={16} className="mr-2" /> Import</Link>
+                <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-white/[0.06]"><Link2 size={16} className="mr-2" /> Import</Link>
               </DropdownMenuItem>
               {(user.role === "admin" || user.role === "moderator") && (
                 <DropdownMenuItem asChild>
-                  <Link to="/admin" data-testid="menu-admin" className="cursor-pointer focus:bg-[#141414]"><Shield size={16} className="mr-2" /> {user.role === "admin" ? "Admin panel" : "Moderator"}</Link>
+                  <Link to="/admin" data-testid="menu-admin" className="cursor-pointer focus:bg-white/[0.06]"><Shield size={16} className="mr-2" /> {user.role === "admin" ? "Admin panel" : "Moderator"}</Link>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator className="bg-[#1C1C1F]" />
-              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-[#141414] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
+              <DropdownMenuSeparator className="bg-white/10" />
+              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-white/[0.06] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           </>
         ) : (
           <>
-            <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-md text-[#FFFFFF] font-semibold hover:bg-[#141414] transition-colors text-sm">Log in</Link>
-            <Link to="/register" data-testid="header-join" className="px-4 py-2 rounded-md bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold transition-colors text-sm">Join</Link>
+            <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-lg text-[#F3F4F6] font-semibold hover:bg-white/[0.06] transition-colors text-sm">Log in</Link>
+            <Link to="/register" data-testid="header-join" className="px-4 py-2 rounded-lg bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold transition-colors text-sm">Join</Link>
           </>
         )}
       </div>
-
-      {/* mobile drawer moved OUT of the backdrop-blurred header so it isn't
-          trapped in the header's stacking context (was rendering behind content) */}
     </header>
     {drawer && (
       <div className="lg:hidden fixed inset-0 z-[100]" data-testid="mobile-drawer">
         <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDrawer(false)} />
-        <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0A0A0A] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
-          <div className="h-14 flex items-center px-4 border-b border-white/5">
-            <span className="font-heading font-black text-lg text-white">Kink<span className="text-[#00E5FF]">Vault</span></span>
+        <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0B0C10] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
+          <div className="h-14 flex items-center px-4 border-b border-white/[0.06]">
+            <span className="font-heading text-lg text-white">Kink<span className="text-[#0066FF]">Vault</span></span>
           </div>
           <LeftSidebar onNavigate={() => setDrawer(false)} />
         </div>
@@ -367,7 +361,7 @@ function VerifyBanner() {
         <button data-testid="verify-resend" onClick={resend} disabled={sending} className="text-[#00E5FF] hover:text-white font-semibold whitespace-nowrap disabled:opacity-50">
           {sending ? "Sending…" : "Resend link"}
         </button>
-        <button data-testid="verify-dismiss" onClick={() => setDismissed(true)} className="text-[#52525B] hover:text-white shrink-0" aria-label="Dismiss"><X size={16} /></button>
+        <button data-testid="verify-dismiss" onClick={() => setDismissed(true)} className="text-[#6B7280] hover:text-white shrink-0" aria-label="Dismiss"><X size={16} /></button>
       </div>
     </div>
   );
@@ -390,11 +384,9 @@ export default function Layout({ children }) {
       <AnnouncementBar />
       <Header unread={unread} />
       <VerifyBanner />
-      <div className="max-w-[1600px] mx-auto flex gap-0 lg:gap-4 lg:px-4">
-        <aside className="hidden lg:block w-[292px] xl:w-[312px] shrink-0 sticky top-[72px] h-[calc(100vh-5rem)] mt-3">
-          <div className="h-full rounded-3xl border border-white/[0.08] bg-white/[0.03] backdrop-blur-2xl shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.05)] overflow-y-auto custom-scrollbar">
-            <LeftSidebar />
-          </div>
+      <div className="flex">
+        <aside className="hidden lg:block w-[256px] xl:w-[268px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#0B0C10] border-r border-white/[0.07] overflow-y-auto custom-scrollbar">
+          <LeftSidebar />
         </aside>
         <main className="flex-1 min-w-0 pb-20 md:pb-8">{children}</main>
       </div>
