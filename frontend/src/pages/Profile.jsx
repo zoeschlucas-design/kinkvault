@@ -119,7 +119,7 @@ export default function Profile() {
             {profile.avatar_url ? (
               <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="w-28 h-28 sm:w-32 sm:h-32 object-cover rounded-2xl ring-4 ring-[#08090C] bg-[#161922]" />
             ) : (
-              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl ring-4 ring-[#08090C] bg-[#0066FF] flex items-center justify-center font-heading text-white text-5xl">{profile.username[0].toUpperCase()}</div>
+              <div data-testid="profile-avatar" className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl ring-4 ring-[#08090C] bg-[#0066FF] flex items-center justify-center font-heading text-white text-5xl">{profile.username[0].toUpperCase()}</div>
             )}
             {isMe && editing && (
               <>

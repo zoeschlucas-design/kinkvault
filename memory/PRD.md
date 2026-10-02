@@ -442,3 +442,16 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - NOT yet deeply customized (inherit-only, candidates for a follow-up pass if user wants more): Profile curator header/banner, Concepts/ConceptPage hero, Stories grid/reader, Upload/Import studio, Admin, Auth, About, AgeGate (still old #0A0A0A card — fine).
 - REMINDER: production is kinkvault.online — these changes are in PREVIEW; a redeploy is required to ship them live.
 
+
+### 2026-10-02 (pt5) — Deeper page polish + Themed Collections
+- Page polish (cinematic hero banners matching Home's Netflix/Pinterest language):
+  - Profile.jsx: rewritten header into a cinematic banner (data-testid=profile-banner) using the user's first media as a blurred backdrop (blue gradient fallback), rounded avatar overlapping the banner with ring, name/handle/bio/stats, pill action buttons. Edit flow + all testids preserved (profile-avatar now also on the no-avatar fallback div).
+  - Concepts.jsx: new gradient hero (Semantic Index overline + big "Concepts" h1); chips/search unchanged.
+  - Stories.jsx: new gradient hero (Fiction & Histories overline + big "Stories" h1); action links (stories-write-btn/stories-review-link), search, sort, category pills preserved.
+- Themed Collections (Netflix rows of top KSI concepts on Home):
+  - NEW backend GET /api/home/collections?limit&per → {collections:[{key,label,kind,count,items[]}]}. Picks active concepts with >=2 confirmed/probable/possible media, top by count, returns up to `limit` rows each with up to `per` public non-deleted media (via _attach_liked → serialize_media shape). server.py ~line 3066.
+  - Feed.jsx HomeRails fetches it and renders a MediaRail per collection after the Fresh rail (testid rail-concept-{key}, accent by KIND_ACCENT, "See all" → /c/{key}).
+  - DATA NOTE: preview DB has only ~2 media so /api/home/collections returns [] and no themed rows show in preview — EXPECTED; it populates on production (kinkvault.online) where there is real content.
+- Verified by testing_agent iteration_30.json (backend 100%, frontend 95%; heroes render, profile edit flow intact, endpoint 200, no console errors, no overflow at 1920/390). Fixed the one LOW nit (fallback profile-avatar testid).
+- REMINDER: preview only — redeploy to ship to kinkvault.online.
+
