@@ -3,13 +3,16 @@ import { Link } from "react-router-dom";
 import api from "../lib/api";
 import PostCard from "../components/PostCard";
 import { RightRail } from "../components/Layout";
+import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, Bookmark } from "lucide-react";
 
 export default function Saved() {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cached = readFeedCache("saved");
+  const [items, setItems] = useState(cached?.items || []);
+  const [loading, setLoading] = useState(!cached?.items);
 
   useEffect(() => {
+    if (cached?.items) { restoreScroll(cached.scrollY); return; }
     let alive = true;
     setLoading(true);
     api.get("/saved", { params: { limit: 100 } })
@@ -17,7 +20,8 @@ export default function Saved() {
       .catch(() => {})
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useFeedCache("saved", items);
 
   return (
     <div className="flex justify-center gap-6 px-2 sm:px-4 py-4">

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import api, { formatApiError } from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import StoryCard from "../components/StoryCard";
+import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Sparkles, Search, Loader2, Wand2, BookOpen } from "lucide-react";
 import { toast } from "sonner";
 
@@ -13,12 +14,18 @@ const EXAMPLES = [
 ];
 
 export default function AiSearch() {
-  const [query, setQuery] = useState("");
+  const cached = readFeedCache("aisearch");
+  const [query, setQuery] = useState(cached?.query || "");
   const [loading, setLoading] = useState(false);
-  const [items, setItems] = useState([]);
-  const [stories, setStories] = useState([]);
-  const [interpreted, setInterpreted] = useState(null);
-  const [searched, setSearched] = useState(false);
+  const [items, setItems] = useState(cached?.items || []);
+  const [stories, setStories] = useState(cached?.stories || []);
+  const [interpreted, setInterpreted] = useState(cached?.interpreted || null);
+  const [searched, setSearched] = useState(!!cached?.searched);
+
+  useEffect(() => {
+    if (cached?.items || cached?.stories) restoreScroll(cached.scrollY);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useFeedCache("aisearch", items, true, { stories, interpreted, query, searched });
 
   const run = async (preset) => {
     const q = (preset ?? query).trim();

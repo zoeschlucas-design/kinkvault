@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
 import api from "../lib/api";
 import MediaCard from "../components/MediaCard";
+import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, Sparkles } from "lucide-react";
 
 export default function ForYou() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cached = readFeedCache("foryou");
+  const [data, setData] = useState(cached?.data || null);
+  const [loading, setLoading] = useState(!cached?.data);
 
   useEffect(() => {
+    if (cached?.data) { restoreScroll(cached.scrollY); return; }
     api.get("/foryou?limit=40")
       .then(({ data }) => setData(data))
       .catch(() => setData({ items: [], interest: [] }))
       .finally(() => setLoading(false));
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useFeedCache("foryou", data?.items || [], true, { data });
 
   if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
 

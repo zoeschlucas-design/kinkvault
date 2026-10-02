@@ -2,21 +2,27 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import api, { mediaSrc } from "../lib/api";
 import MediaCard from "../components/MediaCard";
+import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, Hash } from "lucide-react";
 
 export default function ConceptPage() {
   const { key } = useParams();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `concept:${key}`;
+  const cached = readFeedCache(cacheKey);
+  const [data, setData] = useState(cached?.data || null);
+  const [loading, setLoading] = useState(!cached?.data);
 
   useEffect(() => {
+    document.title = `${key} — KinkVault`;
+    const c = readFeedCache(cacheKey);
+    if (c?.data) { setData(c.data); setLoading(false); restoreScroll(c.scrollY); return; }
     setLoading(true);
     api.get(`/c/${key}`)
       .then(({ data }) => setData(data))
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-    document.title = `${key} — KinkVault`;
-  }, [key]);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFeedCache(cacheKey, data?.items || [], true, { data });
 
   if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
   if (!data) return <div className="text-center py-32 text-[#52525B] font-mono text-sm" data-testid="concept-404">Concept not found.</div>;

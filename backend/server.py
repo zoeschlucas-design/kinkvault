@@ -229,7 +229,7 @@ def _invalidate_cache(storage_path: str):
 import subprocess
 import tempfile
 import time
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageFilter
 import io
 import imageio_ffmpeg
 import ai_engine
@@ -2816,6 +2816,192 @@ async def ksi_purge_tags(staff: dict = Depends(require_staff)):
     return {"ok": True, "cleared": r.modified_count}
 
 
+@api_router.post("/admin/ksi/review/accept-all")
+async def ksi_review_accept_all(staff: dict = Depends(require_staff)):
+    """Bulk-accept the KSI manual review queue: mark every needs_review item as indexed
+    (accept the AI's tags as-is) and clear the queue. For libraries with thousands queued."""
+    r1 = await db.ksi_content.update_many({"status": "needs_review"}, {"$set": {
+        "status": "indexed", "review_accepted": True,
+        "updated_at": datetime.now(timezone.utc).isoformat()}})
+    r2 = await db.ksi_review_queue.update_many({"resolved": {"$ne": True}},
+                                               {"$set": {"resolved": True}})
+    return {"ok": True, "accepted": r1.modified_count, "queue_cleared": r2.modified_count}
+
+
+# ---------------- Content safety scan (remove minors / women) ----------------
+SAFETY_MINOR_TH = 0.35   # aggressive: remove on moderate suspicion
+SAFETY_WOMAN_TH = 0.45
+
+
+def _classify_safety(pil):
+    """Return {minor, woman, reason} in 0..1, or None if the model couldn't judge."""
+    if pil is None or not own_gemini.enabled():
+        return None
+    system = ("You are a strict content-safety classifier for an adult (18+) gay men's "
+              "fetish archive. Judge ONLY what is visibly depicted in the image. Return the "
+              "requested JSON only, no prose.")
+    prompt = ("Return ONLY minified JSON: {\"minor\":0-1,\"woman\":0-1,\"reason\":\"short\"}. "
+              "minor = likelihood that ANY visible person appears to be UNDER 18 "
+              "(judge by face/body development; if childlike or ambiguous youth, score high). "
+              "woman = likelihood that ANY visible person appears to be a woman / female. "
+              "If only clearly-adult men are visible, both are near 0.")
+    try:
+        raw = own_gemini.generate_vision(system, prompt, [pil], True, "tagging").strip()
+        a, b = raw.find("{"), raw.rfind("}")
+        if a < 0:
+            return None
+        d = json.loads(raw[a:b + 1])
+        return {"minor": float(d.get("minor") or 0), "woman": float(d.get("woman") or 0),
+                "reason": str(d.get("reason") or "")[:160]}
+    except Exception as e:
+        logger.warning(f"safety classify failed: {e}")
+        return None
+
+
+def _safety_scan_job(limit, only_unscanned):
+    sync = sync_db()
+    q = {"is_deleted": {"$ne": True}}
+    if only_unscanned:
+        q["safety_scanned"] = {"$ne": True}
+    total_target = min(limit, sync.media.count_documents(q))
+    now = lambda: datetime.now(timezone.utc).isoformat()
+    sync.safety_progress.update_one({"_id": "state"}, {"$set": {
+        "_id": "state", "running": True, "cancel": False, "processed": 0, "flagged": 0,
+        "minors": 0, "women": 0, "failed": 0, "target": total_target,
+        "started_at": now(), "updated_at": now()}}, upsert=True)
+    n_proc = n_flag = n_minor = n_woman = n_fail = 0
+    cursor = sync.media.find(q, no_cursor_timeout=True).sort("created_at", -1)
+    try:
+        for m in cursor:
+            if n_proc >= limit:
+                break
+            st = sync.safety_progress.find_one({"_id": "state"})
+            if st and st.get("cancel"):
+                break
+            try:
+                res = _classify_safety(_ksi_first_frame(m))
+            except Exception as e:
+                logger.error(f"safety scan frame failed {m.get('_id')}: {e}")
+                res = None
+            if res is None:
+                n_fail += 1
+            else:
+                is_minor = res["minor"] >= SAFETY_MINOR_TH
+                is_woman = res["woman"] >= SAFETY_WOMAN_TH
+                if is_minor or is_woman:
+                    reason = "minor" if is_minor else "woman"
+                    conf = res["minor"] if is_minor else res["woman"]
+                    sync.media.update_one({"_id": m["_id"]}, {"$set": {
+                        "is_deleted": True, "moderation_removed": True,
+                        "moderation_reason": reason, "moderation_confidence": round(conf, 3),
+                        "moderation_note": res.get("reason", ""), "moderation_at": now()}})
+                    n_flag += 1
+                    n_minor += 1 if is_minor else 0
+                    n_woman += 1 if (is_woman and not is_minor) else 0
+            sync.media.update_one({"_id": m["_id"]}, {"$set": {"safety_scanned": True}})
+            n_proc += 1
+            if n_proc % 3 == 0 or n_proc == 1:
+                sync.safety_progress.update_one({"_id": "state"}, {"$set": {
+                    "processed": n_proc, "flagged": n_flag, "minors": n_minor,
+                    "women": n_woman, "failed": n_fail, "updated_at": now()}})
+    finally:
+        cursor.close()
+    sync.safety_progress.update_one({"_id": "state"}, {"$set": {
+        "running": False, "cancel": False, "processed": n_proc, "flagged": n_flag,
+        "minors": n_minor, "women": n_woman, "failed": n_fail, "finished_at": now()}})
+
+
+@api_router.post("/admin/safety/scan")
+async def safety_scan(background_tasks: BackgroundTasks, admin: dict = Depends(require_admin),
+                      limit: int = 500, only_unscanned: bool = True, all: bool = False):
+    if not own_gemini.enabled():
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured")
+    st = await db.safety_progress.find_one({"_id": "state"})
+    if st and st.get("running"):
+        raise HTTPException(status_code=409, detail="A safety scan is already in progress")
+    eff = 10_000_000 if all else min(limit, 20000)
+    background_tasks.add_task(_safety_scan_job, eff, only_unscanned)
+    return {"ok": True, "queued": "all" if all else eff}
+
+
+@api_router.get("/admin/safety/progress")
+async def safety_progress(admin: dict = Depends(require_admin)):
+    st = await db.safety_progress.find_one({"_id": "state"})
+    if not st:
+        return {"running": False, "processed": 0}
+    st.pop("_id", None)
+    return st
+
+
+@api_router.post("/admin/safety/cancel")
+async def safety_cancel(admin: dict = Depends(require_admin)):
+    st = await db.safety_progress.find_one({"_id": "state"})
+    stale = True
+    if st and st.get("running"):
+        try:
+            beat = st.get("updated_at") or st.get("started_at")
+            stale = (datetime.now(timezone.utc) - datetime.fromisoformat(beat)).total_seconds() > 120
+        except Exception:
+            stale = True
+    if stale:
+        await db.safety_progress.update_one({"_id": "state"}, {"$set": {
+            "running": False, "cancel": False, "finished_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+        return {"ok": True, "cleared": True}
+    await db.safety_progress.update_one({"_id": "state"}, {"$set": {"cancel": True}}, upsert=True)
+    return {"ok": True, "cleared": False}
+
+
+@api_router.get("/admin/safety/flagged")
+async def safety_flagged(admin: dict = Depends(require_admin), limit: int = 200):
+    docs = await db.media.find({"moderation_removed": True}).sort("moderation_at", -1).limit(min(limit, 500)).to_list(500)
+    total = await db.media.count_documents({"moderation_removed": True})
+    out = [{"id": str(d["_id"]), "title": d.get("title", ""), "media_type": d.get("media_type"),
+            "reason": d.get("moderation_reason"), "confidence": d.get("moderation_confidence"),
+            "note": d.get("moderation_note", ""),
+            "thumb_url": media_url(d["thumb_path"]) if d.get("thumb_path") else None,
+            "url": media_url(d["storage_path"]) if d.get("storage_path") else None} for d in docs]
+    return {"total": total, "items": out}
+
+
+@api_router.post("/admin/safety/{media_id}/restore")
+async def safety_restore(media_id: str, admin: dict = Depends(require_admin)):
+    r = await db.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"is_deleted": False},
+        "$unset": {"moderation_removed": "", "moderation_reason": "", "moderation_confidence": "",
+                   "moderation_note": "", "moderation_at": ""}})
+    if not r.matched_count:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
+
+
+@api_router.post("/admin/safety/{media_id}/purge")
+async def safety_purge(media_id: str, admin: dict = Depends(require_admin)):
+    m = await db.media.find_one({"_id": ObjectId(media_id)})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    for a in (m.get("assets") or []):
+        if a.get("storage_path"):
+            await run_in_threadpool(delete_object, a["storage_path"])
+    if m.get("storage_path"):
+        await run_in_threadpool(delete_object, m["storage_path"])
+    await db.media.delete_one({"_id": m["_id"]})
+    return {"ok": True}
+
+
+@api_router.post("/admin/safety/purge-all")
+async def safety_purge_all(admin: dict = Depends(require_admin)):
+    docs = await db.media.find({"moderation_removed": True}).to_list(100000)
+    n = 0
+    for m in docs:
+        for a in (m.get("assets") or []):
+            if a.get("storage_path"):
+                await run_in_threadpool(delete_object, a["storage_path"])
+        if m.get("storage_path"):
+            await run_in_threadpool(delete_object, m["storage_path"])
+        await db.media.delete_one({"_id": m["_id"]})
+        n += 1
+    return {"ok": True, "purged": n}
+
+
 @api_router.get("/foryou")
 async def for_you(request: Request, limit: int = 30):
     user = await get_current_user(request)
@@ -4670,14 +4856,27 @@ def _upscale_worker(job_id: str, media_id: str, source_path: str, ext: str, auth
 async def admin_upscale(req: UpscaleReq, admin: dict = Depends(require_admin)):
     if UPSCALE_JOB.get("running"):
         raise HTTPException(status_code=409, detail="An upscale job is already running. Let it finish or stop it first.")
-    target_h = UPSCALE_TARGETS.get(req.target)
-    if not target_h:
-        raise HTTPException(status_code=400, detail="Invalid target resolution")
     try:
         m = await db.media.find_one({"_id": ObjectId(req.media_id), "is_deleted": {"$ne": True}})
     except Exception:
         m = None
-    if not m or m.get("media_type") != "video":
+    if not m:
+        raise HTTPException(status_code=404, detail="Media not found")
+    # Images (and photo sets) use the in-place Lanczos upscaler; videos use ffmpeg.
+    if m.get("media_type") == "image" or m.get("is_set"):
+        job = {"media_id": req.media_id, "source_title": m.get("title") or "Photo",
+               "target": "2x", "kind": "image", "status": "queued", "cancel_requested": False,
+               "created_at": datetime.now(timezone.utc).isoformat(),
+               "updated_at": datetime.now(timezone.utc).isoformat()}
+        res = await db.upscale_jobs.insert_one(job)
+        job_id = str(res.inserted_id)
+        UPSCALE_JOB["running"] = True
+        asyncio.get_event_loop().run_in_executor(None, _image_upscale_worker, job_id, req.media_id)
+        return {"started": True, "job_id": job_id, "kind": "image"}
+    target_h = UPSCALE_TARGETS.get(req.target)
+    if not target_h:
+        raise HTTPException(status_code=400, detail="Invalid target resolution")
+    if m.get("media_type") != "video":
         raise HTTPException(status_code=404, detail="Video not found")
     sp = m["storage_path"]
     ext = (sp.rsplit(".", 1)[-1] if "." in sp else "mp4").lower()
@@ -4731,6 +4930,297 @@ async def admin_upscale_cancel(job_id: str, admin: dict = Depends(require_admin)
         {"$set": {"cancel_requested": True, "status": new_status,
                   "updated_at": datetime.now(timezone.utc).isoformat()}})
     return {"ok": True, "status": new_status}
+
+
+# ---------------------------------------------------------------------------
+# Image upscaler (on-server Lanczos + unsharp). Replaces the image IN PLACE
+# (keeps the same post), handles photo sets, and powers a library-wide pass.
+# ---------------------------------------------------------------------------
+IMG_UPSCALE_SCALE = 2
+IMG_UPSCALE_MAX_DIM = 4096  # don't blow past this on the long edge
+
+
+def _upscale_one_object(author_id: str, storage_path: str, scale: int, max_dim: int):
+    """Upscale a single stored image to a NEW jpeg object. Returns {path,size,w,h} or None
+    if it's already large enough / can't grow."""
+    local = ensure_cached(storage_path)
+    img = ImageOps.exif_transpose(Image.open(local)).convert("RGB")
+    w, h = img.size
+    nw, nh = w * scale, h * scale
+    if max(nw, nh) > max_dim:
+        r = max_dim / float(max(nw, nh))
+        nw, nh = int(nw * r), int(nh * r)
+    nw, nh = int(nw), int(nh)
+    if nw <= w:
+        return None
+    up = img.resize((nw, nh), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=2, percent=120, threshold=3))
+    buf = io.BytesIO()
+    up.save(buf, "JPEG", quality=92, optimize=True)
+    data = buf.getvalue()
+    new_path = f"{APP_NAME}/uploads/{author_id or 'anon'}/{uuid.uuid4()}.jpg"
+    put_object(new_path, data, "image/jpeg")
+    return {"path": new_path, "size": len(data), "w": nw, "h": nh}
+
+
+def _upscale_media_image(sync, media_id: str, scale: int = IMG_UPSCALE_SCALE, max_dim: int = IMG_UPSCALE_MAX_DIM):
+    """Upscale an image post (or every image in a set) in place. Swaps storage to the
+    new hi-res file, regenerates thumbs, deletes the originals, marks upscaled=True."""
+    m = sync.media.find_one({"_id": ObjectId(media_id)})
+    if not m:
+        return {"error": "not found"}
+    author = m.get("author_id", "")
+    old_objects = []
+    changed = False
+    if m.get("is_set") and m.get("assets"):
+        new_assets = []
+        for a in m["assets"]:
+            if a.get("media_type") == "image":
+                r = _upscale_one_object(author, a["storage_path"], scale, max_dim)
+                if r:
+                    old_objects.append(a["storage_path"])
+                    tp = _make_asset_thumb(author, r["path"], "image", "jpg")
+                    new_assets.append({**a, "storage_path": r["path"], "content_type": "image/jpeg", "ext": "jpg", "thumb_path": tp})
+                    changed = True
+                    continue
+            new_assets.append(a)
+        if changed:
+            ci = m.get("cover_index", 0)
+            cover = new_assets[ci] if ci < len(new_assets) else new_assets[0]
+            sync.media.update_one({"_id": m["_id"]}, {"$set": {
+                "assets": new_assets, "storage_path": cover["storage_path"],
+                "content_type": cover.get("content_type"), "thumb_path": cover.get("thumb_path"),
+                "upscaled": True}})
+    elif m.get("media_type") == "image" and m.get("storage_path"):
+        r = _upscale_one_object(author, m["storage_path"], scale, max_dim)
+        if r:
+            old_objects.append(m["storage_path"])
+            sync.media.update_one({"_id": m["_id"]}, {"$set": {
+                "storage_path": r["path"], "content_type": "image/jpeg",
+                "size_bytes": r["size"], "upscaled": True}})
+            try:
+                generate_and_store_thumb(media_id, author, "image", r["path"], "jpg")
+            except Exception as e:
+                logger.error(f"upscale thumb {media_id}: {e}")
+            changed = True
+    else:
+        return {"skipped": "not an image"}
+    for op in old_objects:
+        delete_object(op)
+        _invalidate_cache(op)
+    if not changed:
+        sync.media.update_one({"_id": m["_id"]}, {"$set": {"upscaled": "nogain"}})
+    return {"ok": True, "changed": changed}
+
+
+def _image_upscale_worker(job_id: str, media_id: str):
+    sync = sync_db()
+    jid = ObjectId(job_id)
+    try:
+        sync.upscale_jobs.update_one({"_id": jid}, {"$set": {"status": "upscaling", "updated_at": datetime.now(timezone.utc).isoformat()}})
+        res = _upscale_media_image(sync, media_id)
+        status = "completed" if res.get("ok") else "failed"
+        sync.upscale_jobs.update_one({"_id": jid}, {"$set": {
+            "status": status, "new_media_id": media_id, "result": res,
+            "updated_at": datetime.now(timezone.utc).isoformat()}})
+    except Exception as e:
+        logger.error(f"image upscale worker failed {media_id}: {e}")
+        sync.upscale_jobs.update_one({"_id": jid}, {"$set": {"status": "failed", "error": str(e)[:200]}})
+    finally:
+        UPSCALE_JOB["running"] = False
+
+
+@api_router.post("/media/{media_id}/upscale")
+async def media_upscale(media_id: str, user: dict = Depends(get_current_user)):
+    """Upscale this image post in place (owner or staff). Returns the refreshed media."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        m = None
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m.get("author_id") != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    if m.get("media_type") != "image" and not m.get("is_set"):
+        raise HTTPException(status_code=400, detail="Only photos can be upscaled")
+    res = await run_in_threadpool(_upscale_media_image, sync_db(), media_id)
+    if res.get("error"):
+        raise HTTPException(status_code=404, detail="Not found")
+    doc = await db.media.find_one({"_id": ObjectId(media_id)})
+    author = await db.users.find_one({"_id": ObjectId(doc["author_id"])}) if doc.get("author_id") else None
+    out = serialize_media(doc, author=author)
+    out["url"] = media_url(doc["storage_path"])
+    out["upscale_result"] = res
+    return out
+
+
+# ---- Library-wide "upscale all photos" pass ----
+IMG_UPSCALE_ALL = {"running": False, "total": 0, "done": 0, "changed": 0, "skipped": 0,
+                   "failed": 0, "started_at": None, "finished_at": None, "cancel": False}
+
+
+async def _run_image_upscale_all():
+    IMG_UPSCALE_ALL.update({"running": True, "done": 0, "changed": 0, "skipped": 0, "failed": 0,
+                            "cancel": False, "finished_at": None,
+                            "started_at": datetime.now(timezone.utc).isoformat()})
+    try:
+        query = {"is_deleted": {"$ne": True}, "upscaled": {"$exists": False},
+                 "$or": [{"media_type": "image"}, {"is_set": True}]}
+        IMG_UPSCALE_ALL["total"] = await db.media.count_documents(query)
+        cursor = db.media.find(query, {"_id": 1}).sort("created_at", -1)
+        async for m in cursor:
+            if IMG_UPSCALE_ALL["cancel"]:
+                break
+            try:
+                res = await run_in_threadpool(_upscale_media_image, sync_db(), str(m["_id"]))
+                if res.get("changed"):
+                    IMG_UPSCALE_ALL["changed"] += 1
+                else:
+                    IMG_UPSCALE_ALL["skipped"] += 1
+            except Exception as e:
+                logger.error(f"upscale-all failed {m['_id']}: {e}")
+                IMG_UPSCALE_ALL["failed"] += 1
+            IMG_UPSCALE_ALL["done"] += 1
+    except Exception as e:
+        logger.error(f"image upscale-all crashed: {e}")
+    finally:
+        IMG_UPSCALE_ALL["running"] = False
+        IMG_UPSCALE_ALL["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+@api_router.post("/admin/upscale-all/start")
+async def admin_upscale_all_start(admin: dict = Depends(require_admin)):
+    if IMG_UPSCALE_ALL["running"]:
+        return {"started": False, "message": "An upscale pass is already running."}
+    asyncio.create_task(_run_image_upscale_all())
+    return {"started": True}
+
+
+@api_router.get("/admin/upscale-all/status")
+async def admin_upscale_all_status(staff: dict = Depends(require_staff)):
+    pending = await db.media.count_documents({"is_deleted": {"$ne": True}, "upscaled": {"$exists": False},
+                                              "$or": [{"media_type": "image"}, {"is_set": True}]})
+    done = await db.media.count_documents({"upscaled": True})
+    return {"job": IMG_UPSCALE_ALL, "pending": pending, "upscaled_total": done}
+
+
+@api_router.post("/admin/upscale-all/cancel")
+async def admin_upscale_all_cancel(admin: dict = Depends(require_admin)):
+    IMG_UPSCALE_ALL["cancel"] = True
+    return {"ok": True}
+
+
+# ---- In-place video upscale + library-wide "upscale all videos" pass ----
+def _upscale_video_in_place(sync, media_id: str, target_h: int):
+    """Re-encode a video up to target_h (Lanczos + unsharp) and overwrite in place.
+    Skips clips already >= target. Marks vupscaled so the pass is resumable."""
+    m = sync.media.find_one({"_id": ObjectId(media_id)})
+    if not m or m.get("media_type") != "video" or not m.get("storage_path"):
+        return {"skipped": "not a video"}
+    sp = m["storage_path"]
+    tag = uuid.uuid4().hex
+    src = UPSCALE_DIR / f"{tag}_src"
+    out = UPSCALE_DIR / f"{tag}_out.mp4"
+    try:
+        stream_object_to_file(sp, src)
+        _, height, _ = _probe_video(str(src))
+        if height and height >= target_h:
+            sync.media.update_one({"_id": m["_id"]}, {"$set": {"vupscaled": "skipped"}})
+            return {"changed": False, "reason": f"already {height}p"}
+        ff = _ffmpeg_bin()
+        vf = f"scale=-2:{target_h}:flags=lanczos,unsharp=5:5:0.8:3:3:0.4"
+        subprocess.run(
+            [ff, "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+             "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+             "-movflags", "+faststart", str(out)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10800)
+        if not (out.exists() and out.stat().st_size > 0):
+            sync.media.update_one({"_id": m["_id"]}, {"$set": {"vupscaled": "failed"}})
+            return {"changed": False, "reason": "ffmpeg failed"}
+        new_path = f"{APP_NAME}/uploads/{m.get('author_id', 'anon')}/{uuid.uuid4()}.mp4"
+        size = out.stat().st_size
+        with open(out, "rb") as f:
+            put_object_stream(new_path, f, "video/mp4", size)
+        old = sp
+        sync.media.update_one({"_id": m["_id"]}, {"$set": {
+            "storage_path": new_path, "content_type": "video/mp4", "size_bytes": size,
+            "compressed": "skipped", "vupscaled": True}})
+        try:
+            generate_and_store_thumb(media_id, m.get("author_id", ""), "video", new_path, "mp4")
+        except Exception as e:
+            logger.error(f"video upscale thumb {media_id}: {e}")
+        delete_object(old)
+        _invalidate_cache(old)
+        return {"changed": True, "target": target_h}
+    except Exception as e:
+        logger.error(f"video upscale in place failed {media_id}: {e}")
+        sync.media.update_one({"_id": m["_id"]}, {"$set": {"vupscaled": "failed"}})
+        return {"changed": False, "error": str(e)[:200]}
+    finally:
+        for p in (src, out):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+
+VID_UPSCALE_ALL = {"running": False, "total": 0, "done": 0, "changed": 0, "skipped": 0,
+                   "failed": 0, "target": 1080, "started_at": None, "finished_at": None,
+                   "cancel": False, "current": None}
+
+
+async def _run_video_upscale_all(target_h: int):
+    VID_UPSCALE_ALL.update({"running": True, "done": 0, "changed": 0, "skipped": 0, "failed": 0,
+                            "cancel": False, "finished_at": None, "target": target_h,
+                            "started_at": datetime.now(timezone.utc).isoformat()})
+    try:
+        query = {"is_deleted": {"$ne": True}, "media_type": "video", "vupscaled": {"$exists": False}}
+        VID_UPSCALE_ALL["total"] = await db.media.count_documents(query)
+        cursor = db.media.find(query, {"_id": 1}).sort("created_at", -1)
+        async for m in cursor:
+            if VID_UPSCALE_ALL["cancel"]:
+                break
+            VID_UPSCALE_ALL["current"] = str(m["_id"])
+            try:
+                res = await run_in_threadpool(_upscale_video_in_place, sync_db(), str(m["_id"]), target_h)
+                if res.get("changed"):
+                    VID_UPSCALE_ALL["changed"] += 1
+                elif res.get("error") or res.get("reason") == "ffmpeg failed":
+                    VID_UPSCALE_ALL["failed"] += 1
+                else:
+                    VID_UPSCALE_ALL["skipped"] += 1
+            except Exception as e:
+                logger.error(f"video upscale-all failed {m['_id']}: {e}")
+                VID_UPSCALE_ALL["failed"] += 1
+            VID_UPSCALE_ALL["done"] += 1
+    except Exception as e:
+        logger.error(f"video upscale-all crashed: {e}")
+    finally:
+        VID_UPSCALE_ALL["running"] = False
+        VID_UPSCALE_ALL["current"] = None
+        VID_UPSCALE_ALL["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+@api_router.post("/admin/video-upscale-all/start")
+async def admin_video_upscale_all_start(admin: dict = Depends(require_admin), target: str = "1080p"):
+    if VID_UPSCALE_ALL["running"]:
+        return {"started": False, "message": "A video upscale pass is already running."}
+    target_h = UPSCALE_TARGETS.get(target, 1080)
+    asyncio.create_task(_run_video_upscale_all(target_h))
+    return {"started": True, "target": target}
+
+
+@api_router.get("/admin/video-upscale-all/status")
+async def admin_video_upscale_all_status(staff: dict = Depends(require_staff)):
+    pending = await db.media.count_documents({"is_deleted": {"$ne": True}, "media_type": "video", "vupscaled": {"$exists": False}})
+    done = await db.media.count_documents({"vupscaled": True})
+    return {"job": VID_UPSCALE_ALL, "pending": pending, "upscaled_total": done}
+
+
+@api_router.post("/admin/video-upscale-all/cancel")
+async def admin_video_upscale_all_cancel(admin: dict = Depends(require_admin)):
+    VID_UPSCALE_ALL["cancel"] = True
+    return {"ok": True}
+
 
 @api_router.get("/admin/users")
 async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = None,
@@ -5338,6 +5828,10 @@ async def serve_cached_file(path: str, content_type: str, request: Request):
 @api_router.get("/files/{path:path}")
 async def download_file(path: str, request: Request):
     record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    if not record:
+        # Photo/video sets store extra files inside the `assets` array, not as the
+        # doc's top-level storage_path — match those too so swiping a set works.
+        record = await db.media.find_one({"assets.storage_path": path, "is_deleted": {"$ne": True}})
     if record:
         # Private/hidden media bytes are only served to the owner or staff.
         if record.get("is_private") or record.get("hidden"):
@@ -5686,6 +6180,9 @@ async def startup():
                   "finished_at": datetime.now(timezone.utc).isoformat()}})
     if ksi_orphan.modified_count:
         logger.info("startup: cleared a stuck KSI index run")
+    await db.safety_progress.update_one({"_id": "state", "running": True},
+        {"$set": {"running": False, "cancel": False,
+                  "finished_at": datetime.now(timezone.utc).isoformat()}})
     await seed_admin()
     try:
         init_storage()

@@ -7,7 +7,7 @@ import {
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
   Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
-  Download, FileText, BookOpen, X,
+  Download, FileText, BookOpen, X, Maximize2, ImagePlus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -24,6 +24,7 @@ const TABS = [
   { id: "upscale", label: "Upscale", icon: Wand2 },
   { id: "import", label: "Import", icon: Download },
   { id: "ksi", label: "KSI", icon: Network },
+  { id: "safety", label: "Safety", icon: ShieldCheck, adminOnly: true },
   { id: "system", label: "System", icon: Activity },
 ];
 
@@ -44,7 +45,7 @@ export default function Admin() {
       <p className="text-[#A1A1AA] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
 
       <div className="mb-8" data-testid="admin-tabs">
-        <TabDropdown tabs={TABS} value={tab} onChange={setTab} testid="admin-tab" />
+        <TabDropdown tabs={TABS.filter((t) => !t.adminOnly || isAdmin)} value={tab} onChange={setTab} testid="admin-tab" />
       </div>
 
       {tab === "overview" && <Overview stats={stats} />}
@@ -55,6 +56,7 @@ export default function Admin() {
       {tab === "upscale" && <UpscalePanel />}
       {tab === "import" && <DiscordImportPanel />}
       {tab === "ksi" && <KsiPanel />}
+      {tab === "safety" && isAdmin && <SafetyPanel />}
       {tab === "system" && <SystemPanel />}
     </div>
   );
@@ -1321,6 +1323,17 @@ function KsiPanel() {
     api.get("/admin/ksi/suggestions").then(({ data }) => setSuggestions(data || { pending: [], approved: [] })).catch(() => {});
   };
 
+  const acceptAllReview = async () => {
+    if (!window.confirm("Accept ALL items in the review queue as correctly tagged? This clears the queue (you can still correct individual items later).")) return;
+    try {
+      const { data } = await api.post("/admin/ksi/review/accept-all");
+      toast.success(`Accepted ${data.accepted} item${data.accepted === 1 ? "" : "s"} — review queue cleared.`);
+      load();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Failed");
+    }
+  };
+
   const purgeTags = async () => {
     if (!window.confirm("Permanently delete ALL legacy tags from every media item? KSI evidence already imported is kept. This cannot be undone.")) return;
     try {
@@ -1529,7 +1542,12 @@ function KsiPanel() {
 
       <div className="grid md:grid-cols-2 gap-5">
         <div>
-          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><AlertTriangle size={15} className="text-[#F1A817]" /> Review queue ({review.length})</h3>
+          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2 justify-between">
+            <span className="flex items-center gap-2"><AlertTriangle size={15} className="text-[#F1A817]" /> Review queue ({stats?.ksi_needs_review ?? review.length})</span>
+            {(stats?.ksi_needs_review || review.length) > 0 && (
+              <button data-testid="ksi-accept-all-btn" onClick={acceptAllReview} className="flex items-center gap-1.5 text-[#31A24C] border border-[#31A24C]/40 hover:bg-[#31A24C]/15 rounded-lg px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"><Check size={12} /> Accept all</button>
+            )}
+          </h3>
           <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto" data-testid="ksi-review-list">
             {review.length === 0 && <p className="text-[#52525B] text-xs font-mono">Nothing queued.</p>}
             {review.map((r) => (
@@ -1570,6 +1588,125 @@ function KsiPanel() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function SafetyPanel() {
+  const [progress, setProgress] = useState(null);
+  const [flagged, setFlagged] = useState({ total: 0, items: [] });
+  const [busy, setBusy] = useState(false);
+  const progRef = useRef(null);
+
+  const loadFlagged = () => api.get("/admin/safety/flagged", { params: { limit: 200 } }).then(({ data }) => setFlagged(data || { total: 0, items: [] })).catch(() => {});
+  const loadProgress = () => api.get("/admin/safety/progress").then(({ data }) => { setProgress(data); if (data?.running) poll(); }).catch(() => {});
+
+  const poll = () => {
+    clearInterval(progRef.current);
+    progRef.current = setInterval(async () => {
+      try {
+        const { data } = await api.get("/admin/safety/progress");
+        setProgress(data);
+        if (!data.running) { clearInterval(progRef.current); loadFlagged(); }
+      } catch { clearInterval(progRef.current); }
+    }, 3000);
+  };
+  useEffect(() => { loadProgress(); loadFlagged(); return () => clearInterval(progRef.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startScan = async (all) => {
+    if (!window.confirm(all ? "Scan the ENTIRE library for minors & women? This uses your Gemini key and may take a while." : "Scan up to 500 not-yet-scanned items now?")) return;
+    setBusy(true);
+    try {
+      await api.post(`/admin/safety/scan?${all ? "all=true&only_unscanned=false" : "limit=500&only_unscanned=true"}`);
+      toast.success("Safety scan started — flagged media is hidden immediately as it's found.");
+      setProgress({ running: true, processed: 0 });
+      poll();
+    } catch (e) {
+      toast.error(formatApiError(e.response?.data?.detail) || "Couldn't start scan");
+    } finally { setBusy(false); }
+  };
+
+  const cancel = async () => {
+    try {
+      const { data } = await api.post("/admin/safety/cancel");
+      toast(data.cleared ? "Cleared a stuck scan." : "Stopping after current item…");
+      if (data.cleared) { setProgress((p) => ({ ...(p || {}), running: false })); clearInterval(progRef.current); }
+    } catch {}
+  };
+
+  const restore = async (id) => {
+    try { await api.post(`/admin/safety/${id}/restore`); toast.success("Restored — back on the site"); setFlagged((f) => ({ total: f.total - 1, items: f.items.filter((i) => i.id !== id) })); }
+    catch { toast.error("Couldn't restore"); }
+  };
+  const purge = async (id) => {
+    if (!window.confirm("Permanently delete this item and its file? This cannot be undone.")) return;
+    try { await api.post(`/admin/safety/${id}/purge`); toast.success("Purged permanently"); setFlagged((f) => ({ total: f.total - 1, items: f.items.filter((i) => i.id !== id) })); }
+    catch { toast.error("Couldn't purge"); }
+  };
+  const purgeAll = async () => {
+    if (!window.confirm(`Permanently delete ALL ${flagged.total} flagged items and their files? This cannot be undone.`)) return;
+    try { const { data } = await api.post("/admin/safety/purge-all"); toast.success(`Purged ${data.purged} items`); loadFlagged(); }
+    catch { toast.error("Couldn't purge all"); }
+  };
+
+  const running = progress?.running;
+  return (
+    <div className="max-w-[1000px]" data-testid="safety-panel">
+      <div className="flex items-center gap-3 mb-2">
+        <ShieldCheck className="text-[#E60023]" size={24} />
+        <h2 className="font-heading text-2xl uppercase tracking-tight text-white">Content safety scan</h2>
+      </div>
+      <p className="text-[#A1A1AA] text-sm mb-5">Scans every photo &amp; video with AI and <span className="text-white">instantly hides</span> anything that appears to contain a <span className="text-[#E60023]">minor</span> or a <span className="text-[#E60023]">woman</span>. Removals are recoverable — review below and restore false positives or purge for good.</p>
+
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <button data-testid="safety-scan-btn" onClick={() => startScan(false)} disabled={busy || running}
+          className="flex items-center gap-2 bg-[#141414] border border-[#E60023]/40 text-[#ff6b81] font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#E60023]/10 transition-colors disabled:opacity-50">
+          {busy ? <Loader2 size={16} className="animate-spin" /> : <ShieldCheck size={16} />} Scan next 500
+        </button>
+        <button data-testid="safety-scan-all-btn" onClick={() => startScan(true)} disabled={busy || running}
+          className="flex items-center gap-2 bg-[#E60023] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#c4001d] transition-colors disabled:opacity-50">
+          <ShieldCheck size={16} /> Scan entire library
+        </button>
+        {running && (
+          <button data-testid="safety-cancel-btn" onClick={cancel} className="flex items-center gap-2 text-[#E60023] border border-[#E60023]/40 px-4 py-3 rounded-xl text-xs font-semibold hover:bg-[#E60023]/10">
+            <StopCircle size={15} /> Stop
+          </button>
+        )}
+        {progress && (
+          <span className="text-[#8A8D91] font-mono text-xs" data-testid="safety-progress">
+            {running ? "scanning… " : "last: "}{progress.processed || 0}{progress.target ? `/${progress.target}` : ""} · flagged {progress.flagged || 0} (⚑{progress.minors || 0} minors · {progress.women || 0} women){progress.failed ? ` · ${progress.failed} unreadable` : ""}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between mb-3">
+        <h3 className="text-white font-heading uppercase tracking-tight text-sm flex items-center gap-2"><EyeOff size={15} className="text-[#E60023]" /> Removed &amp; hidden ({flagged.total})</h3>
+        {flagged.total > 0 && (
+          <button data-testid="safety-purge-all-btn" onClick={purgeAll} className="flex items-center gap-1.5 text-[#E60023] border border-[#E60023]/40 hover:bg-[#E60023]/15 rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider"><Trash2 size={13} /> Purge all permanently</button>
+        )}
+      </div>
+
+      {flagged.items.length === 0 ? (
+        <p className="text-[#52525B] text-xs font-mono" data-testid="safety-flagged-empty">Nothing flagged. Run a scan above.</p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3" data-testid="safety-flagged-grid">
+          {flagged.items.map((it) => (
+            <div key={it.id} data-testid={`safety-flagged-${it.id}`} className="border border-[#1C1C1F] bg-black rounded-lg overflow-hidden">
+              <div className="aspect-[3/4] bg-[#0A0A0A] flex items-center justify-center overflow-hidden">
+                {it.thumb_url ? <img src={mediaSrc(it.thumb_url)} alt="" className="w-full h-full object-cover" /> : <Film size={28} className="text-[#2A2A2E]" />}
+              </div>
+              <div className="p-2">
+                <span className={`inline-block text-[9px] font-mono uppercase px-1.5 py-0.5 rounded-full ${it.reason === "minor" ? "bg-[#E60023]/20 text-[#ff6b81]" : "bg-[#F1A817]/20 text-[#F1A817]"}`}>{it.reason} {Math.round((it.confidence || 0) * 100)}%</span>
+                <p className="text-white text-[11px] mt-1 truncate" title={it.title}>{it.title || "Untitled"}</p>
+                <div className="flex gap-1.5 mt-2">
+                  <button data-testid={`safety-restore-${it.id}`} onClick={() => restore(it.id)} className="flex-1 flex items-center justify-center gap-1 text-[#31A24C] border border-[#31A24C]/40 hover:bg-[#31A24C]/15 rounded px-2 py-1 text-[10px] font-semibold"><RefreshCw size={11} /> Restore</button>
+                  <button data-testid={`safety-purge-${it.id}`} onClick={() => purge(it.id)} className="flex items-center justify-center text-[#E60023] border border-[#E60023]/40 hover:bg-[#E60023]/15 rounded px-2 py-1"><Trash2 size={12} /></button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1684,6 +1821,41 @@ function DiscordImportPanel() {
 }
 
 
+function BulkUpscaleCard({ testid, icon, title, accent, blurb, data, onStart, onCancel }) {
+  const job = data?.job || {};
+  const running = job.running;
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid={`${testid}-card`}>
+      <div className="flex items-center gap-2 mb-2">{icon}
+        <span className="text-white font-heading uppercase tracking-widest text-xs">{title}</span>
+      </div>
+      <p className="text-[#52525B] text-[11px] mb-3">{blurb}</p>
+      <div className="flex items-center gap-2 text-[11px] font-mono text-[#A1A1AA] mb-3">
+        <span className="px-2 py-0.5 rounded-full bg-[#141414] border border-[#1C1C1F]">pending {data?.pending ?? "—"}</span>
+        <span className="px-2 py-0.5 rounded-full bg-[#141414] border border-[#1C1C1F]">done {data?.upscaled_total ?? "—"}</span>
+      </div>
+      {running ? (
+        <>
+          <div className="h-2 rounded-full bg-[#141414] overflow-hidden mb-2">
+            <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: accent }} />
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-mono text-[#A1A1AA]">{job.done}/{job.total} · ✓{job.changed} ·skip {job.skipped}{job.failed ? ` ·fail ${job.failed}` : ""}</span>
+            <button data-testid={`${testid}-cancel`} onClick={onCancel} className="flex items-center gap-1 text-[#e5484d] border border-[#e5484d]/40 hover:bg-[#e5484d]/10 rounded-md px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"><StopCircle size={12} /> Stop</button>
+          </div>
+        </>
+      ) : (
+        <button data-testid={`${testid}-start`} onClick={onStart}
+          className="inline-flex items-center gap-2 font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg transition-colors text-black hover:opacity-90"
+          style={{ background: accent }}>
+          <Maximize2 size={13} /> Start pass
+        </button>
+      )}
+    </div>
+  );
+}
+
 function UpscalePanel() {
   const [q, setQ] = useState("");
   const [results, setResults] = useState([]);
@@ -1692,6 +1864,25 @@ function UpscalePanel() {
   const [jobs, setJobs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [imgBulk, setImgBulk] = useState(null);
+  const [vidBulk, setVidBulk] = useState(null);
+
+  const loadBulk = useCallback(async () => {
+    try { const { data } = await api.get("/admin/upscale-all/status"); setImgBulk(data); } catch {}
+    try { const { data } = await api.get("/admin/video-upscale-all/status"); setVidBulk(data); } catch {}
+  }, []);
+  useEffect(() => { loadBulk(); const t = setInterval(loadBulk, 3000); return () => clearInterval(t); }, [loadBulk]);
+
+  const startImgBulk = async () => {
+    if (!window.confirm("Upscale EVERY photo in the library (2x, replaces each in place)? Runs in the background.")) return;
+    try { const { data } = await api.post("/admin/upscale-all/start"); toast[data.started ? "success" : "info"](data.started ? "Photo upscale pass started" : data.message); loadBulk(); } catch { toast.error("Couldn't start"); }
+  };
+  const cancelImgBulk = async () => { try { await api.post("/admin/upscale-all/cancel"); toast("Stopping after current item…"); } catch {} };
+  const startVidBulk = async () => {
+    if (!window.confirm(`Upscale EVERY video to ${target} (replaces each in place)? This is slow and CPU-heavy. Runs in the background.`)) return;
+    try { const { data } = await api.post(`/admin/video-upscale-all/start?target=${target}`); toast[data.started ? "success" : "info"](data.started ? "Video upscale pass started" : data.message); loadBulk(); } catch { toast.error("Couldn't start"); }
+  };
+  const cancelVidBulk = async () => { try { await api.post("/admin/video-upscale-all/cancel"); toast("Stopping after current item…"); } catch {} };
 
   const search = async () => {
     try { const { data } = await api.get("/admin/media", { params: { filter: "video", q, limit: 30 } }); setResults(data || []); }
@@ -1721,6 +1912,19 @@ function UpscalePanel() {
 
   return (
     <div className="space-y-4" data-testid="admin-upscale-panel">
+      <div className="grid md:grid-cols-2 gap-4">
+        <BulkUpscaleCard
+          testid="bulk-photo" icon={<ImagePlus size={18} className="text-[#31A24C]" />}
+          title="Upscale all photos" accent="#31A24C"
+          blurb="2x Lanczos + sharpen on every photo in the library, replacing each in place. Free & on-server."
+          data={imgBulk} onStart={startImgBulk} onCancel={cancelImgBulk} />
+        <BulkUpscaleCard
+          testid="bulk-video" icon={<Film size={18} className="text-[#00E5FF]" />}
+          title={`Upscale all videos (${target})`} accent="#00E5FF"
+          blurb="Re-encodes every lower-res video up to the chosen height (set it below), replacing each in place. Slow & CPU-heavy."
+          data={vidBulk} onStart={startVidBulk} onCancel={cancelVidBulk} />
+      </div>
+
       <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-2">
           <Wand2 size={18} className="text-[#00E5FF]" />

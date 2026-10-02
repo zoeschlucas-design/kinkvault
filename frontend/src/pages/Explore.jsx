@@ -8,6 +8,9 @@ import SearchBox from "../components/SearchBox";
 import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown } from "lucide-react";
 
 const PAGE = 24;
+// Remembers the grid + scroll position per filter-set so returning from a
+// media page restores instantly instead of refetching and losing your place.
+const SCROLL_CACHE = {};
 
 export default function Explore() {
   const [params, setParams] = useSearchParams();
@@ -17,7 +20,7 @@ export default function Explore() {
   const [feed, setFeed] = useState(params.get("feed") === "following" ? "following" : "all"); // all | following
   const [viewMode, setViewMode] = useState(params.get("view") === "fyp" ? "fyp" : "grid"); // grid | fyp
   const [mediaType, setMediaType] = useState("");
-  const [sort, setSort] = useState("recent");
+  const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "recent");
   const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
   const [tags, setTags] = useState([]);
@@ -44,10 +47,37 @@ export default function Explore() {
     }
   }, [buildParams]);
 
-  useEffect(() => { load(); }, [load]);
+  const cacheKey = JSON.stringify(buildParams(0));
+
+  // Restore a cached grid + scroll on mount (e.g. returning from a media page);
+  // otherwise fetch. Filter changes produce a new cacheKey and fetch fresh.
   useEffect(() => {
-    if (user && !sortInit) { setSort("foryou"); setSortInit(true); }
+    const cached = SCROLL_CACHE[cacheKey];
+    if (cached && cached.items?.length) {
+      setItems(cached.items);
+      setHasMore(cached.hasMore);
+      setLoading(false);
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, cached.scrollY || 0)));
+    } else {
+      load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
+
+  // keep the cache fresh as the grid grows / user scrolls
+  useEffect(() => {
+    if (items.length) SCROLL_CACHE[cacheKey] = { ...(SCROLL_CACHE[cacheKey] || {}), items, hasMore };
+  }, [items, hasMore, cacheKey]);
+  useEffect(() => {
+    const onScroll = () => { SCROLL_CACHE[cacheKey] = { ...(SCROLL_CACHE[cacheKey] || {}), scrollY: window.scrollY }; };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [cacheKey]);
+
+  useEffect(() => {
+    if (user && !sortInit) { if (!sessionStorage.getItem("ex_sort")) setSort("foryou"); setSortInit(true); }
   }, [user, sortInit]);
+  useEffect(() => { sessionStorage.setItem("ex_sort", sort); }, [sort]);
   useEffect(() => {
     api.get("/tags/popular", { params: { limit: 24 } }).then(({ data }) => setTags(data)).catch(() => {});
   }, []);

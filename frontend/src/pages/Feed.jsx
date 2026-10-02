@@ -8,6 +8,7 @@ import { Loader2, ImagePlus, Link2, Sparkles, Film, Bookmark } from "lucide-reac
 import { toast } from "sonner";
 
 const PAGE = 8;
+const FEED_CACHE = { items: null, hasMore: true, seen: [], scrollY: 0 };
 
 function RecommendedRow() {
   const { user } = useAuth();
@@ -119,6 +120,14 @@ export default function Feed() {
 
   useEffect(() => {
     let alive = true;
+    if (FEED_CACHE.items && FEED_CACHE.items.length) {
+      seenRef.current = new Set(FEED_CACHE.seen);
+      setItems(FEED_CACHE.items);
+      setHasMore(FEED_CACHE.hasMore);
+      setLoading(false);
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, FEED_CACHE.scrollY || 0)));
+      return () => { alive = false; };
+    }
     setLoading(true);
     seenRef.current = new Set();
     fetchBatch(true).then((data) => {
@@ -129,6 +138,16 @@ export default function Feed() {
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [fetchBatch]);
+
+  // remember the feed + scroll so returning from a post restores your place
+  useEffect(() => {
+    if (items.length) { FEED_CACHE.items = items; FEED_CACHE.hasMore = hasMore; FEED_CACHE.seen = Array.from(seenRef.current); }
+  }, [items, hasMore]);
+  useEffect(() => {
+    const onScroll = () => { FEED_CACHE.scrollY = window.scrollY; };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || loading || !hasMore) return;

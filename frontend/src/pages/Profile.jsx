@@ -3,11 +3,13 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
+import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Profile() {
   const { username } = useParams();
+  const cacheKey = `profile:${username}`;
   const nav = useNavigate();
   const { user, setUser } = useAuth();
   const [profile, setProfile] = useState(null);
@@ -20,6 +22,7 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarRef = useRef();
+  const restored = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,7 +41,16 @@ export default function Profile() {
     }
   }, [username]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { restored.current = false; load(); }, [load]);
+  // once the grid is on screen, jump back to where the user left off
+  useEffect(() => {
+    if (!restored.current && !loading && items.length) {
+      const c = readFeedCache(cacheKey);
+      if (c?.scrollY) restoreScroll(c.scrollY);
+      restored.current = true;
+    }
+  }, [loading, items.length, cacheKey]);
+  useFeedCache(cacheKey, items);
 
   const follow = async () => {
     if (!user) return;

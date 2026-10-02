@@ -6,7 +6,7 @@ import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
 import MediaCard from "../components/MediaCard";
 import MediaCarousel from "../components/MediaCarousel";
-import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe } from "lucide-react";
+import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function MediaDetail() {
@@ -119,6 +119,21 @@ export default function MediaDetail() {
     }
   };
 
+  const [upscaling, setUpscaling] = useState(false);
+  const upscale = async () => {
+    setUpscaling(true);
+    try {
+      const { data } = await api.post(`/media/${id}/upscale`);
+      setMedia(data);
+      toast.success(data.upscale_result?.changed ? "Upscaled to higher resolution" : "Already at full resolution");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't upscale");
+    } finally {
+      setUpscaling(false);
+    }
+  };
+
+
   const toggleVisibility = async () => {
     const next = !media.is_private;
     setTogglingVis(true);
@@ -230,6 +245,11 @@ export default function MediaDetail() {
               {canEdit && (
                 <button data-testid="describe-btn" onClick={describe} disabled={describing} title="Let AI write a rich description for this post" className="flex items-center gap-1.5 rounded-full border border-[#00E5FF]/40 px-3 py-1 font-mono text-[10px] text-[#00E5FF] hover:bg-[#00E5FF] hover:text-black transition-colors uppercase tracking-wider disabled:opacity-50">
                   {describing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {describing ? "Writing…" : "AI describe"}
+                </button>
+              )}
+              {canEdit && media.media_type === "image" && (
+                <button data-testid="upscale-btn" onClick={upscale} disabled={upscaling} title="Upscale this photo to a higher resolution (replaces in place)" className="flex items-center gap-1.5 rounded-full border border-[#31A24C]/40 px-3 py-1 font-mono text-[10px] text-[#31A24C] hover:bg-[#31A24C] hover:text-black transition-colors uppercase tracking-wider disabled:opacity-50">
+                  {upscaling ? <Loader2 size={11} className="animate-spin" /> : <Maximize2 size={11} />} {upscaling ? "Upscaling…" : "Upscale"}
                 </button>
               )}
             </div>
