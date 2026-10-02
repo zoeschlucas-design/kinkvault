@@ -105,6 +105,10 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .fade-up { animation: fadeUp 0.5s cubic-bezier(0.25,1,0.5,1) both; }
 
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.animate-marquee { animation: marquee linear infinite; will-change: transform; }
+.announce-bar:hover .animate-marquee { animation-play-state: paused; }
+
 @layer base {
   :root {
     --background: 0 0% 1%;

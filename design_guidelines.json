@@ -1,120 +1,160 @@
 {
-  "theme_name": "Premium Cyber Vault",
-  "concept": "Evolving the minimalistic 'Cyber Vault' into a layered, tactile, premium professional community experience. Relying on deep Obsidian blacks, 'Crystal Glass' headers, tactile neon glows, precise bento-grids, and architectural typography hierarchy without losing the edgy adult-community identity.",
-  "typography": {
-    "headings": {
-      "family": "Unbounded, sans-serif",
-      "usage": "H1-H4, Hero Titles, Big Stats, Admin Section Titles",
-      "styling": "font-black tracking-tighter leading-none text-white",
-      "e1_rule": "Never use Inter for headings. Keep Unbounded tight. H1 max size text-5xl to text-6xl. Avoid center-alignment unless intentional for a specific hero moment."
-    },
-    "body": {
-      "family": "Figtree, sans-serif",
-      "usage": "Paragraphs, Nav Links, Descriptions, Comments",
-      "styling": "font-normal leading-relaxed text-zinc-300 tracking-normal"
-    },
-    "metadata": {
-      "family": "Space Mono, monospace",
-      "usage": "Tags, Categories, Admin Logs, Timestamp, Overlines",
-      "styling": "font-bold text-xs uppercase tracking-[0.2em] text-[#00E5FF]"
-    }
-  },
+  "project_name": "KinkVault",
+  "app_tagline": "A living archive of queer erotic history: preservation, not just porn.",
+  "design_archetype": "LUXURY & SWISS HYBRID / GALLERY-MUSEUM EDITORIAL",
+  "visual_mood": "Cinematic, museum-grade, dark-void archival, highly structured yet sensual and tactile",
+  "file_type_convention": "JavaScript (.js / .jsx)",
+  
   "colors": {
+    "theme_mode": "dark_only",
     "backgrounds": {
-      "void": "#020202",
-      "surface_base": "#0A0A0A",
+      "base": "#020202",
+      "surface_card": "#0A0A0A",
       "surface_elevated": "#121214",
-      "surface_glass": "rgba(2, 2, 2, 0.65)"
+      "surface_overlay": "#18181B",
+      "modal_backdrop": "rgba(0, 0, 0, 0.88)"
     },
-    "brand": {
-      "electric_blue": "#0066FF",
+    "accents": {
+      "primary": "#0066FF",
+      "primary_hover": "#0055CC",
+      "primary_glow": "rgba(0, 102, 255, 0.35)",
       "neon_cyan": "#00E5FF",
-      "danger_pink": "#FF2A5F"
+      "neon_cyan_glow": "rgba(0, 229, 255, 0.25)",
+      "warning_amber": "#F59E0B",
+      "destructive_crimson": "#E11D48",
+      "archival_gold": "#D4AF37"
     },
-    "text": {
-      "primary": "#FFFFFF",
-      "secondary": "#A1A1AA",
-      "muted": "#52525B"
+    "neutrals": {
+      "text_primary": "#FFFFFF",
+      "text_secondary": "#A1A1AA",
+      "text_muted": "#71717A",
+      "border_subtle": "rgba(255, 255, 255, 0.08)",
+      "border_medium": "rgba(255, 255, 255, 0.16)",
+      "hairline_gradient": "linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent)"
     },
-    "borders": {
-      "subtle": "rgba(255, 255, 255, 0.06)",
-      "highlight": "rgba(255, 255, 255, 0.12)",
-      "neon_glow": "rgba(0, 229, 255, 0.3)"
+    "forbidden_colors": [
+      "#7351B7",
+      "#1B93A4",
+      "pure #000000 flat rectangles without inset bevels or subtle borders",
+      "light/bright white global backgrounds"
+    ]
+  },
+
+  "typography": {
+    "font_families": {
+      "display_heading": "Unbounded, Outfit, sans-serif",
+      "body_ui": "Figtree, Outfit, -apple-system, sans-serif",
+      "mono_labels": "Space Mono, monospace",
+      "serif_editorial": "Cormorant Garamond, Georgia, serif (optional for Stories reader & museum collection intros)"
+    },
+    "scale": {
+      "h1_hero": "text-4xl sm:text-5xl lg:text-6xl tracking-tight font-extrabold leading-none",
+      "h2_section": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-bold leading-tight",
+      "h3_subsection": "text-xl sm:text-2xl font-semibold tracking-tight",
+      "h4_card_title": "text-lg sm:text-xl font-medium tracking-snug",
+      "body_text": "text-base leading-relaxed text-zinc-300",
+      "small_text": "text-sm text-zinc-400",
+      "label_mono": "font-mono text-[11px] uppercase tracking-[0.2em] font-bold text-[#00E5FF]"
+    },
+    "typesetting_rules": [
+      "Headings (H1/H2) must use tight letter-spacing: tracking-tight or tracking-tighter.",
+      "Overlines and metadata tags MUST be uppercase, tiny, with font-mono and tracking-[0.2em].",
+      "Paragraphs in Stories view MUST have comfortable line-height (leading-relaxed or leading-loose) and constrained max-width (max-w-2xl or max-w-3xl) for optimal legibility."
+    ]
+  },
+
+  "surface_and_depth_strategy": {
+    "film_grain": "subtle SVG fractal noise overlay on body::before with opacity-035 to kill digital flatness",
+    "card_bevels": "box-shadow: 0 12px 34px -14px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05)",
+    "input_recessed": "box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5)",
+    "glassmorphism": "backdrop-blur-xl bg-black/75 border border-white/10 z-50",
+    "hover_elevation": "hover:-translate-y-1 hover:border-white/25 hover:shadow-[0_16px_40px_rgba(0,102,255,0.2)]"
+  },
+
+  "key_functionalities_guidelines": {
+    "1_landing_and_age_gate": {
+      "age_gate": {
+        "style": "Museum-grade entry ceremony with heavy glassmorphic blur (backdrop-blur-2xl bg-black/90)",
+        "content": "Tasteful typography, 18+ verification button with electric pulse glow, clear archival mission statement: 'Queer erotic history, preserved.'",
+        "data_testid": "age-gate-modal"
+      },
+      "hero_section": {
+        "layout": "Asymmetric editorial split with dynamic media wall background (black/50 gradient overlay - never obscure the image completely)",
+        "headline": "A Living Archive of Queer Erotic History",
+        "cta_buttons": "Primary electric blue pill button with shadow glow + secondary ghost outline button with neon hover border"
+      }
+    },
+    "2_explore_wall_of_kink": {
+      "layout": "Masonry grid (columns-1 sm:columns-2 md:columns-3 lg:columns-4 gap-4)",
+      "controls": "Top sticky glass control bar containing search input with glass icon, media type pills (All, Photo, Set, Video, Fiction), and sort toggle (Recent / For You / Most Archival)",
+      "fyp_mode": "Optional full-screen vertical snap-scroll view ('The Archival Feed') with quiet sidebar controls and inline concept tags"
+    },
+    "3_media_detail_page": {
+      "layout": "Hero media viewer canvas with dark vignette backdrop",
+      "photo_sets": "Horizontal thumbnail strip with smooth snap scrolling, active border indicator, owner actions ('Set as Cover', 'Upscale AI', 'Edit Tags')",
+      "ai_semantic_panel": "Dedicated collapsible section for AI Description, Concept Chips (category-coded pills), and Confidence Scores",
+      "engagement": "Like button with micro-heart burst, comment drawer/section, and archival view count"
+    },
+    "4_for_you_feed": {
+      "layout": "Personalized masonry feed with subtle visual indicator pills: 'Recommended because you liked Leather Archival Series'",
+      "concept_chips": "Interactive horizontal tag bar allowing immediate filtering or tuning of interests"
+    },
+    "5_concepts_and_concept_page": {
+      "directory": "Grouped accordions/grids by semantic kind (Material, Attire, Body, Environment, Action, Era)",
+      "concept_card": "Minimalist card with glowing count pill and background subtle thumbnail preview",
+      "individual_page": "Cinematic hero banner utilizing auto-picked top-liked image with heavy bottom fade to #020202 + masonry media grid"
+    },
+    "6_stories": {
+      "grid_view": "Editorial book/manuscript style cards with estimated reading time, author, excerpts, and concept tags",
+      "reader_view": "Distraction-free reading canvas with customizable serif/sans typography, font size adjuster, ambient dark reader mode, and chapter/bookmark progress bar"
+    },
+    "7_upload_and_import": {
+      "layout": "Tabbed creation studio (Upload Single/Set vs Deep URL Crawler)",
+      "deep_crawler": "Live scanner animation, extracted media grid selection with batch tagging, status indicators, and progress bar",
+      "drag_drop": "Dashed border drop area with interactive icon bounce and file preview grid"
+    },
+    "8_profile": {
+      "header": "Archival Curator header with banner, avatar, badge tags ('Curator', 'Contributor'), bio, follower counts, and tabs (Uploaded, Saved, Collections)",
+      "media_grid": "Masonry grid with filter controls and owner edit overlays"
+    },
+    "9_admin_dashboard": {
+      "layout": "Data-dense Swiss grid layout with tight gap-4 and cardless/low-profile borders",
+      "widgets": [
+        "Overview Stats (Total Media, Storage, KSI Indexing Rate, Active Curators) using clean minimalist line charts",
+        "KSI Semantic Index Panel (Ontology tree, Discovered Concepts Queue with Approve/Reject actions)",
+        "Content Moderation & Safety Scan Table with action drawers",
+        "Media Upscale & Import Job Queue with live progress meters"
+      ]
+    },
+    "10_navigation": {
+      "sidebar": "Left fixed sidebar with glass effect (w-64), glowing active nav pill, count badges, and section headers (DISCOVERY, ARCHIVE, CURATE, ADMIN)",
+      "mobile": "Sticky bottom bar with essential icon navigation and quick upload FAB button"
     }
   },
-  "visual_enhancers": {
-    "glassmorphism": "backdrop-blur-2xl bg-[#020202]/70 border-b border-white/5 shadow-[0_4px_30px_rgba(0,0,0,0.5)]",
-    "tactile_cards": "bg-[#0A0A0A] border border-white/5 shadow-[0_8px_30px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.05)] rounded-2xl",
-    "glow_effects": "Neon glows used strictly on active interactive elements or premium metrics. Example: drop-shadow-[0_0_12px_rgba(0,229,255,0.4)]",
-    "noise_texture": "Implement a subtle SVG noise overlay (opacity 0.02) over the main background to break the flat digital feel of #020202."
-  },
-  "layout_and_spacing": {
-    "app_shell": {
-      "left_nav": "w-64 fixed left-0 top-0 h-screen border-r border-white/5 bg-[#020202] pt-20 z-40",
-      "right_rail": "w-72 fixed right-0 top-0 h-screen border-l border-white/5 bg-[#020202] pt-20 z-40 hidden xl:block",
-      "main_content": "ml-0 md:ml-64 xl:mr-72 pt-20 min-h-screen bg-[#020202]",
-      "header": "fixed top-0 left-0 right-0 h-20 z-50 glassmorphism-style px-6 flex items-center justify-between"
-    },
-    "grids": {
-      "media_feed": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 p-6",
-      "admin_bento": "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6 p-6. Use col-span-2 or col-span-3 for charts."
-    },
-    "generous_spacing": "Pad interior of cards generously. If it has a border, it needs p-6 or p-8. Use gap-6 or gap-8 between layout sections."
-  },
-  "component_specs": {
-    "buttons": {
-      "primary": "rounded-full bg-[#0066FF] text-white px-6 py-2.5 font-bold shadow-[0_4px_14px_rgba(0,102,255,0.39)] hover:bg-[#0052CC] hover:shadow-[0_6px_20px_rgba(0,102,255,0.23)] hover:-translate-y-0.5 transition-all",
-      "secondary": "rounded-full bg-white/5 text-white border border-white/10 px-6 py-2.5 font-medium hover:bg-white/10 transition-colors",
-      "danger": "rounded-full bg-transparent text-[#FF2A5F] border border-[#FF2A5F]/30 hover:bg-[#FF2A5F]/10 hover:border-[#FF2A5F] transition-colors"
-    },
-    "inputs": {
-      "text": "bg-[#121214] border border-white/10 rounded-xl px-4 py-3 text-white placeholder-zinc-500 focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] focus:outline-none transition-shadow shadow-[inset_0_2px_4px_rgba(0,0,0,0.5)]"
-    },
-    "media_card": {
-      "container": "group relative rounded-2xl overflow-hidden bg-[#0A0A0A] border border-white/5 cursor-pointer transform transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-[#00E5FF]/10 hover:border-white/15",
-      "overlay": "absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-80 group-hover:opacity-100 transition-opacity",
-      "content": "absolute bottom-0 left-0 right-0 p-5 flex flex-col gap-2 z-10",
-      "tags": "flex gap-2 mb-1 (Space Mono styling)"
-    },
-    "admin_stat_card": {
-      "container": "bg-[#0A0A0A] rounded-2xl border border-white/5 p-6 flex flex-col justify-between shadow-[inset_0_1px_1px_rgba(255,255,255,0.02)]",
-      "value": "text-4xl font-black text-white font-['Unbounded']",
-      "label": "text-sm text-zinc-400 font-['Figtree'] mt-1",
-      "live_indicator": "flex items-center gap-2 text-xs uppercase tracking-widest text-[#00E5FF] font-['Space_Mono']. Add an animate-pulse dot."
-    },
-    "nav_item": {
-      "base": "flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 font-medium transition-colors cursor-pointer group",
-      "hover": "hover:bg-white/5 hover:text-white",
-      "active": "bg-white/10 text-white border-l-2 border-[#00E5FF]"
+
+  "testing_guidelines": {
+    "rule": "All interactive and key informational elements MUST include a kebab-case data-testid attribute.",
+    "examples": {
+      "search_input": "data-testid=\"explore-search-input\"",
+      "media_card": "data-testid=\"media-card-{id}\"",
+      "age_gate_confirm": "data-testid=\"age-gate-confirm-button\"",
+      "admin_approve_concept": "data-testid=\"concept-approve-button-{conceptId}\"",
+      "nav_item": "data-testid=\"nav-link-{route}\""
     }
   },
-  "motion_and_interactions": {
-    "hover_states": "All interactive elements must lighten or glow on hover. No raw inheritance. Use 'transition-all duration-200 ease-out'.",
-    "micro_interactions": "Icon bumps: group-hover:scale-110 on inner icons inside buttons/cards. Subdued scale-down active state (active:scale-95) for buttons."
+
+  "motion_and_framer": {
+    "entrance": "fade-up with y: 16px, duration: 0.35s, ease: [0.25, 1, 0.5, 1]",
+    "hover": "scale: 1.02, transition: { duration: 0.2 }",
+    "tap": "scale: 0.97",
+    "reduced_motion": "Respect prefers-reduced-motion CSS media query and disable heavy transforms"
   },
-  "image_urls": {
-    "abstract_dark_neon_texture": {
-      "url": "https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1ODB8MHwxfHNlYXJjaHw0fHxkYXJrJTIwbmVvbiUyMGFic3RyYWN0JTIwdGV4dHVyZXxlbnwwfHx8fDE3ODY3NzY1NTF8MA&ixlib=rb-4.1.0&q=85",
-      "description": "Premium dark subtle swirl with pink/blue hints. Use as an ultra-low opacity (5-10%) background blend in the auth screens, age-gate modal, or empty state 'Vault AI' chat backgrounds to prevent the 'flat void' look."
-    }
-  },
+
   "instructions_to_main_agent": [
-    "CRITICAL: Do NOT alter, remove, or change any existing `data-testid` attributes in the React components. Automated tests rely on these.",
-    "CRITICAL: Retain the left-nav / center-content / right-rail shell. Do not change the overall navigation structure, only elevate its visual execution.",
-    "Use standard Tailwind CSS classes. Do not create custom CSS classes unless absolutely necessary.",
-    "When applying glassmorphism (e.g., to the top header), ensure it has a top-level z-index (z-50) and a subtle 1px bottom border (border-white/5) to separate it from the scrolling content.",
-    "Data-heavy Admin Dashboards must utilize the Bento Grid (col-span-1 for summary widgets, col-span-2 or 3 for charts). Use tight gaps (gap-6) but generous internal padding (p-6).",
-    "Ensure the 'Vault AI' chat assistant button floats at the bottom right with a clear premium glow (e.g., shadow-[0_0_20px_rgba(0,229,255,0.4)]) to encourage interaction.",
-    "All cards must have a border (`border border-white/5`). Flat black surfaces without borders bleed into the background and look cheap.",
-    "Integrate Shadcn/ui elements (like dropdowns, select, charts) but heavily override their default Vercel-like appearance to match this dark Cyber Vault aesthetic (use dark popovers, #0066FF highlights)."
-  ],
-  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": {
-    "spacing": "Use 2-3x more spacing. Containers with borders MUST have p-6 or p-8.",
-    "typography": "Do not center everything. Left-align text for readability, especially in feeds and admin charts. Maintain the Unbounded (Display) + Figtree (Body) + Space Mono (Meta) hierarchy.",
-    "depth": "Layered shadows are mandatory. Flat designs are forbidden. Use inset shadows on cards for a 3D bevel.",
-    "icons": "Use lucide-react. Do not use emojis for UI icons.",
-    "components": "Prioritize existing Shadcn components but theme them aggressively. If creating new ones, match the style.",
-    "transitions": "Add transitions for specific properties (e.g., transform, opacity, colors), do NOT use 'transition-all' broadly on grid items as it breaks layout.",
-    "transparency": "DO NOT use complete transparent backgrounds in headers, overlays, or dropdowns. ALWAYS use a dark base (e.g., bg-[#121214]) or glassmorphism."
-  }
+    "Ensure all components are in .js / .jsx format.",
+    "Do NOT use pure transparent backgrounds on headers or dropdowns — always apply backdrop-blur and a semi-opaque background color.",
+    "Maintain high contrast for all text over dark surfaces (APCA / WCAG AA compliant).",
+    "Keep media items as the hero of the visual design while chrome recedes with dark glass and fine hairline borders.",
+    "Always place data-testid on buttons, inputs, modals, and major content cards."
+  ]
 }

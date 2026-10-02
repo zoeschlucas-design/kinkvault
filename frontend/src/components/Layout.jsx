@@ -5,6 +5,7 @@ import api, { avatarSrc } from "../lib/api";
 import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import AssistantWidget from "./AssistantWidget";
+import AnnouncementBar from "./AnnouncementBar";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
   Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Check, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network,
@@ -361,6 +362,7 @@ export default function Layout({ children }) {
 
   return (
     <div className="min-h-screen bg-[#020202]">
+      <AnnouncementBar />
       <Header unread={unread} />
       <VerifyBanner />
       <div className="max-w-[1600px] mx-auto flex">

@@ -7,7 +7,7 @@ import {
   Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
   AlertTriangle, ExternalLink, Moon,
   Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
-  Download, FileText, BookOpen, X, Maximize2, ImagePlus,
+  Download, FileText, BookOpen, X, Maximize2, ImagePlus, Megaphone,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
@@ -834,6 +834,63 @@ function StatCard({ label, value, sub, icon: Icon, explain }) {
   );
 }
 
+function AnnouncementEditor() {
+  const [cfg, setCfg] = useState({ enabled: false, text: "", speed: 30, color: "#0066FF" });
+  const [saving, setSaving] = useState(false);
+  const PRESETS = ["#0066FF", "#00E5FF", "#E11D48", "#D4AF37", "#31A24C"];
+  useEffect(() => { api.get("/announcement").then(({ data }) => setCfg(data)).catch(() => {}); }, []);
+  const save = async () => {
+    setSaving(true);
+    try { await api.put("/admin/announcement", cfg); toast.success(cfg.enabled ? "Announcement is live" : "Announcement saved (hidden)"); }
+    catch (e) { toast.error(formatApiError(e.response?.data?.detail) || "Couldn't save"); }
+    finally { setSaving(false); }
+  };
+  return (
+    <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="announcement-editor">
+      <div className="flex items-center justify-between gap-3 mb-3">
+        <div className="flex items-center gap-2"><Megaphone size={18} className="text-[#00E5FF]" />
+          <span className="text-white font-heading uppercase tracking-widest text-xs">Announcement bar</span></div>
+        <button data-testid="announce-toggle" onClick={() => setCfg((c) => ({ ...c, enabled: !c.enabled }))}
+          className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${cfg.enabled ? "bg-[#31A24C]" : "bg-[#1C1C1F]"}`}>
+          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${cfg.enabled ? "translate-x-5" : ""}`} />
+        </button>
+      </div>
+      <p className="text-[#52525B] text-[11px] mb-3">A scrolling message pinned to the very top of every page. Toggle on to show it site-wide.</p>
+      <input data-testid="announce-text" value={cfg.text} maxLength={400} onChange={(e) => setCfg((c) => ({ ...c, text: e.target.value }))}
+        placeholder="e.g. New leather archive drop this weekend · 18+ only · be respectful"
+        className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 rounded-lg focus:outline-none focus:border-[#00E5FF] mb-3" />
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-2">
+          <span className="text-[#52525B] text-[10px] font-mono uppercase">Color</span>
+          {PRESETS.map((c) => (
+            <button key={c} data-testid={`announce-color-${c}`} onClick={() => setCfg((p) => ({ ...p, color: c }))}
+              className={`w-6 h-6 rounded-full border-2 transition-transform ${cfg.color === c ? "border-white scale-110" : "border-transparent"}`} style={{ background: c }} />
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-[#52525B] text-[10px] font-mono uppercase">Speed
+          <input data-testid="announce-speed" type="range" min={5} max={120} value={cfg.speed} onChange={(e) => setCfg((c) => ({ ...c, speed: Number(e.target.value) }))} className="w-28 accent-[#00E5FF]" />
+          <span className="text-[#A1A1AA]">{cfg.speed}s</span>
+        </label>
+        <button data-testid="announce-save" onClick={save} disabled={saving}
+          className="ml-auto inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40">
+          {saving ? <Loader2 className="animate-spin" size={13} /> : <Check size={13} />} Save
+        </button>
+      </div>
+      {cfg.text?.trim() && (
+        <div className="mt-4 announce-bar relative overflow-hidden rounded-lg border border-white/10" style={{ background: `linear-gradient(90deg, ${cfg.color}1a, ${cfg.color}33, ${cfg.color}1a)` }}>
+          <div className="overflow-hidden py-1.5">
+            <div className="animate-marquee flex whitespace-nowrap" style={{ animationDuration: `${cfg.speed}s`, width: "max-content" }}>
+              {Array(6).fill(cfg.text.trim()).map((t, i) => (
+                <span key={i} className="mx-6 font-mono text-[12px] uppercase tracking-[0.18em] text-white/90">{t}</span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SystemPanel() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState(false);
@@ -886,8 +943,8 @@ function SystemPanel() {
     return () => { stop = true; };
   }, []);
 
-  if (err && !s) return <p className="text-[#ff3b5c] text-sm" data-testid="sys-error">Couldn't load system stats.</p>;
-  if (!s) return <div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Reading VM resources…</div>;
+  if (err && !s) return <div className="space-y-4" data-testid="admin-system-panel"><AnnouncementEditor /><p className="text-[#ff3b5c] text-sm" data-testid="sys-error">Couldn't load system stats.</p></div>;
+  if (!s) return <div className="space-y-4" data-testid="admin-system-panel"><AnnouncementEditor /><div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Reading VM resources…</div></div>;
 
   const overall = Math.max(s.cpu.percent || 0, s.memory.percent || 0, s.disk.percent || 0);
   const ost = healthStatus(overall);
@@ -898,6 +955,7 @@ function SystemPanel() {
 
   return (
     <div className="space-y-4" data-testid="admin-system-panel">
+      <AnnouncementEditor />
       {/* At-a-glance health verdict */}
       <div className="rounded-2xl p-5 border flex items-start gap-4" style={{ borderColor: `${ost.color}44`, background: `linear-gradient(135deg, ${ost.color}12, transparent 70%)` }} data-testid="sys-health-banner">
         <span className="mt-0.5 w-3 h-3 rounded-full shrink-0 animate-pulse" style={{ background: ost.color, boxShadow: `0 0 10px ${ost.color}` }} />

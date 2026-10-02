@@ -5222,6 +5222,32 @@ async def admin_video_upscale_all_cancel(admin: dict = Depends(require_admin)):
     return {"ok": True}
 
 
+@api_router.get("/announcement")
+async def get_announcement():
+    """Public: the scrolling site-wide announcement bar config."""
+    s = await db.site_settings.find_one({"_id": "announcement"})
+    if not s:
+        return {"enabled": False, "text": "", "speed": 30, "color": "#0066FF"}
+    return {"enabled": bool(s.get("enabled")), "text": s.get("text", ""),
+            "speed": int(s.get("speed", 30)), "color": s.get("color", "#0066FF")}
+
+
+class AnnouncementReq(BaseModel):
+    enabled: bool = False
+    text: str = ""
+    speed: int = 30
+    color: str = "#0066FF"
+
+
+@api_router.put("/admin/announcement")
+async def set_announcement(req: AnnouncementReq, admin: dict = Depends(require_admin)):
+    speed = max(5, min(req.speed, 120))
+    await db.site_settings.update_one({"_id": "announcement"}, {"$set": {
+        "enabled": bool(req.enabled), "text": req.text.strip()[:400], "speed": speed,
+        "color": req.color or "#0066FF", "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"ok": True}
+
+
 @api_router.get("/admin/users")
 async def admin_users(staff: dict = Depends(require_staff), q: Optional[str] = None,
                       role: Optional[str] = None, limit: int = 500):
