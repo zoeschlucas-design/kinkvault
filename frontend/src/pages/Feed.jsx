@@ -29,7 +29,7 @@ function HeroSpotlight({ item }) {
             <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_10px_#00E5FF] animate-pulse" />
             <span className="font-mono text-[10px] tracking-[0.25em] text-[#00E5FF] uppercase">Featured in the archive</span>
           </div>
-          <h1 className="font-heading text-3xl sm:text-5xl lg:text-6xl text-white leading-[0.95] tracking-tight line-clamp-3">{item.title || "Untitled"}</h1>
+          <h1 className="font-heading text-3xl sm:text-5xl lg:text-6xl text-white leading-[0.95] tracking-tight line-clamp-3 break-words [overflow-wrap:anywhere]">{item.title || "Untitled"}</h1>
           {(item.description || item.ai_caption) && (
             <p className="text-[#C9CAD1] text-sm sm:text-base mt-3 line-clamp-2 max-w-xl leading-relaxed">{item.description || item.ai_caption}</p>
           )}
@@ -63,6 +63,7 @@ function HomeRails() {
 
   const hero = popular[0];
   const trending = popular.slice(1);
+  const recItems = recs.length ? recs : recent.slice(0, 12);
 
   return (
     <div className="space-y-7">
@@ -72,7 +73,7 @@ function HomeRails() {
           title="Recommended for you"
           icon={Sparkles}
           accent="#00E5FF"
-          items={recs}
+          items={recItems}
           testid="rail-recommended"
           cta={<Link to="/foryou" data-testid="rail-recommended-more" className="hidden sm:inline text-xs font-mono uppercase tracking-wider text-[#6B7280] hover:text-[#00E5FF] mr-1 transition-colors">See all</Link>}
         />

@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend-only verification of the KinkVault UI overhaul (new app shell + Netflix rails + hero spotlight). Verified age gate, shell layout, Home rails (Trending/Fresh), Explore masonry, navigation, admin login, authed shell (profile/upload/admin/composer), media detail nav, Stories/Concepts rendering, and no horizontal overflow at 1920px desktop and 390px mobile. Overall redesign renders cleanly with real data; one visible layout issue with the hero title clipping.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "HeroSpotlight (home-hero)", "issue": "Hero title overflows horizontally and gets visually clipped on single long titles like 'TEST_Redesign_Sample' (shown as 'TEST_Redesign_Samp...'). The text does not wrap; it extends past the hero card right edge. Not causing document overflow (scrollWidth==clientWidth), but it looks broken. Likely missing word-break / overflow-wrap: anywhere or whitespace rule on the h1.", "selector": "[data-testid=\"home-hero\"] h1", "priority": "MEDIUM"},
+      {"component": "HomeRails / rail-recommended", "issue": "When logged in as admin, rail-recommended did not render. /api/recommendations (unauthenticated call) returns data for the same user content, but the authed Home did not show it, likely because the authenticated /api/recommendations response was empty (feed filters out your own uploads and there is effectively only one uploader). MediaRail returns null on empty items. Not a crash but the task expectation of 'Recommended rail appears when logged in' is not met with the current admin seed data.", "selector": "[data-testid=\"rail-recommended\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Home desktop", "issues": ["Hero spotlight image area is a near-black asset for the seeded 'TEST_Redesign_Sample' making the left half of the hero look empty; title also runs off the card. Consider at least adding a text-shadow / gradient overlay fallback and letting the title wrap."]}
+    ]
+  },
+  "test_report_links": ["/app/test_reports/screenshots/home_desktop_logged_out.png", "/app/test_reports/screenshots/home_desktop_admin.png", "/app/test_reports/screenshots/explore_desktop.png", "/app/test_reports/screenshots/home_mobile.png", "/app/test_reports/screenshots/explore_mobile.png", "/app/test_reports/screenshots/media_detail.png"],
+  "action_items": [
+    "Fix hero title wrapping in HeroSpotlight (home-hero h1): allow wrapping / break-words so long single-token titles don't clip off the card.",
+    "Optional: when authed /api/recommendations returns empty, consider falling back to popular so rail-recommended still shows for logged-in users (or hide gracefully — currently hides which may be surprising on fresh envs)."
+  ],
+  "critical_code_review_comments": [
+    "components/MediaRail.jsx: returns null on empty items — fine, but combined with recommendations occasionally being empty, the 'Recommended for you' rail silently disappears for authed users. Consider skeleton or fallback.",
+    "pages/Feed.jsx hero title uses no overflow-wrap rules; large single-word titles will clip (observed). Add break-words / overflow-wrap: anywhere, and cap h1 width to the hero text column.",
+    "Many console 401s from auth-session probes while logged out — not critical but add a quiet 401 handler in the api client to reduce noise."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "~90%"},
+  "test_credentials": "admin@kinkvault.com / AdminKink2026! — verified working via /login (data-testid=auth-submit).",
+  "seed_data_creation": "None.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Age gate uses localStorage key kv_age_ok=1 or click [data-testid=age-gate-enter-btn]. Login testids: auth-email, auth-password, auth-submit. On admin login, authed sidebar shows sidebar-profile/upload/admin and composer-open on Home. rail-recommended visibility depends on /api/recommendations content; current seed yields empty for admin so the rail is not rendered. No horizontal overflow seen at 1920 or 390 on Home/Explore. Hero title clipping is the main visible issue to retest once fixed.",
+  "rca of the issue": "Hero title clip: HeroSpotlight renders the item.title inside a flex column without overflow-wrap/break-words; long contiguous titles (e.g., 'TEST_Redesign_Sample' with underscores treated as non-breaking) extend past the hero card. Repro: visit / while a seeded media with a long single-token title is popular[0]. Fix: add className='break-words' (or style={{ overflowWrap: 'anywhere' }}) and a max-width on the h1 in HeroSpotlight."
+}
