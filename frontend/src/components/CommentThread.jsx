@@ -4,6 +4,7 @@ import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight, Award } from "lucide-react";
 import { toast } from "sonner";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 function timeAgo(iso) {
   if (!iso) return "";
@@ -31,7 +32,7 @@ function renderText(text) {
 function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop }) {
   return (
     <div className={`flex items-start gap-2 group ${isReply ? "mt-2" : ""}`} data-testid={`comment-${c.id}`}>
-      <Avatar src={c.avatar_url} name={c.username} size={isReply ? 28 : 32} />
+      <Avatar src={c.avatar_url} name={c.display_name || c.username} size={isReply ? 28 : 32} />
       <div className="flex-1 min-w-0">
         {isTop && (
           <div data-testid={`comment-top-badge-${c.id}`} className="inline-flex items-center gap-1 mb-1 px-2 py-0.5 rounded-full bg-[#E60023]/15 text-[#FF5C7A] text-[10px] font-bold uppercase tracking-wider">
@@ -39,7 +40,13 @@ function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop })
           </div>
         )}
         <div className="bg-[#141414] rounded-2xl px-3 py-2 inline-block max-w-full">
-          <Link to={`/u/${c.username}`} className="text-[13px] font-semibold text-[#FFFFFF] hover:underline">@{c.username}</Link>
+          <Link to={`/u/${c.username}`} data-testid={`comment-author-${c.id}`} className="flex items-baseline gap-1.5 min-w-0 group/author">
+            <span className="flex items-center gap-1 min-w-0">
+              <span data-testid={`comment-author-name-${c.id}`} className="text-[13px] font-semibold text-[#FFFFFF] group-hover/author:underline truncate">{c.display_name || c.username}</span>
+              <VerifiedBadge show={c.verified} size={13} testId={`comment-verified-${c.id}`} />
+            </span>
+            <span data-testid={`comment-author-username-${c.id}`} className="text-[11px] text-[#8A8D91] truncate">@{c.username}</span>
+          </Link>
           <p className="text-sm text-[#FFFFFF] break-words whitespace-pre-wrap">{renderText(c.text)}</p>
         </div>
         <div className="flex items-center gap-4 mt-0.5 ml-3 text-[11px] font-semibold">

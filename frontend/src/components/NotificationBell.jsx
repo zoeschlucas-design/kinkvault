@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Bell, Heart, MessageCircle, UserPlus, MessageSquare, AtSign, CheckCheck, Loader2 } from "lucide-react";
+import { Bell, Heart, MessageCircle, UserPlus, MessageSquare, AtSign, CheckCheck, Loader2, BadgeCheck } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
 function timeAgo(iso) {
@@ -23,6 +23,7 @@ const ICON = {
   follow: { Icon: UserPlus, color: "#31A24C" },
   message: { Icon: MessageSquare, color: "#0066FF" },
   mention: { Icon: AtSign, color: "#A855F7" },
+  verification: { Icon: BadgeCheck, color: "#0066FF" },
 };
 
 export default function NotificationBell() {
@@ -63,6 +64,7 @@ export default function NotificationBell() {
     if (!n.read) { api.post(`/notifications/${n.id}/read`).catch(() => {}); setUnread((u) => Math.max(0, u - 1)); }
     setOpen(false);
     if (n.type === "follow") nav(`/u/${n.actor_username}`);
+    else if (n.type === "verification") nav(`/u/${user?.username}`);
     else if (n.type === "message") nav("/chat");
     else if (n.media_id) nav(`/media/${n.media_id}`);
   };

@@ -16,6 +16,7 @@ import TabDropdown from "../components/TabDropdown";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
 import { VerifiedBadge } from "../components/VerifiedBadge";
+import { VerificationQueue } from "../components/VerificationQueue";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
@@ -662,6 +663,7 @@ function Members({ isAdmin, currentUserId }) {
 
   return (
     <div>
+      {isAdmin && <VerificationQueue onDecided={(id, ok) => ok && patch(id, { verified: true, verified_manual: true })} />}
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" size={15} />

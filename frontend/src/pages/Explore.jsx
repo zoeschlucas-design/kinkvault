@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -20,6 +20,7 @@ export default function Explore() {
   const [feed, setFeed] = useState(params.get("feed") === "following" ? "following" : "all"); // all | following
   const [viewMode, setViewMode] = useState(params.get("view") === "fyp" ? "fyp" : "grid"); // grid | fyp
   const [mediaType, setMediaType] = useState("");
+  const [verifiedOnly, setVerifiedOnly] = useState(params.get("verified") === "1");
   const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "recent");
   const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
@@ -33,7 +34,8 @@ export default function Explore() {
   const buildParams = useCallback((skip) => ({
     q, tag, media_type: mediaType, sort, skip, limit: PAGE,
     following: feed === "following",
-  }), [q, tag, mediaType, sort, feed]);
+    ...(verifiedOnly ? { verified: true } : {}),
+  }), [q, tag, mediaType, sort, feed, verifiedOnly]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -187,6 +189,7 @@ export default function Explore() {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> FYP Feed</Filter>}
+            <Filter active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)} testid="filter-verified"><BadgeCheck size={14} /> Verified archivists only</Filter>
             <FilterSelect
               label="Type"
               value={mediaType}
@@ -242,7 +245,13 @@ export default function Explore() {
           <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>
         ) : items.length === 0 ? (
           <div className="text-center py-32">
-            {feed === "following" ? (
+            {verifiedOnly ? (
+              <div data-testid="verified-empty">
+                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">No verified archives here yet</p>
+                <p className="text-[#52525B] text-sm mb-6">Nothing from verified archivists matches these filters.</p>
+                <button onClick={() => setVerifiedOnly(false)} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
+              </div>
+            ) : feed === "following" ? (
               <>
                 <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Your feed is empty</p>
                 <p className="text-[#52525B] text-sm mb-6">Follow some creators to see their drops here.</p>

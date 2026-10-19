@@ -7,6 +7,7 @@ import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCach
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
+import { VerificationRequest } from "../components/VerificationRequest";
 
 export default function Profile() {
   const { username } = useParams();
@@ -159,7 +160,7 @@ export default function Profile() {
             </div>
           </div>
 
-          <div className="flex gap-2 pb-1">
+          <div className="flex flex-wrap gap-2 pb-1">
             {isMe ? (
               editing ? (
                 <>
@@ -170,6 +171,7 @@ export default function Profile() {
                 <>
                   <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-5 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><Pencil size={14} /> Edit</button>
                   <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
+                  {!profile.verified && <VerificationRequest />}
                   {(user.role === "admin" || user.role === "moderator") && (
                     <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
                   )}

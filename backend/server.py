@@ -1921,6 +1921,7 @@ async def list_media(
     sort: str = "recent",
     author: Optional[str] = None,
     following: bool = False,
+    verified: bool = False,
     limit: int = 60,
     skip: int = 0,
 ):
@@ -1940,6 +1941,14 @@ async def list_media(
         query["media_type"] = media_type
     if author:
         query["author_username"] = author.lower()
+    if verified:
+        vusers = await db.users.find({"$or": [{"verified": True}, {"role": {"$in": ["admin", "moderator"]}}]}, {"_id": 1}).to_list(5000)
+        vids = {str(u["_id"]) for u in vusers}
+        if "author_id" in query:
+            vids &= set(query["author_id"]["$in"])
+        if not vids:
+            return []
+        query["author_id"] = {"$in": list(vids)}
 
     # Private "drafts" are hidden from public discovery. Owners (viewing their
     # own gallery via ?author=) and staff can still see them.
@@ -3867,10 +3876,11 @@ async def get_comments(media_id: str, request: Request):
     cu = await optional_user(request)
     uid = str(cu["_id"]) if cu else None
     rows = await db.comments.find({"media_id": media_id}).sort([("created_at", -1)]).to_list(1000)
-    return [{
+    out = [{
         "id": str(r["_id"]),
         "text": r["text"],
         "user_id": r["user_id"],
+        "author_id": r["user_id"],
         "username": r.get("username"),
         "avatar_url": r.get("avatar_url"),
         "parent_id": r.get("parent_id"),
@@ -3878,6 +3888,13 @@ async def get_comments(media_id: str, request: Request):
         "liked": bool(uid and uid in r.get("likes", [])),
         "created_at": r.get("created_at"),
     } for r in rows]
+    await _fill_authors(out)
+    for o in out:
+        o["username"] = o.pop("author_username", None) or o["username"]
+        o["avatar_url"] = o.pop("author_avatar", o["avatar_url"])
+        o["display_name"] = o.pop("author_display_name", None) or o["username"]
+        o["verified"] = o.pop("author_verified", False)
+    return out
 
 @api_router.post("/media/{media_id}/comments")
 async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_current_user)):
@@ -3921,6 +3938,7 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
                                       comment_id=str(res.inserted_id), text="mentioned you in a comment")
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
             "username": doc["username"], "avatar_url": doc["avatar_url"],
+            "display_name": user.get("display_name") or user["username"], "verified": is_verified(user),
             "parent_id": parent_id, "likes_count": 0, "liked": False, "created_at": doc["created_at"]}
 
 @api_router.post("/comments/{comment_id}/like")
@@ -5373,6 +5391,76 @@ async def admin_set_verified(user_id: str, req: BoolReq, admin: dict = Depends(r
         raise HTTPException(status_code=404, detail="User not found")
     fresh = await db.users.find_one({"_id": ObjectId(user_id)})
     return public_user(fresh)
+
+class VerifyRequestReq(BaseModel):
+    reason: str = Field(min_length=10, max_length=1000)
+    links: Optional[str] = Field(default="", max_length=500)
+
+class VerifyDecisionReq(BaseModel):
+    approve: bool
+    note: Optional[str] = Field(default="", max_length=500)
+
+def _serialize_vreq(r: dict) -> dict:
+    return {"id": str(r["_id"]), "user_id": r["user_id"], "username": r.get("username"),
+            "display_name": r.get("display_name"), "avatar_url": r.get("avatar_url"),
+            "reason": r.get("reason", ""), "links": r.get("links", ""), "status": r.get("status"),
+            "note": r.get("note", ""), "created_at": r.get("created_at"), "reviewed_at": r.get("reviewed_at")}
+
+@api_router.get("/verification/me")
+async def my_verification(user: dict = Depends(get_current_user)):
+    r = await db.verification_requests.find_one({"user_id": str(user["_id"])}, sort=[("created_at", -1)])
+    return {"verified": is_verified(user), "request": _serialize_vreq(r) if r else None}
+
+@api_router.post("/verification/request")
+async def request_verification(req: VerifyRequestReq, user: dict = Depends(get_current_user)):
+    if is_verified(user):
+        raise HTTPException(status_code=400, detail="You're already verified")
+    uid = str(user["_id"])
+    if await db.verification_requests.find_one({"user_id": uid, "status": "pending"}):
+        raise HTTPException(status_code=400, detail="You already have a request under review")
+    doc = {"user_id": uid, "username": user["username"],
+           "display_name": user.get("display_name") or user["username"], "avatar_url": user.get("avatar_url"),
+           "reason": req.reason.strip(), "links": (req.links or "").strip(), "status": "pending",
+           "created_at": datetime.now(timezone.utc).isoformat()}
+    res = await db.verification_requests.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return _serialize_vreq(doc)
+
+@api_router.get("/admin/verification-requests")
+async def admin_verification_requests(status: str = "pending", admin: dict = Depends(require_admin)):
+    query = {"status": status} if status in ("pending", "approved", "denied") else {}
+    rows = await db.verification_requests.find(query).sort([("created_at", -1)]).limit(200).to_list(200)
+    out = [_serialize_vreq(r) for r in rows]
+    uids = [ObjectId(o["user_id"]) for o in out if ObjectId.is_valid(o["user_id"])]
+    users = {str(u["_id"]): u for u in await db.users.find({"_id": {"$in": uids}}).to_list(len(uids) or 1)}
+    for o in out:
+        u = users.get(o["user_id"])
+        if u:
+            o["avatar_url"] = u.get("avatar_url")
+            o["display_name"] = u.get("display_name") or u.get("username")
+            o["username"] = u.get("username")
+            o["media_count"] = await db.media.count_documents({"author_id": o["user_id"], "is_deleted": {"$ne": True}})
+    return out
+
+@api_router.post("/admin/verification-requests/{req_id}/decision")
+async def admin_verification_decision(req_id: str, req: VerifyDecisionReq, admin: dict = Depends(require_admin)):
+    if not ObjectId.is_valid(req_id):
+        raise HTTPException(status_code=404, detail="Request not found")
+    r = await db.verification_requests.find_one({"_id": ObjectId(req_id)})
+    if not r:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if r.get("status") != "pending":
+        raise HTTPException(status_code=400, detail="This request was already reviewed")
+    status = "approved" if req.approve else "denied"
+    await db.verification_requests.update_one({"_id": r["_id"]}, {"$set": {
+        "status": status, "note": (req.note or "").strip(), "reviewed_by": str(admin["_id"]),
+        "reviewed_at": datetime.now(timezone.utc).isoformat()}})
+    if req.approve and ObjectId.is_valid(r["user_id"]):
+        await db.users.update_one({"_id": ObjectId(r["user_id"])}, {"$set": {"verified": True}})
+    msg = "approved your verification request — welcome, verified archivist" if req.approve else "reviewed your verification request — not approved this time"
+    await create_notification(r["user_id"], "verification", admin, text=msg)
+    fresh = await db.verification_requests.find_one({"_id": r["_id"]})
+    return _serialize_vreq(fresh)
 
 @api_router.post("/admin/users/{user_id}/ban")
 async def admin_ban(user_id: str, req: BoolReq, admin: dict = Depends(require_admin)):
