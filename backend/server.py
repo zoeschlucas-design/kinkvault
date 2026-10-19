@@ -785,6 +785,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "author_avatar": (author or {}).get("avatar_url") if author else None,
         "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
         "author_verified": is_verified(author),
+        "tagged_users": m.get("tagged_users", []),
         "likes_count": m.get("likes_count", 0),
         "comments_count": m.get("comments_count", 0),
         "views": m.get("views", 0),
@@ -880,6 +881,8 @@ async def update_profile(req: ProfileUpdateReq, user: dict = Depends(get_current
             # propagate denormalized username
             await db.media.update_many({"author_id": str(user["_id"])}, {"$set": {"author_username": new_uname}})
             await db.comments.update_many({"user_id": str(user["_id"])}, {"$set": {"username": new_uname}})
+            await db.media.update_many({"tagged_users.id": str(user["_id"])}, {"$set": {"tagged_users.$[t].username": new_uname}},
+                                       array_filters=[{"t.id": str(user["_id"])}])
     if updates:
         await db.users.update_one({"_id": user["_id"]}, {"$set": updates})
     fresh = await db.users.find_one({"_id": user["_id"]})
@@ -1922,6 +1925,7 @@ async def list_media(
     author: Optional[str] = None,
     following: bool = False,
     verified: bool = False,
+    tagged: Optional[str] = None,
     limit: int = 60,
     skip: int = 0,
 ):
@@ -1941,6 +1945,8 @@ async def list_media(
         query["media_type"] = media_type
     if author:
         query["author_username"] = author.lower()
+    if tagged:
+        query["tagged_users.username"] = tagged.lower()
     if verified:
         vusers = await db.users.find({"$or": [{"verified": True}, {"role": {"$in": ["admin", "moderator"]}}]}, {"_id": 1}).to_list(5000)
         vids = {str(u["_id"]) for u in vusers}
@@ -3674,9 +3680,67 @@ async def edit_media(media_id: str, req: MediaEditReq, user: dict = Depends(get_
     if updates:
         await db.media.update_one({"_id": m["_id"]}, {"$set": updates})
     fresh = await db.media.find_one({"_id": m["_id"]})
+    await _sync_post_people(fresh, user)
     s = serialize_media(fresh)
     s["url"] = media_url(fresh["storage_path"])
     return s
+
+MENTION_RX = re.compile(r"@([a-zA-Z0-9_]{3,24})")
+
+async def _sync_post_people(m: dict, actor: dict, usernames: Optional[List[str]] = None) -> dict:
+    """Optionally replace a post's tagged people, then notify anyone newly tagged or @mentioned in its caption."""
+    author_id = m.get("author_id")
+    if usernames is not None:
+        wanted = list(dict.fromkeys(u.strip().lstrip("@").lower() for u in usernames if u and u.strip()))[:20]
+        users = await db.users.find({"username": {"$in": wanted}, "banned": {"$ne": True}}, {"username": 1}).to_list(len(wanted) or 1)
+        order = {u: i for i, u in enumerate(wanted)}
+        tagged = sorted([{"id": str(u["_id"]), "username": u["username"]} for u in users if str(u["_id"]) != author_id],
+                        key=lambda t: order.get(t["username"], 0))
+        await db.media.update_one({"_id": m["_id"]}, {"$set": {"tagged_users": tagged}})
+        m["tagged_users"] = tagged
+    if m.get("is_private"):
+        return m
+    notified = set(m.get("people_notified") or [])
+    new_ids = []
+    for t in m.get("tagged_users") or []:
+        if t["id"] not in notified and t["id"] != author_id:
+            await create_notification(t["id"], "tag", actor, media_id=str(m["_id"]), text="tagged you in a post")
+            notified.add(t["id"]); new_ids.append(t["id"])
+    names = {n.lower() for n in MENTION_RX.findall(f"{m.get('title', '')} {m.get('description', '')}")}
+    if names:
+        for mu in await db.users.find({"username": {"$in": list(names)}}, {"_id": 1}).to_list(len(names)):
+            uid = str(mu["_id"])
+            if uid not in notified and uid != author_id:
+                await create_notification(uid, "mention", actor, media_id=str(m["_id"]), text="mentioned you in a post")
+                notified.add(uid); new_ids.append(uid)
+    if new_ids:
+        await db.media.update_one({"_id": m["_id"]}, {"$set": {"people_notified": list(notified)}})
+    return m
+
+class PeopleReq(BaseModel):
+    usernames: List[str] = Field(default_factory=list, max_length=20)
+
+@api_router.put("/media/{media_id}/people")
+async def set_media_people(media_id: str, req: PeopleReq, user: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    m = await _sync_post_people(m, user, req.usernames)
+    return {"tagged_users": m.get("tagged_users", [])}
+
+@api_router.delete("/media/{media_id}/people/me")
+async def remove_me_from_media(media_id: str, user: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    res = await db.media.find_one_and_update(
+        {"_id": ObjectId(media_id)}, {"$pull": {"tagged_users": {"id": str(user["_id"])}}}, return_document=True)
+    if not res:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"tagged_users": res.get("tagged_users", [])}
 
 class VisibilityReq(BaseModel):
     is_private: bool
@@ -5809,7 +5873,7 @@ async def users_search(q: str, user: dict = Depends(get_current_user), limit: in
             {"banned": {"$ne": True}},
         ]
     }).limit(limit).to_list(limit)
-    return [{"id": str(u["_id"]), "username": u["username"],
+    return [{"id": str(u["_id"]), "username": u["username"], "verified": is_verified(u),
              "display_name": u.get("display_name") or u["username"], "avatar_url": u.get("avatar_url")} for u in rows]
 
 @api_router.post("/conversations")

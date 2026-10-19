@@ -7,6 +7,8 @@ import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookma
 import { toast } from "sonner";
 import CommentThread from "./CommentThread";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { MentionText } from "./MentionText";
+import { TaggedPeople } from "./TaggedPeople";
 
 function timeAgo(iso) {
   if (!iso) return "";
@@ -115,12 +117,13 @@ export default function PostCard({ item: initial }) {
       </div>
 
       {/* title / caption */}
-      {(item.title || item.ai_caption || item.description) && (
+      {(item.title || item.ai_caption || item.description || item.tagged_users?.length > 0) && (
         <div className="px-3 sm:px-4 pb-3">
           {item.title && <h2 className="text-[#FFFFFF] font-semibold text-lg leading-snug">{item.title}</h2>}
           {(item.description || item.ai_caption) && (
-            <p className="text-[#A1A1AA] text-sm mt-1 leading-relaxed">{item.description || item.ai_caption}</p>
+            <p data-testid={`post-description-${item.id}`} className="text-[#A1A1AA] text-sm mt-1 leading-relaxed">{item.description ? <MentionText text={item.description} /> : item.ai_caption}</p>
           )}
+          {item.tagged_users?.length > 0 && <div className="mt-1.5"><TaggedPeople people={item.tagged_users} testid={`post-tagged-${item.id}`} /></div>}
         </div>
       )}
 

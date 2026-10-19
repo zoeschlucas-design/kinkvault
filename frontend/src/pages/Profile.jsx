@@ -4,7 +4,7 @@ import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { VerificationRequest } from "../components/VerificationRequest";
@@ -25,6 +25,8 @@ export default function Profile() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarRef = useRef();
   const restored = useRef(false);
+  const [tab, setTab] = useState("posts");
+  const [tagged, setTagged] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -43,7 +45,12 @@ export default function Profile() {
     }
   }, [username]);
 
-  useEffect(() => { restored.current = false; load(); }, [load]);
+  useEffect(() => { restored.current = false; setTab("posts"); setTagged(null); load(); }, [load]);
+  useEffect(() => {
+    if (tab !== "tagged" || tagged) return;
+    api.get("/media", { params: { tagged: username, limit: 60 } }).then(({ data }) => setTagged(data)).catch(() => setTagged([]));
+  }, [tab, tagged, username]);
+  const shown = tab === "tagged" ? (tagged || []) : items;
   useEffect(() => {
     if (!restored.current && !loading && items.length) {
       const c = readFeedCache(cacheKey);
@@ -187,11 +194,21 @@ export default function Profile() {
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
-        {items.length === 0 ? (
-          <p className="text-center py-20 font-heading text-2xl text-[#2A2A2E]">No posts yet</p>
+        <div className="flex gap-6 border-b border-white/[0.08] mb-6" data-testid="profile-tabs" role="tablist">
+          {[["posts", "Posts", Grid3x3], ["tagged", "Tagged", UserSquare]].map(([k, label, Ic]) => (
+            <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => setTab(k)}
+              className={`flex items-center gap-2 pb-3 -mb-px border-b-2 text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
+              <Ic size={16} /> {label}
+            </button>
+          ))}
+        </div>
+        {tab === "tagged" && tagged === null ? (
+          <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
+        ) : shown.length === 0 ? (
+          <p data-testid={`profile-empty-${tab}`} className="text-center py-20 font-heading text-2xl text-[#2A2A2E]">{tab === "tagged" ? "No tagged posts yet" : "No posts yet"}</p>
         ) : (
-          <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="profile-media-grid">
-            {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
+          <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid={tab === "tagged" ? "profile-tagged-grid" : "profile-media-grid"}>
+            {shown.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
           </div>
         )}
       </div>

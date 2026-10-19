@@ -4,6 +4,8 @@ import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { UploadCloud, Loader2, X, Film, Image as ImageIcon, Plus, Check, AlertCircle, Link2, FolderOpen, RotateCcw, Trash2, Layers } from "lucide-react";
 import { toast } from "sonner";
+import { MentionInput } from "../components/MentionInput";
+import { PeoplePicker } from "../components/PeoplePicker";
 
 let _uid = 0;
 const baseName = (name) => name.replace(/\.[^.]+$/, "");
@@ -42,6 +44,7 @@ export default function Upload() {
   const [items, setItems] = useState([]); // {id, file, preview, isVideo, title, status, progress, mediaId, error}
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState("");
+  const [people, setPeople] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [asSet, setAsSet] = useState(false);
   const [albumTitle, setAlbumTitle] = useState("");
@@ -98,6 +101,12 @@ export default function Upload() {
   const patch = (id, p) => setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...p } : i)));
   const clearDone = () => setItems((prev) => prev.filter((i) => i.status !== "done"));
 
+  const tagPeople = async (mediaId) => {
+    if (!people.length && !/@[a-zA-Z0-9_]{3,}/.test(`${description} ${albumTitle}`)) return;
+    try { await api.put(`/media/${mediaId}/people`, { usernames: people.map((p) => p.username) }); }
+    catch { toast.error("Posted, but tagging people failed — add them from Edit"); }
+  };
+
   const uploadOne = async (item) => {
     patch(item.id, { status: "uploading", progress: 0, error: null });
     const CHUNK = 8 * 1024 * 1024; // 8MB — safely under proxy/Cloudflare body limits
@@ -137,6 +146,7 @@ export default function Upload() {
       }
       const { data } = await api.post(`/upload/complete/${uploadId}`, {}, { timeout: 0 });
       patch(item.id, { status: "done", progress: 100, mediaId: data.id });
+      await tagPeople(data.id);
       return true;
     } catch (err) {
       const status = err.response?.status;
@@ -194,6 +204,7 @@ export default function Upload() {
     fd.append("tags", tags);
     try {
       const { data } = await api.post("/media/set", fd, { timeout: 0 });
+      await tagPeople(data.id);
       toast.success("Set published! AI tags generating…");
       setTimeout(() => nav(`/media/${data.id}`), 700);
     } catch (err) {
@@ -356,7 +367,8 @@ export default function Upload() {
           )}
         </div>
 
-        <textarea data-testid="upload-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <MentionInput as="textarea" data-testid="upload-description" value={description} onChange={setDescription} placeholder="Description (optional) — type @ to mention someone" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <PeoplePicker value={people} onChange={setPeople} testid="upload-people" />
         <p className="text-[#52525B] font-mono text-[10px]">The Semantic Index (KSI) understands and organizes every upload automatically — no tagging needed. Videos up to 2.5 hours supported.</p>
 
         {stats.total > 0 && (

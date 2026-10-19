@@ -9,6 +9,10 @@ import MediaCarousel from "../components/MediaCarousel";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
+import { MentionInput } from "../components/MentionInput";
+import { MentionText } from "../components/MentionText";
+import { PeoplePicker } from "../components/PeoplePicker";
+import { TaggedPeople } from "../components/TaggedPeople";
 
 export default function MediaDetail() {
   const { id } = useParams();
@@ -19,6 +23,7 @@ export default function MediaDetail() {
   const [eTitle, setETitle] = useState("");
   const [eDesc, setEDesc] = useState("");
   const [eTags, setETags] = useState("");
+  const [ePeople, setEPeople] = useState([]);
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [describing, setDescribing] = useState(false);
@@ -48,10 +53,21 @@ export default function MediaDetail() {
     }
   };
 
+  const removeMe = async () => {
+    try {
+      const { data } = await api.delete(`/media/${id}/people/me`);
+      setMedia((m) => ({ ...m, tagged_users: data.tagged_users }));
+      toast.success("You've been removed from this post's tags");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail));
+    }
+  };
+
   const startEdit = () => {
     setETitle(media.title);
     setEDesc(media.description || "");
     setETags((media.tags || []).join(", "));
+    setEPeople(media.tagged_users || []);
     setEditing(true);
   };
 
@@ -59,7 +75,8 @@ export default function MediaDetail() {
     setSaving(true);
     try {
       const { data } = await api.put(`/media/${id}`, { title: eTitle, description: eDesc, tags: eTags });
-      setMedia((m) => ({ ...m, title: data.title, description: data.description, tags: data.tags }));
+      const { data: ppl } = await api.put(`/media/${id}/people`, { usernames: ePeople.map((p) => p.username) });
+      setMedia((m) => ({ ...m, title: data.title, description: data.description, tags: data.tags, tagged_users: ppl.tagged_users }));
       setEditing(false);
       toast.success("Updated");
     } catch (err) {
@@ -197,7 +214,8 @@ export default function MediaDetail() {
           {editing ? (
             <div className="space-y-3 mb-4" data-testid="edit-media-form">
               <input data-testid="edit-title-input" value={eTitle} onChange={(e) => setETitle(e.target.value)} placeholder="Title" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-heading uppercase text-xl px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
-              <textarea data-testid="edit-desc-input" value={eDesc} onChange={(e) => setEDesc(e.target.value)} placeholder="Description" rows={3} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
+              <MentionInput as="textarea" data-testid="edit-desc-input" value={eDesc} onChange={setEDesc} placeholder="Description — type @ to mention someone" rows={3} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
+              <PeoplePicker value={ePeople} onChange={setEPeople} testid="edit-people" />
               <input data-testid="edit-tags-input" value={eTags} onChange={(e) => setETags(e.target.value)} placeholder="Tags, comma separated" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-mono text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
               <div className="flex gap-2">
                 <button data-testid="edit-save-btn" onClick={saveEdit} disabled={saving} className="flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-4 py-2.5 hover:bg-[#0055CC] transition-colors disabled:opacity-50">{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
@@ -226,7 +244,10 @@ export default function MediaDetail() {
             <span className="ml-auto text-[#52525B] group-hover:text-[#00E5FF] font-mono text-[10px] uppercase tracking-wider transition-colors">View →</span>
           </Link>
 
-          {!editing && media.description && <p className="text-[#A1A1AA] text-sm mb-4 whitespace-pre-wrap">{media.description}</p>}
+          {!editing && media.tagged_users?.length > 0 && (
+            <div className="mb-4"><TaggedPeople people={media.tagged_users} max={8} testid="detail-tagged" meId={user?.id} onRemoveMe={removeMe} /></div>
+          )}
+          {!editing && media.description && <p data-testid="detail-description" className="text-[#A1A1AA] text-sm mb-4 whitespace-pre-wrap"><MentionText text={media.description} /></p>}
           {!editing && !media.description && media.ai_caption && (
             <p data-testid="ai-caption" className="text-[#A1A1AA] text-sm mb-4 italic flex items-start gap-1.5"><Sparkles size={13} className="text-[#7c3aed] mt-0.5 shrink-0" /> {media.ai_caption}</p>
           )}

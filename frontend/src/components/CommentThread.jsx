@@ -5,6 +5,8 @@ import { useAuth } from "../context/AuthContext";
 import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight, Award } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { MentionInput } from "./MentionInput";
+import { MentionText } from "./MentionText";
 
 function timeAgo(iso) {
   if (!iso) return "";
@@ -21,13 +23,7 @@ function Avatar({ src, name, size = 32 }) {
   return <div style={{ width: size, height: size }} className="rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
 }
 
-function renderText(text) {
-  return String(text).split(/(@[a-zA-Z0-9_]{3,24})/g).map((p, i) =>
-    p[0] === "@"
-      ? <Link key={i} to={`/u/${p.slice(1).toLowerCase()}`} className="text-[#4599FF] hover:underline font-medium">{p}</Link>
-      : <span key={i}>{p}</span>
-  );
-}
+const renderText = (text) => <MentionText text={text} />;
 
 function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop }) {
   return (
@@ -136,7 +132,7 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
       ) : user ? (
         <form onSubmit={submitTop} className="flex items-center gap-2 mb-3">
           <Avatar src={user.avatar_url} name={user.username} size={32} />
-          <input data-testid={`comment-input-${mediaId}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a comment…" className="flex-1 min-w-0 bg-[#141414] rounded-full px-4 py-2 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
+          <MentionInput wrapperClassName="flex-1 min-w-0" up data-testid={`comment-input-${mediaId}`} value={text} onChange={setText} placeholder="Write a comment… type @ to tag someone" className="w-full bg-[#141414] rounded-full px-4 py-2 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
           <button data-testid={`comment-submit-${mediaId}`} disabled={posting || !text.trim()} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">{posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
         </form>
       ) : (
@@ -165,7 +161,7 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
                 <form onSubmit={submitReply} className="flex items-center gap-2 ml-8 mt-2" data-testid={`reply-form-${c.id}`}>
                   <CornerDownRight size={15} className="text-[#52525B] shrink-0" />
                   <Avatar src={user?.avatar_url} name={user?.username} size={26} />
-                  <input autoFocus data-testid={`reply-input-${c.id}`} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder={`Reply to @${c.username}…`} className="flex-1 min-w-0 bg-[#141414] rounded-full px-4 py-1.5 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
+                  <MentionInput wrapperClassName="flex-1 min-w-0" up autoFocus data-testid={`reply-input-${c.id}`} value={replyText} onChange={setReplyText} placeholder={`Reply to @${c.username}…`} className="w-full bg-[#141414] rounded-full px-4 py-1.5 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
                   <button data-testid={`reply-submit-${c.id}`} disabled={!replyText.trim()} className="w-8 h-8 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0"><Send size={14} /></button>
                   <button type="button" onClick={() => { setReplyTo(null); setReplyText(""); }} className="text-[#52525B] text-xs hover:text-[#FFFFFF]">Cancel</button>
                 </form>
