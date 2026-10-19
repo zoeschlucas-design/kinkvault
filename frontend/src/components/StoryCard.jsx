@@ -41,7 +41,10 @@ export default function StoryCard({ story, index = 0 }) {
       )}
 
       <div className="flex items-center gap-4 mt-4 pt-3 border-t border-white/[0.05] text-[#52525B] font-mono text-[11px]">
-        <span className="text-[#8A8D91]">@{story.author_username}</span>
+        <span className="flex flex-col leading-tight min-w-0">
+          <span className="text-white/85 font-sans text-xs font-semibold truncate">{story.author_display_name || story.author_username}</span>
+          <span className="text-[#8A8D91] truncate">@{story.author_username}</span>
+        </span>
         <span className="flex items-center gap-1"><Clock size={12} /> {story.reading_minutes} min</span>
         <span className="flex items-center gap-1"><Heart size={12} /> {story.likes_count}</span>
         <span className="flex items-center gap-1"><Eye size={12} /> {story.views}</span>

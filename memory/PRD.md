@@ -455,3 +455,21 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Verified by testing_agent iteration_30.json (backend 100%, frontend 95%; heroes render, profile edit flow intact, endpoint 200, no console errors, no overflow at 1920/390). Fixed the one LOW nit (fallback profile-avatar testid).
 - REMINDER: preview only — redeploy to ship to kinkvault.online.
 
+
+### 2026-10-02 (pt6) — PWA: installable app-shell + offline cache
+- Goal: make KinkVault installable with a native phone feel + offline support.
+- Added:
+  - public/sw.js (NEW, version kv-v2): service worker. navigations & same-origin JS/CSS = network-first (fresh online, cached shell offline → falls back to /index.html); images & Google fonts = cache-first; /api/files/ media = cache-first with a 140-item capped "recently viewed" cache (only 200 responses; skips 206 range so video streaming is untouched); all other /api/ + non-GET = always network (never cached). skipWaiting + clients.claim; old caches purged on activate.
+  - src/index.js: registers /sw.js on window load (guarded, .catch no-op). Scope '/'.
+  - public/manifest.json: refreshed — name "KinkVault — Queer Erotic Archive", id/start_url/scope "/", display standalone, theme_color/background_color #08090C, any+maskable 192/512 icons (reused existing icon-192/512/apple-touch-icon), categories. 
+  - src/components/InstallPrompt.jsx (NEW): floating bottom banner. Captures beforeinstallprompt (Chrome/Edge Android+desktop) → "Install" button calls prompt(); listens appinstalled; iOS Safari (no beforeinstallprompt) shows an "Add to Home Screen" hint after 3s. Hidden when already standalone or once dismissed (localStorage kv_pwa_dismissed). Mounted in Layout.jsx. Testids: pwa-install-banner, pwa-install-btn, pwa-install-dismiss.
+  - public/index.html: theme-color meta → #08090C (apple-mobile-web-app + manifest link already present).
+- Verified: sw.js served 200 (application/javascript), manifest 200 (json), frontend compiles clean, no SW registration errors in console (only expected logged-out 401 on /api/auth/me). Install banner is event-driven so it won't appear in headless automation — test manually in Chrome (install icon in address bar / the in-app banner) or iOS Add to Home Screen.
+- NOTE: SW + manifest ship with the production build → redeploy to kinkvault.online to make install/offline live. In the dev preview the SW still registers over HTTPS (network-first keeps dev bundles fresh).
+
+
+### 2026-10-19 — Fix: author avatar + screen name on posts
+- Root cause: list endpoints (/media, /feed, /recommendations, related, stories lists) called serialize_media/serialize_story without the author doc → author_avatar always null in feeds (only Media Detail showed it).
+- Added `_fill_authors()` batch lookup (server.py) applied in _attach_liked, recommendations, related, _attach_story_likes, _search_stories; serializers now emit `author_display_name`.
+- Frontend: PostCard, FeedFYP, MediaCard, StoryCard show display name (bold) with @username beneath. Testids: post-author-name-{id}, post-author-username-{id}, post-avatar-{id}.
+- Verified via curl (avatar + display name returned on all 3 feeds) and mobile screenshot (no overflow).

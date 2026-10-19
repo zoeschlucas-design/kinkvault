@@ -52,7 +52,8 @@ export default function MediaCard({ item, index = 0 }) {
           <span className="inline-block mb-1.5 text-[#00E5FF] font-mono text-[9px] uppercase tracking-[0.18em]">{item.category}</span>
         )}
         <p className="text-white font-heading text-base sm:text-lg tracking-tight leading-tight line-clamp-2">{item.title}</p>
-        <p className="text-white/55 font-mono text-[10px] mt-0.5 mb-2.5">@{item.author_username}</p>
+        <p className="text-white/80 text-xs font-semibold mt-1 truncate">{item.author_display_name || item.author_username}</p>
+        <p className="text-white/55 font-mono text-[10px] mb-2.5 truncate">@{item.author_username}</p>
         <div className="flex items-center gap-4 text-white/85 font-mono text-[10px]">
           <span className="flex items-center gap-1"><Heart size={11} /> {item.likes_count}</span>
           <span className="flex items-center gap-1"><MessageCircle size={11} /> {item.comments_count}</span>

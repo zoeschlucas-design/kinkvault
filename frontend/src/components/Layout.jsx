@@ -6,6 +6,7 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import AssistantWidget from "./AssistantWidget";
 import AnnouncementBar from "./AnnouncementBar";
+import InstallPrompt from "./InstallPrompt";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
   Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network,
@@ -392,6 +393,7 @@ export default function Layout({ children }) {
       </div>
       <MobileBottomNav unread={unread} />
       <AssistantWidget />
+      <InstallPrompt />
     </div>
   );
 }

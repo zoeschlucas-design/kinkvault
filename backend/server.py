@@ -778,6 +778,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "author_id": m.get("author_id"),
         "author_username": (author or {}).get("username") if author else m.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else None,
+        "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
         "likes_count": m.get("likes_count", 0),
         "comments_count": m.get("comments_count", 0),
         "views": m.get("views", 0),
@@ -1961,6 +1962,22 @@ async def list_media(
     items = await cur.to_list(length=min(limit, 100))
     return await _attach_liked(items, cu)
 
+async def _fill_authors(out: list) -> list:
+    """Batch-attach current author avatar / display name / username to serialized items."""
+    ids = list({o.get("author_id") for o in out if o.get("author_id") and ObjectId.is_valid(o.get("author_id"))})
+    if not ids:
+        return out
+    users = await db.users.find({"_id": {"$in": [ObjectId(i) for i in ids]}},
+                                {"username": 1, "display_name": 1, "avatar_url": 1}).to_list(len(ids))
+    by_id = {str(u["_id"]): u for u in users}
+    for o in out:
+        u = by_id.get(o.get("author_id"))
+        if u:
+            o["author_username"] = u.get("username") or o.get("author_username")
+            o["author_avatar"] = u.get("avatar_url")
+            o["author_display_name"] = u.get("display_name") or u.get("username")
+    return out
+
 async def _attach_liked(items, cu):
     liked_ids = set()
     saved_ids = set()
@@ -1981,7 +1998,7 @@ async def _attach_liked(items, cu):
         s["url"] = media_url(m["storage_path"])
         s["author_followed"] = m.get("author_id") in followed_ids
         out.append(s)
-    return out
+    return await _fill_authors(out)
 
 async def _candidate_pool(base_query, cap=2000):
     cur = db.media.find(base_query).sort([("created_at", -1)]).limit(cap)
@@ -2119,6 +2136,7 @@ def serialize_story(s: dict, author: Optional[dict] = None, liked: bool = False,
         "author_id": s.get("author_id"),
         "author_username": s.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else s.get("author_avatar"),
+        "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
         "likes_count": s.get("likes_count", 0),
         "views": s.get("views", 0),
         "liked": liked,
@@ -2138,7 +2156,7 @@ async def _attach_story_likes(items, cu):
         ids = [str(i["_id"]) for i in items]
         likes = await db.story_likes.find({"user_id": str(cu['_id']), "story_id": {"$in": ids}}).to_list(2000)
         liked_ids = {l["story_id"] for l in likes}
-    return [serialize_story(s, liked=str(s["_id"]) in liked_ids) for s in items]
+    return await _fill_authors([serialize_story(s, liked=str(s["_id"]) in liked_ids) for s in items])
 
 
 async def _search_stories(query: str, limit: int = 12):
@@ -2163,7 +2181,7 @@ async def _search_stories(query: str, limit: int = 12):
         score += min(s.get("likes_count", 0), 20) * 0.01
         scored.append((score, s))
     scored.sort(key=lambda x: (x[0], x[1].get("created_at", "")), reverse=True)
-    return [serialize_story(s) for _, s in scored[:limit]]
+    return await _fill_authors([serialize_story(s) for _, s in scored[:limit]])
 
 
 def _ingest_story_text(sync, text, *, source, original_filename, fallback_title,
@@ -4051,7 +4069,7 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
         s = serialize_media(m)
         s["url"] = media_url(m["storage_path"])
         out.append(s)
-    return out
+    return await _fill_authors(out)
 
 
 @api_router.get("/recommendations")
@@ -4118,7 +4136,7 @@ async def recommendations(request: Request, limit: int = 10):
         out.append(s)
         if len(out) >= limit:
             break
-    return out
+    return await _fill_authors(out)
 
 
 @api_router.get("/users/suggested")

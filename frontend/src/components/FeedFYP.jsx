@@ -236,7 +236,10 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
               ) : (
                 <div className="w-9 h-9 bg-[#0066FF] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
               )}
-              <span className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors">@{item.author_username}</span>
+              <span className="flex flex-col leading-tight">
+                <span className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors">{item.author_display_name || item.author_username}</span>
+                <span className="text-white/60 text-xs">@{item.author_username}</span>
+              </span>
             </Link>
             {!isOwn && (
               item.author_followed ? (

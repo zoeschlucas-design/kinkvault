@@ -83,13 +83,14 @@ export default function PostCard({ item: initial }) {
       <div className="flex items-center justify-between p-3 sm:p-4">
         <Link to={`/u/${name}`} data-testid={`post-author-${item.id}`} className="flex items-center gap-3 group min-w-0">
           {item.author_avatar ? (
-            <img src={avatarSrc(item.author_avatar)} alt={name} className="w-10 h-10 rounded-full object-cover bg-[#141414]" />
+            <img data-testid={`post-avatar-${item.id}`} src={avatarSrc(item.author_avatar)} alt={name} className="w-11 h-11 rounded-full object-cover bg-[#141414] shrink-0" />
           ) : (
-            <div className="w-10 h-10 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">{name?.[0]?.toUpperCase()}</div>
+            <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
           )}
           <div className="min-w-0">
-            <p className="text-[#FFFFFF] font-semibold text-[15px] leading-tight truncate group-hover:underline">@{name}</p>
-            <p className="text-[#52525B] text-xs flex items-center gap-1.5">
+            <p data-testid={`post-author-name-${item.id}`} className="text-[#FFFFFF] font-semibold text-[15px] leading-tight truncate group-hover:underline">{item.author_display_name || name}</p>
+            <p data-testid={`post-author-username-${item.id}`} className="text-[#8A8D91] text-[13px] leading-tight truncate">@{name}</p>
+            <p className="text-[#52525B] text-xs flex items-center gap-1.5 mt-0.5">
               {timeAgo(item.created_at)}
               {item.category && <span className="text-[#4599FF]">· {item.category}</span>}
             </p>
