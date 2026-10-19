@@ -3043,22 +3043,53 @@ async def safety_purge_all(admin: dict = Depends(require_admin)):
     return {"ok": True, "purged": n}
 
 
+_TTL_CACHE: dict = {}
+
+def _cache_get(key, ttl):
+    hit = _TTL_CACHE.get(key)
+    return hit[1] if hit and time.time() - hit[0] < ttl else None
+
+def _cache_set(key, value):
+    if len(_TTL_CACHE) > 2000:
+        _TTL_CACHE.clear()
+    _TTL_CACHE[key] = (time.time(), value)
+    return value
+
+async def _media_by_ids(ids: list) -> list:
+    """Fetch public media for ids in ONE query, preserving the given order."""
+    oids = [ObjectId(i) for i in ids if ObjectId.is_valid(i)]
+    if not oids:
+        return []
+    rows = await db.media.find({"_id": {"$in": oids}, "is_deleted": {"$ne": True},
+                                "is_private": {"$ne": True}}).to_list(len(oids))
+    by_id = {str(r["_id"]): r for r in rows}
+    return [by_id[i] for i in ids if i in by_id]
+
+async def _concept_counts() -> dict:
+    """{concept_key: item count} via one aggregation, cached 10 minutes."""
+    hit = _cache_get("concept_counts", 600)
+    if hit is not None:
+        return hit
+    rows = await db.ksi_content_concept.aggregate([
+        {"$match": {"state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}}},
+        {"$group": {"_id": "$concept_key", "n": {"$sum": 1}}},
+    ]).to_list(None)
+    return _cache_set("concept_counts", {r["_id"]: r["n"] for r in rows})
+
 @api_router.get("/foryou")
-async def for_you(request: Request, limit: int = 30):
+async def for_you(request: Request, limit: int = 30, refresh: bool = False):
     user = await get_current_user(request)
-    liked = [l["media_id"] for l in await db.likes.find({"user_id": str(user["_id"])}).to_list(500)]
-    saved = [s["media_id"] for s in await db.saved.find({"user_id": str(user["_id"])}).to_list(500)]
-    recs, interest = await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, [], min(limit, 50))
-    docs, reasons = [], {}
-    for r in recs:
-        try:
-            d = await db.media.find_one({"_id": ObjectId(r["media_id"]), "is_deleted": {"$ne": True},
-                                         "is_private": {"$ne": True}})
-        except Exception:
-            d = None
-        if d:
-            docs.append(d)
-            reasons[str(d["_id"])] = r
+    uid = str(user["_id"])
+    liked = [l["media_id"] for l in await db.likes.find({"user_id": uid}, {"media_id": 1}).to_list(500)]
+    saved = [s["media_id"] for s in await db.saved.find({"user_id": uid}, {"media_id": 1}).to_list(500)]
+    ckey = ("foryou", uid, len(liked), len(saved), min(limit, 50))
+    cached = None if refresh else _cache_get(ckey, 900)
+    if cached is None:
+        cached = _cache_set(ckey, await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, [], min(limit, 50)))
+    recs, interest = cached
+    by_mid = {r["media_id"]: r for r in recs}
+    docs = await _media_by_ids([r["media_id"] for r in recs])
+    reasons = {str(d["_id"]): by_mid[str(d["_id"])] for d in docs}
     if not docs:  # cold start -> recent public media
         docs = await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True}}
                                    ).sort("created_at", -1).limit(min(limit, 50)).to_list(50)
@@ -3071,14 +3102,14 @@ async def for_you(request: Request, limit: int = 30):
 
 @api_router.get("/concepts")
 async def public_concepts():
-    docs = await db.ksi_concepts.find({"active": True}).to_list(1000)
-    out = []
-    for d in docs:
-        cnt = await db.ksi_content_concept.count_documents(
-            {"concept_key": d["_id"], "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}})
-        out.append({"key": d["_id"], "label": d["label"], "kind": d["kind"], "count": cnt})
+    hit = _cache_get("concepts_list", 600)
+    if hit is not None:
+        return hit
+    counts = await _concept_counts()
+    docs = await db.ksi_concepts.find({"active": True}, {"label": 1, "kind": 1}).to_list(5000)
+    out = [{"key": d["_id"], "label": d["label"], "kind": d["kind"], "count": counts.get(d["_id"], 0)} for d in docs]
     out.sort(key=lambda x: -x["count"])
-    return {"concepts": out}
+    return _cache_set("concepts_list", {"concepts": out})
 
 
 @api_router.get("/c/{key}")
@@ -3088,17 +3119,9 @@ async def concept_page(key: str, request: Request):
     if not concept:
         raise HTTPException(status_code=404, detail="Concept not found")
     ccs = await db.ksi_content_concept.find(
-        {"concept_key": key, "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}}
+        {"concept_key": key, "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}}, {"media_id": 1}
     ).sort("confidence", -1).limit(60).to_list(60)
-    docs = []
-    for cc in ccs:
-        try:
-            d = await db.media.find_one({"_id": ObjectId(cc["media_id"]), "is_deleted": {"$ne": True},
-                                         "is_private": {"$ne": True}})
-        except Exception:
-            d = None
-        if d:
-            docs.append(d)
+    docs = await _media_by_ids(list(dict.fromkeys(cc["media_id"] for cc in ccs)))
     items = await _attach_liked(docs, cu)
     return {"concept": {"key": key, "label": concept["label"], "kind": concept["kind"],
                         "synonyms": concept.get("synonyms", [])}, "items": items, "count": len(items)}
@@ -3109,33 +3132,16 @@ async def home_collections(request: Request, limit: int = 6, per: int = 14):
     """Top KSI concepts as Netflix-style themed rows for the Home page."""
     cu = await optional_user(request)
     states = {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}
-    concepts = await db.ksi_concepts.find({"active": True}).to_list(1000)
-    scored = []
-    for d in concepts:
-        cnt = await db.ksi_content_concept.count_documents({"concept_key": d["_id"], "state": states})
-        if cnt >= 2:
-            scored.append((cnt, d))
-    scored.sort(key=lambda x: -x[0])
+    counts = await _concept_counts()
+    concepts = await db.ksi_concepts.find({"active": True}, {"label": 1, "kind": 1}).to_list(5000)
+    scored = sorted([(counts.get(d["_id"], 0), d) for d in concepts if counts.get(d["_id"], 0) >= 2],
+                    key=lambda x: -x[0])
     out = []
     for cnt, d in scored[: max(1, min(limit, 10))]:
         ccs = await db.ksi_content_concept.find(
-            {"concept_key": d["_id"], "state": states}
+            {"concept_key": d["_id"], "state": states}, {"media_id": 1}
         ).sort("confidence", -1).limit(per * 3).to_list(per * 3)
-        docs, seen = [], set()
-        for cc in ccs:
-            mid = cc["media_id"]
-            if mid in seen:
-                continue
-            seen.add(mid)
-            try:
-                md = await db.media.find_one({"_id": ObjectId(mid), "is_deleted": {"$ne": True},
-                                              "is_private": {"$ne": True}})
-            except Exception:
-                md = None
-            if md:
-                docs.append(md)
-            if len(docs) >= per:
-                break
+        docs = (await _media_by_ids(list(dict.fromkeys(cc["media_id"] for cc in ccs))))[:per]
         if len(docs) < 2:
             continue
         items = await _attach_liked(docs, cu)
@@ -6417,6 +6423,9 @@ async def startup():
     await db.ksi_content_concept.create_index([("concept_key", 1), ("state", 1), ("confidence", -1)])
     await db.ksi_evidence.create_index([("media_id", 1), ("concept_key", 1)])
     await db.ksi_embeddings.create_index([("media_id", 1), ("scope", 1)])
+    await db.ksi_embeddings.create_index([("scope", 1), ("created_at", 1)])
+    await db.ksi_content_concept.create_index([("state", 1), ("concept_key", 1)])
+    asyncio.get_event_loop().run_in_executor(None, ksi.VECTORS.sync, sync_db(), True)
     await run_in_threadpool(ksi.ensure_ontology, sync_db())
     await _load_ai_overrides()
     # Any import jobs still "running"/"cancelling" at startup are orphans — their

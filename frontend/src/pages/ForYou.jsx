@@ -2,19 +2,25 @@ import { useEffect, useState } from "react";
 import api from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
+import { readPersisted, writePersisted } from "../hooks/persistentCache";
+import { useAuth } from "../context/AuthContext";
 import { Loader2, Sparkles } from "lucide-react";
 
 export default function ForYou() {
+  const { user } = useAuth();
+  const pkey = `foryou:${user?.id || "anon"}`;
   const cached = readFeedCache("foryou");
-  const [data, setData] = useState(cached?.data || null);
-  const [loading, setLoading] = useState(!cached?.data);
+  const stored = cached?.data ? null : readPersisted(pkey);
+  const [data, setData] = useState(cached?.data || stored || null);
+  const [loading, setLoading] = useState(!cached?.data && !stored);
+  const [refreshing, setRefreshing] = useState(!cached?.data && !!stored);
 
   useEffect(() => {
     if (cached?.data) { restoreScroll(cached.scrollY); return; }
     api.get("/foryou?limit=40")
-      .then(({ data }) => setData(data))
-      .catch(() => setData({ items: [], interest: [] }))
-      .finally(() => setLoading(false));
+      .then(({ data }) => { setData(data); writePersisted(pkey, data); })
+      .catch(() => setData((d) => d || { items: [], interest: [] }))
+      .finally(() => { setLoading(false); setRefreshing(false); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useFeedCache("foryou", data?.items || [], true, { data });
 
@@ -25,6 +31,7 @@ export default function ForYou() {
       <div className="flex items-center gap-3 mb-1">
         <Sparkles className="text-[#00E5FF]" size={28} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">For You</h1>
+        {refreshing && <Loader2 data-testid="foryou-refreshing" className="animate-spin text-[#52525B]" size={16} />}
       </div>
       <p className="text-[#A1A1AA] text-sm mb-4">
         {data.personalized ? "Tuned to your taste by the Semantic Index — diverse, not repetitive." : "Popular right now. Like and save a few things and this becomes yours."}

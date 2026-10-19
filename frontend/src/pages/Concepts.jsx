@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../lib/api";
+import { readPersisted, writePersisted } from "../hooks/persistentCache";
 import { Loader2, Network, Search } from "lucide-react";
 
 const KIND_ACCENT = {
@@ -9,13 +10,13 @@ const KIND_ACCENT = {
 };
 
 export default function Concepts() {
-  const [concepts, setConcepts] = useState(null);
+  const [concepts, setConcepts] = useState(() => readPersisted("concepts"));
   const [q, setQ] = useState("");
 
   useEffect(() => {
     api.get("/concepts")
-      .then(({ data }) => setConcepts(data.concepts || []))
-      .catch(() => setConcepts([]));
+      .then(({ data }) => { setConcepts(data.concepts || []); writePersisted("concepts", data.concepts || []); })
+      .catch(() => setConcepts((c) => c || []));
   }, []);
 
   const grouped = useMemo(() => {

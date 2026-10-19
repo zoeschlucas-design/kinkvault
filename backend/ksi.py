@@ -9,7 +9,11 @@ import re
 import math
 import json
 import logging
+import threading
+import time
 from datetime import datetime, timezone
+
+import numpy as np
 
 import own_gemini
 
@@ -461,17 +465,78 @@ def index_media(sync_db, media, pil_image):
         sync_db.ksi_embeddings.update_one({"media_id": media_id, "scope": "content"}, {"$set": {
             "media_id": media_id, "scope": "content", "vector": vec, "dim": len(vec),
             "text": semantic[:600], "model": own_gemini.EMBED_MODEL, "created_at": now}}, upsert=True)
+        VECTORS.upsert(media_id, vec)
     return {"status": status, "concepts": len(results), "dna": dna, "reasons": reasons,
             "discovered": discovered}
 
 
-def _cosine(a, b):
-    if not a or not b or len(a) != len(b):
-        return 0.0
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a))
-    nb = math.sqrt(sum(y * y for y in b))
-    return dot / (na * nb) if na and nb else 0.0
+class _VectorIndex:
+    """In-process cache of all content embeddings as one normalized float32 matrix.
+    Full load once, then cheap delta refreshes (only vectors written since last sync)."""
+    REFRESH_SECS = 60
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.ids, self.pos, self.mat = [], {}, None
+        self.last_ts, self.synced_at = "", 0.0
+
+    @staticmethod
+    def _norm(v):
+        a = np.asarray(v, dtype=np.float32)
+        n = float(np.linalg.norm(a))
+        return a / n if n else a
+
+    def _ingest(self, docs):
+        new_ids, new_rows = [], []
+        for e in docs:
+            vec = e.get("vector")
+            if not vec:
+                continue
+            self.last_ts = max(self.last_ts, e.get("created_at") or "")
+            row = self._norm(vec)
+            mid = e["media_id"]
+            if self.mat is not None and mid in self.pos and self.mat.shape[1] == row.shape[0]:
+                self.mat[self.pos[mid]] = row
+            elif self.mat is None or self.mat.shape[1] == row.shape[0]:
+                new_ids.append(mid)
+                new_rows.append(row)
+        if new_rows:
+            block = np.vstack(new_rows)
+            self.mat = block if self.mat is None else np.vstack([self.mat, block])
+            for mid in new_ids:
+                self.pos[mid] = len(self.ids)
+                self.ids.append(mid)
+
+    def sync(self, sync_db, force=False):
+        if not force and time.time() - self.synced_at < self.REFRESH_SECS:
+            return
+        with self.lock:
+            if not force and time.time() - self.synced_at < self.REFRESH_SECS:
+                return
+            q = {"scope": "content"}
+            if self.last_ts:
+                q["created_at"] = {"$gte": self.last_ts}
+            self._ingest(sync_db.ksi_embeddings.find(q, {"media_id": 1, "vector": 1, "created_at": 1}))
+            self.synced_at = time.time()
+
+    def upsert(self, media_id, vec):
+        with self.lock:
+            self._ingest([{"media_id": media_id, "vector": vec}])
+
+    def similarities(self, sync_db, qvec):
+        """-> {media_id: cosine} for every indexed item (one matrix-vector multiply)."""
+        self.sync(sync_db)
+        if self.mat is None or not qvec or len(qvec) != self.mat.shape[1]:
+            return {}
+        sims = self.mat @ self._norm(qvec)
+        return dict(zip(self.ids, sims.tolist()))
+
+    def vectors(self, sync_db, media_ids):
+        self.sync(sync_db)
+        return [self.mat[self.pos[m]] for m in media_ids if m in self.pos]
+
+
+VECTORS = _VectorIndex()
 
 
 def search(sync_db, query, limit=20):
@@ -491,10 +556,9 @@ def search(sync_db, query, limit=20):
 
     scored = {}
     if qvec:
-        for e in sync_db.ksi_embeddings.find({"scope": "content"}):
-            sim = _cosine(qvec, e.get("vector"))
+        for mid, sim in VECTORS.similarities(sync_db, qvec).items():
             if sim > 0.15:
-                scored[e["media_id"]] = {"semantic": round(sim, 3), "concepts": []}
+                scored[mid] = {"semantic": round(sim, 3), "concepts": []}
     for mid, hits in concept_hits.items():
         rec = scored.setdefault(mid, {"semantic": 0.0, "concepts": []})
         rec["concepts"] = [{"key": k, "confidence": c} for k, c in hits]
@@ -554,15 +618,12 @@ def recommend(sync_db, liked_ids, saved_ids, seen_ids, limit=30):
         interest[cc["concept_key"]] = interest.get(cc["concept_key"], 0) + w * cc.get("confidence", 0)
     mx = max(interest.values()) if interest else 1.0
     interest = {k: v / mx for k, v in interest.items()}
-    vecs = [e["vector"] for e in sync_db.ksi_embeddings.find(
-        {"scope": "content", "media_id": {"$in": src_ids}}) if e.get("vector")]
-    centroid = None
-    if vecs:
-        dim = len(vecs[0])
-        centroid = [sum(v[i] for v in vecs) / len(vecs) for i in range(dim)]
+    vecs = VECTORS.vectors(sync_db, src_ids)
+    sims = VECTORS.similarities(sync_db, np.mean(vecs, axis=0).tolist()) if vecs else {}
     exclude = set(map(str, src_ids)) | set(map(str, seen_ids))
     scored = []
-    for c in sync_db.ksi_content.find({"status": {"$in": ["indexed", "needs_review"]}}):
+    for c in sync_db.ksi_content.find({"status": {"$in": ["indexed", "needs_review"]}},
+                                      {"media_id": 1, "concept_dna": 1}):
         mid = c["media_id"]
         if mid in exclude:
             continue
@@ -572,11 +633,7 @@ def recommend(sync_db, liked_ids, saved_ids, seen_ids, limit=30):
                 if ck in interest:
                     cm += interest[ck] * conf
                     matched.append(ck)
-        sem = 0.0
-        if centroid:
-            e = sync_db.ksi_embeddings.find_one({"scope": "content", "media_id": mid})
-            if e and e.get("vector"):
-                sem = _cosine(centroid, e["vector"])
+        sem = float(sims.get(mid, 0.0))
         final = 0.55 * min(cm, 3) / 3 + 0.4 * sem + 0.05
         scored.append((final, mid, {"concept": round(cm, 2), "semantic": round(sem, 3),
                                     "matched": sorted(set(matched))[:5]}))
