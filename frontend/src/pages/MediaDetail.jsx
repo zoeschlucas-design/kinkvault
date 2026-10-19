@@ -74,8 +74,8 @@ export default function MediaDetail() {
   const saveEdit = async () => {
     setSaving(true);
     try {
-      const { data } = await api.put(`/media/${id}`, { title: eTitle, description: eDesc, tags: eTags });
       const { data: ppl } = await api.put(`/media/${id}/people`, { usernames: ePeople.map((p) => p.username) });
+      const { data } = await api.put(`/media/${id}`, { title: eTitle, description: eDesc, tags: eTags });
       setMedia((m) => ({ ...m, title: data.title, description: data.description, tags: data.tags, tagged_users: ppl.tagged_users }));
       setEditing(false);
       toast.success("Updated");

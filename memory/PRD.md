@@ -486,3 +486,9 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Comments: GET/POST comments now return display_name + verified (fresh avatar via _fill_authors). CommentThread shows bold display name + blue check + @username.
 - Sidebar NavLink active state now respects query (Explore vs Following).
 - Testing: iteration_31 — backend 14/14, frontend 100%; minor follow-ups (trim validation, URL sync, decline note, sidebar active) fixed and self-verified.
+
+### 2026-10-19 (pt4) — People tagging + @mentions (posts & comments)
+- User choices: Tag-people picker + @mentions with autocomplete; tagged users get notifications, a profile "Tagged" tab, and can remove themselves.
+- Backend: media.tagged_users [{id, username}] + people_notified; `_sync_post_people()` (sets tags, notifies new tags "tag" + caption mentions "mention", once per user, skipped for private drafts, re-run on publish). Routes: PUT /api/media/{id}/people {usernames} (owner/staff, ≤20, unknown/author dropped), DELETE /api/media/{id}/people/me, GET /api/media?tagged=; edit_media re-syncs mentions; rename cascades into tagged_users; /search/users returns verified; comment mentions use a single $in lookup; soft-deleting a post removes its tag/mention notifications.
+- Frontend: MentionInput (@ autocomplete for inputs/textarea), PeoplePicker (chips), UserSuggestions, useUserSearch, MentionText (linkified @), TaggedPeople ("with @a, @b +N", Remove me). Wired into Upload, MediaDetail (edit + display + remove-me), PostCard, CommentThread (comment + reply), NotificationBell (tag icon), Profile (Posts/Tagged tabs).
+- Testing: iteration_32 — backend 13/13, frontend 100% (desktop + 390px). Minor follow-ups fixed (publish sync, 20-cap truncation, tag-before-mention order, deleted-post guards, N+1).

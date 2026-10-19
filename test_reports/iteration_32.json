@@ -1,0 +1,35 @@
+{
+  "summary": "Tested people tagging and @mentions end to end (backend pytest plus Playwright UI on desktop 1920 and mobile 390). Backend: 13/13 tests pass. They cover PUT /media/{id}/people (author/staff only, 403 for non-owner, 401 when logged out, strips @, case-insensitive, drops unknown usernames and the author), no duplicate notifications on re-save or on remove then re-add, ?tagged= feed, DELETE people/me, 404 for invalid ids, caption-mention and comment-mention notifications, and the verified field in /search/users. UI checks all passed. Upload: description @ autocomplete (Enter inserts '@tagb13551 '), people picker add by click and by Enter, chip removal; after upload the post has tagged_users and the caption mention. Media detail: 'with @user' line, mention links to /u/{username}, edit form pre-fills tags, removing and re-adding a tag saves, edit-desc autocomplete works. Comment input: suggestions open above the input, the first Enter picks a user and the second submits. Reply input autocomplete works and the mentioned user gets notified. Home feed PostCard shows post-tagged-{id} and mention links. Tagged member: notifications show 'tagged you in a post' / 'mentioned you in a comment', clicking one goes to /media/{id}, Remove me shows a toast and the line disappears (also after reload), profile Tagged tab shows the post grid. Mobile 390: dropdowns stay inside the viewport, chips wrap, no horizontal overflow (scrollWidth=390). No page errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/media/{id}/visibility", "issue": "Publishing a private draft (is_private true to false) does not call _sync_post_people. People tagged or @mentioned while the post was a draft (importer/AI drafts) are never notified once it goes public."},
+      {"endpoint": "PUT /api/media/{id}/people", "issue": "More than 20 usernames returns 422 (Pydantic max_length=20) instead of being cut to 20. The frontend caps the list at 20, so this only affects API clients."},
+      {"endpoint": "MediaDetail saveEdit (PUT /media then PUT /people)", "issue": "If a save adds an @mention in the caption and a new tag for the same user, the user gets 'mentioned you in a post' instead of 'tagged you'. The first call's sync runs with the old tags and marks the user as already notified."},
+      {"endpoint": "DELETE /api/media/{id}/people/me", "issue": "Does not filter is_deleted; it returns 200 for a soft-deleted post. Harmless."},
+      {"endpoint": "DELETE /api/media/{id}", "issue": "Soft delete leaves the tag/mention notifications in place. Clicking them leads to a missing post."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_people_tagging.py", "/app/test_reports/pytest/pytest_people_tagging.xml"],
+  "action_items": [
+    "Optional: call _sync_post_people from set_media_visibility when a draft is published, so tags and mentions made on drafts get notified",
+    "Optional: in saveEdit, call PUT /people before PUT /media, or have edit_media skip mention sync when a people update follows, so 'tagged you' wins over 'mentioned you'",
+    "Optional: cut usernames to 20 on the server instead of returning 422"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 6500+ lines; split the people/mention logic into its own module",
+    "add_comment runs one find_one per mentioned username (N+1); use a single $in query like _sync_post_people does",
+    "saveEdit shows a partial-failure toast if PUT /people fails after PUT /media has already saved"
+  ],
+  "updated_files": ["/app/backend/tests/test_people_tagging.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None kept. Test uploads and comments and their notifications were removed from Mongo. The cleanup deleted every media whose title starts with TEST_ (9 docs, including 6 left over from earlier iterations) plus their comments and notifications. Admin and tagb13551 are untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "To re-check the backend, run pytest /app/backend/tests/test_people_tagging.py with REACT_APP_BACKEND_URL exported; it logs in once per account and cleans up its own media. For UI tests, log in through page.request and set localStorage kv_token, kv_age_ok=1 and kv_pwa_dismissed=1. Suggestion test ids follow '{input-testid}-suggestions-item-{username}'."
+}

@@ -3718,7 +3718,7 @@ async def _sync_post_people(m: dict, actor: dict, usernames: Optional[List[str]]
     return m
 
 class PeopleReq(BaseModel):
-    usernames: List[str] = Field(default_factory=list, max_length=20)
+    usernames: List[str] = Field(default_factory=list)
 
 @api_router.put("/media/{media_id}/people")
 async def set_media_people(media_id: str, req: PeopleReq, user: dict = Depends(get_current_user)):
@@ -3737,7 +3737,7 @@ async def remove_me_from_media(media_id: str, user: dict = Depends(get_current_u
     if not ObjectId.is_valid(media_id):
         raise HTTPException(status_code=404, detail="Not found")
     res = await db.media.find_one_and_update(
-        {"_id": ObjectId(media_id)}, {"$pull": {"tagged_users": {"id": str(user["_id"])}}}, return_document=True)
+        {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}, {"$pull": {"tagged_users": {"id": str(user["_id"])}}}, return_document=True)
     if not res:
         raise HTTPException(status_code=404, detail="Not found")
     return {"tagged_users": res.get("tagged_users", [])}
@@ -3758,6 +3758,9 @@ async def set_media_visibility(media_id: str, req: VisibilityReq, user: dict = D
     if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": bool(req.is_private)}})
+    if not req.is_private:
+        m["is_private"] = False
+        await _sync_post_people(m, user)
     return {"ok": True, "is_private": bool(req.is_private)}
 
 class CoverReq(BaseModel):
@@ -3798,6 +3801,7 @@ async def delete_media(media_id: str, user: dict = Depends(get_current_user)):
     if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
     await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_deleted": True}})
+    await db.notifications.delete_many({"media_id": media_id, "type": {"$in": ["tag", "mention"]}})
     if m.get("storage_path"):
         await run_in_threadpool(delete_object, m["storage_path"])
     return {"ok": True}
@@ -3994,9 +3998,9 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
     notified = {str(user["_id"]), media.get("author_id")}
     if req.parent_id:
         notified.add(parent["user_id"])
-    for uname in set(re.findall(r"@([a-zA-Z0-9_]{3,24})", req.text)):
-        mu = await db.users.find_one({"username": uname.lower()})
-        if mu and str(mu["_id"]) not in notified:
+    names = list({u.lower() for u in MENTION_RX.findall(req.text)})
+    for mu in (await db.users.find({"username": {"$in": names}}, {"_id": 1}).to_list(len(names)) if names else []):
+        if str(mu["_id"]) not in notified:
             notified.add(str(mu["_id"]))
             await create_notification(str(mu["_id"]), "mention", user, media_id=media_id,
                                       comment_id=str(res.inserted_id), text="mentioned you in a comment")
