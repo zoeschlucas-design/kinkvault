@@ -1,0 +1,41 @@
+{
+  "summary": "Tested verification badge requests (member request -> admin approve/decline -> re-apply), the verification notification, the Explore 'Verified archivists only' filter (including with the following feed and the empty state), and comment-thread display names, @usernames and blue checks. Tested on desktop and on mobile at 390px. Backend: 14/14 pytest pass. Frontend: every requested flow passed end-to-end in Playwright.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/verification/request", "issue": "min_length=10 is checked on the raw reason before strip, so a whitespace-padded reason like '         x' passes the backend. The UI checks the trimmed length, so this is not reachable from the app."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Explore (/explore)", "issues": ["The sidebar 'Following' nav item is highlighted at the same time as 'Explore' on /explore, even on the Explore tab. Probably a pre-existing isActive matching issue.", "The verifiedOnly state is read from ?verified=1 on load but never written back to the URL, so the filter is lost on refresh or share. Optional."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_verification_requests.py", "/app/test_reports/pytest/pytest_iter31.xml"],
+  "action_items": [
+    "Optional: strip the reason before validating it in VerifyRequestReq (Pydantic field_validator).",
+    "Optional: fix the sidebar 'Following' active state on /explore.",
+    "Optional: sync verifiedOnly to the ?verified=1 query param."
+  ],
+  "critical_code_review_comments": [
+    "VerificationQueue returns null while loading and when empty, so admins see no 'no pending requests' state. Acceptable, but it can be confusing.",
+    "admin_verification_requests runs count_documents once per row (N+1). Fine for <=200 rows; could use an aggregate.",
+    "The decline flow sends no note from the UI (the backend supports one), so verification-denied-note always shows the generic text when the decline comes from the UI. Consider an optional note input for admins."
+  ],
+  "updated_files": ["/app/backend/tests/test_verification_requests.py", "/app/frontend/src/pages/Explore.jsx (added data-testid=verified-empty-show-all to the 'Show everyone' button)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created test users test_v*/uitest*/mobv1x, 1 unverified-user upload and TEST_ comments. All of them, plus their verification requests, notifications and follows, were removed directly from MongoDB afterwards. The admin is untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The backend suite test_verification_requests.py registers fresh test_v* users and does not delete them, so clean up through Mongo afterwards. /api/auth/login is rate limited: after about 6 rapid logins it returns 'Too many requests'; wait 60s. Comment input testid is comment-input-{mediaId}. All preview media is by admin (verified). To prove the verified filter excludes media, upload as an unverified user.",
+  "verified_flows": [
+    "Own profile, non-verified member: request-verification-btn is shown; the submit button stays disabled under 10 chars; submitting shows a toast and verification-pending, which persists after reload; nothing is shown on other users' profiles; the button is hidden once verified.",
+    "Admin > Members: verification-queue and its count are shown; each vreq row shows reason and links; Approve removes the row and shows a toast, member-verified-{u} appears, and profile-verified-badge appears on the profile; Decline removes the row and the count updates.",
+    "Declined user: the bell shows a verification notification; clicking it goes to /u/{self}; re-applying shows verification-denied-note, and resubmitting sets the request back to pending.",
+    "Explore: filter-verified toggles aria-pressed, hides the unverified user's media (3 items -> 2), shows verified-empty on the Following tab, and 'Show everyone' resets the filter.",
+    "Comments on the Home PostCard and on /media/{id}: display name, blue check for the verified admin only, and @username. A new comment posted from the UI shows its display name immediately.",
+    "Mobile 390px: no horizontal overflow on the profile (buttons wrap), the Explore filter bar (wraps) or comments; the verification dialog fits the screen."
+  ]
+}

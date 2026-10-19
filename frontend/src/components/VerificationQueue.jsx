@@ -7,13 +7,14 @@ import { toast } from "sonner";
 export const VerificationQueue = ({ onDecided }) => {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [notes, setNotes] = useState({});
 
   useEffect(() => { api.get("/admin/verification-requests").then(({ data }) => setRows(data)).catch(() => setRows([])); }, []);
 
   const decide = async (r, approve) => {
     setBusy(r.id);
     try {
-      await api.post(`/admin/verification-requests/${r.id}/decision`, { approve });
+      await api.post(`/admin/verification-requests/${r.id}/decision`, { approve, note: approve ? "" : (notes[r.id] || "") });
       setRows((list) => list.filter((x) => x.id !== r.id));
       toast.success(approve ? `@${r.username} is now verified` : `Declined @${r.username}`);
       onDecided?.(r.user_id, approve);
@@ -44,6 +45,7 @@ export const VerificationQueue = ({ onDecided }) => {
             <div className="flex-1 min-w-0 text-sm text-[#D1D5DB] whitespace-pre-wrap break-words">
               {r.reason}
               {r.links && <p className="mt-1 text-xs text-[#4599FF] break-all">{r.links}</p>}
+              <input data-testid={`vreq-note-${r.username}`} value={notes[r.id] || ""} onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))} maxLength={500} placeholder="Note if declining (optional, shown to member)" className="mt-2 w-full bg-[#141414] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-[#52525B] focus:outline-none focus:border-[#0066FF]" />
             </div>
             <div className="flex gap-2 shrink-0">
               <button data-testid={`vreq-approve-${r.username}`} disabled={busy === r.id} onClick={() => decide(r, true)} className="flex items-center gap-1 bg-[#0066FF] hover:bg-[#0055CC] text-white text-xs font-semibold px-3 py-2 rounded-lg disabled:opacity-50">{busy === r.id ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Approve</button>

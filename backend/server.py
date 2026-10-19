@@ -30,7 +30,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
 from motor.motor_asyncio import AsyncIOMotorClient
-from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict
+from pydantic import BaseModel, Field, EmailStr, BeforeValidator, ConfigDict, field_validator
 from bson import ObjectId, Binary
 
 # ---------------------------------------------------------------------------
@@ -5393,8 +5393,16 @@ async def admin_set_verified(user_id: str, req: BoolReq, admin: dict = Depends(r
     return public_user(fresh)
 
 class VerifyRequestReq(BaseModel):
-    reason: str = Field(min_length=10, max_length=1000)
+    reason: str = Field(max_length=1000)
     links: Optional[str] = Field(default="", max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_len(cls, v):
+        v = v.strip()
+        if len(v) < 10:
+            raise ValueError("Tell us a bit more (at least 10 characters)")
+        return v
 
 class VerifyDecisionReq(BaseModel):
     approve: bool

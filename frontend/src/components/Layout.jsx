@@ -46,19 +46,27 @@ function HeaderIcon({ to, icon: Icon, label, active, badge }) {
 }
 
 function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClick }) {
+  const loc = useLocation();
+  const [path, query] = to.split("?");
+  const queryMatch = (isActive) => {
+    if (!isActive) return false;
+    const cur = new URLSearchParams(loc.search);
+    if (query) return [...new URLSearchParams(query)].every(([k, v]) => cur.get(k) === v);
+    return !(path === "/explore" && cur.get("feed") === "following");
+  };
   return (
     <NavLink
       to={to}
       onClick={onClick}
       data-testid={testid}
       end={to === "/"}
-      className={({ isActive }) =>
+      className={({ isActive: rawActive }) => { const isActive = queryMatch(rawActive); return (
         `group relative flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
           isActive ? "bg-[#0066FF]/[0.12] text-white" : "text-[#9CA3AF] hover:bg-white/[0.05] hover:text-white"
-        }`
+        }`); }
       }
     >
-      {({ isActive }) => (
+      {({ isActive: rawActive }) => { const isActive = queryMatch(rawActive); return (
         <>
           <span
             className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-r-full transition-opacity duration-200"
@@ -67,7 +75,7 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
           <Icon size={20} style={{ color: isActive ? accent : undefined }} className="shrink-0" />
           <span className="text-[15px] font-semibold tracking-tight truncate">{label}</span>
         </>
-      )}
+      ); }}
     </NavLink>
   );
 }

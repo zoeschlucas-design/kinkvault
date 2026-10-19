@@ -21,6 +21,13 @@ export default function Explore() {
   const [viewMode, setViewMode] = useState(params.get("view") === "fyp" ? "fyp" : "grid"); // grid | fyp
   const [mediaType, setMediaType] = useState("");
   const [verifiedOnly, setVerifiedOnly] = useState(params.get("verified") === "1");
+  useEffect(() => {
+    if ((params.get("verified") === "1") === verifiedOnly) return;
+    const next = new URLSearchParams(params);
+    if (verifiedOnly) next.set("verified", "1"); else next.delete("verified");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verifiedOnly]);
   const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "recent");
   const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
@@ -249,7 +256,7 @@ export default function Explore() {
               <div data-testid="verified-empty">
                 <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">No verified archives here yet</p>
                 <p className="text-[#52525B] text-sm mb-6">Nothing from verified archivists matches these filters.</p>
-                <button onClick={() => setVerifiedOnly(false)} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
+                <button data-testid="verified-empty-show-all" onClick={() => setVerifiedOnly(false)} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
               </div>
             ) : feed === "following" ? (
               <>
