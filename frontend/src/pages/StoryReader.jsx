@@ -6,6 +6,7 @@ import {
   BookOpen, Heart, Eye, Clock, Hash, ArrowLeft, Trash2, Loader2, AlertTriangle, ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { VerifiedBadge } from "../components/VerifiedBadge";
 
 export default function StoryReader() {
   const { id } = useParams();
@@ -80,7 +81,7 @@ export default function StoryReader() {
       <h1 data-testid="story-title" className="font-heading text-3xl sm:text-4xl uppercase tracking-tight text-white leading-tight">{story.title}</h1>
 
       <div className="flex flex-wrap items-center gap-4 mt-4 text-[#8A8D91] font-mono text-xs">
-        <Link to={`/u/${story.author_username}`} className="text-[#00E5FF] hover:underline">@{story.author_username}</Link>
+        <Link to={`/u/${story.author_username}`} className="text-[#00E5FF] hover:underline flex items-center gap-1">@{story.author_username}<VerifiedBadge show={story.author_verified} size={13} testId="story-author-verified" /></Link>
         <span className="flex items-center gap-1"><Clock size={13} /> {story.reading_minutes} min read</span>
         <span className="flex items-center gap-1"><Eye size={13} /> {story.views} views</span>
         <span>{story.word_count} words</span>

@@ -6,6 +6,7 @@ import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield } from "lucide-react";
 import { toast } from "sonner";
+import { VerifiedBadge } from "../components/VerifiedBadge";
 
 export default function Profile() {
   const { username } = useParams();
@@ -142,7 +143,7 @@ export default function Profile() {
               </div>
             ) : (
               <>
-                <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none">{profile.display_name}</h1>
+                <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none flex items-center gap-2">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /></h1>
                 <p className="font-mono text-xs text-[#0066FF] mt-1.5">@{profile.username}</p>
               </>
             )}

@@ -22,7 +22,7 @@ export default function HubChrome() {
     <>
       <motion.div
         initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
-        className="fixed top-4 left-4 z-[100]"
+        className="fixed top-4 safe-hub-top left-4 z-[100]"
       >
         <Link to="/" data-testid="logo-home-link" className="flex items-center gap-2 group">
           <span className="w-9 h-9 flex items-center justify-center backdrop-blur-2xl bg-[#030303]/70 border border-white/10 group-hover:border-white/30 transition-colors">
@@ -36,7 +36,7 @@ export default function HubChrome() {
 
       <motion.div
         initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.15, duration: 0.45, ease: "backOut" }}
-        className="fixed top-4 right-4 z-[100]"
+        className="fixed top-4 safe-hub-top right-4 z-[100]"
       >
         <Link
           to="/"

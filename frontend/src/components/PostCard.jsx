@@ -6,6 +6,7 @@ import MediaCarousel from "./MediaCarousel";
 import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookmark, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import CommentThread from "./CommentThread";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 function timeAgo(iso) {
   if (!iso) return "";
@@ -88,7 +89,7 @@ export default function PostCard({ item: initial }) {
             <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
           )}
           <div className="min-w-0">
-            <p data-testid={`post-author-name-${item.id}`} className="text-[#FFFFFF] font-semibold text-[15px] leading-tight truncate group-hover:underline">{item.author_display_name || name}</p>
+            <p data-testid={`post-author-name-${item.id}`} className="text-[#FFFFFF] font-semibold text-[15px] leading-tight flex items-center gap-1 min-w-0"><span className="truncate group-hover:underline">{item.author_display_name || name}</span><VerifiedBadge show={item.author_verified} testId={`post-verified-${item.id}`} /></p>
             <p data-testid={`post-author-username-${item.id}`} className="text-[#8A8D91] text-[13px] leading-tight truncate">@{name}</p>
             <p className="text-[#52525B] text-xs flex items-center gap-1.5 mt-0.5">
               {timeAgo(item.created_at)}

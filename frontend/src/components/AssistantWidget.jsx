@@ -81,7 +81,7 @@ export default function AssistantWidget() {
           data-testid="assistant-fab"
           onClick={() => setOpen(true)}
           aria-label="Open AI assistant"
-          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-[70] w-14 h-14 rounded-full bg-[#0066FF] hover:bg-[#0055CC] shadow-[0_8px_30px_rgba(0,102,255,0.5)] flex items-center justify-center text-white transition-all hover:scale-105"
+          className="fixed bottom-20 md:bottom-6 safe-above-nav right-4 md:right-6 z-[70] w-14 h-14 rounded-full bg-[#0066FF] hover:bg-[#0055CC] shadow-[0_8px_30px_rgba(0,102,255,0.5)] flex items-center justify-center text-white transition-all hover:scale-105"
         >
           <Sparkles size={24} />
         </button>
@@ -90,7 +90,7 @@ export default function AssistantWidget() {
       {open && (
         <div
           data-testid="assistant-panel"
-          className="fixed bottom-20 md:bottom-6 right-2 md:right-6 z-[70] w-[calc(100vw-1rem)] sm:w-[380px] h-[70vh] sm:h-[560px] max-h-[620px] bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-20 md:bottom-6 safe-above-nav right-2 md:right-6 z-[70] w-[calc(100vw-1rem)] sm:w-[380px] h-[70vh] sm:h-[560px] max-h-[620px] bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.7)] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
         >
           <div className="flex items-center justify-between px-4 h-14 border-b border-[#1C1C1F] shrink-0 bg-gradient-to-r from-[#0066FF]/15 to-transparent">
             <div className="flex items-center gap-2">

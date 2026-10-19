@@ -4,6 +4,7 @@ import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Heart, MessageCircle, Eye, Volume2, VolumeX, Share2, Loader2, Play, Plus, UserCheck } from "lucide-react";
 import { toast } from "sonner";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 const PAGE = 8;
 
@@ -237,7 +238,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
                 <div className="w-9 h-9 bg-[#0066FF] flex items-center justify-center font-heading text-white text-sm rounded-full">{item.author_username?.[0]?.toUpperCase()}</div>
               )}
               <span className="flex flex-col leading-tight">
-                <span className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors">{item.author_display_name || item.author_username}</span>
+                <span className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors flex items-center gap-1">{item.author_display_name || item.author_username}<VerifiedBadge show={item.author_verified} size={14} testId={`fyp-verified-${index}`} /></span>
                 <span className="text-white/60 text-xs">@{item.author_username}</span>
               </span>
             </Link>

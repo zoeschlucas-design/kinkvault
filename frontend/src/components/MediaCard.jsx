@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Heart, MessageCircle, Play, Eye, Lock, Layers } from "lucide-react";
 import { mediaSrc } from "../lib/api";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 // Sleek premium media card: full-colour imagery, smooth zoom, a glass caption
 // that rises on hover with an electric accent. No theme gimmicks — just clean + cool.
@@ -52,7 +53,7 @@ export default function MediaCard({ item, index = 0 }) {
           <span className="inline-block mb-1.5 text-[#00E5FF] font-mono text-[9px] uppercase tracking-[0.18em]">{item.category}</span>
         )}
         <p className="text-white font-heading text-base sm:text-lg tracking-tight leading-tight line-clamp-2">{item.title}</p>
-        <p className="text-white/80 text-xs font-semibold mt-1 truncate">{item.author_display_name || item.author_username}</p>
+        <p className="text-white/80 text-xs font-semibold mt-1 flex items-center gap-1 min-w-0"><span className="truncate">{item.author_display_name || item.author_username}</span><VerifiedBadge show={item.author_verified} size={12} testId={`card-verified-${item.id}`} /></p>
         <p className="text-white/55 font-mono text-[10px] mb-2.5 truncate">@{item.author_username}</p>
         <div className="flex items-center gap-4 text-white/85 font-mono text-[10px]">
           <span className="flex items-center gap-1"><Heart size={11} /> {item.likes_count}</span>

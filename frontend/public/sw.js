@@ -5,7 +5,7 @@
    - /api/files/ media: cache-first with a capped "recently viewed" cache (200-only; skips 206 range)
    - all other /api/ and POST: untouched (always network)
 */
-const VERSION = "kv-v2";
+const VERSION = "kv-v3";
 const SHELL_CACHE = `kv-shell-${VERSION}`;
 const MEDIA_CACHE = `kv-media-${VERSION}`;
 const MEDIA_MAX = 140;

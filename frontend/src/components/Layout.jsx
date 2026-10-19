@@ -159,7 +159,7 @@ function MobileBottomNav({ unread }) {
   const nav = useNavigate();
   const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile" }];
   return (
-    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 h-14 bg-[#0B0C10] border-t border-white/[0.07] z-50 flex justify-around items-center">
+    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 safe-bottom-nav bg-[#0B0C10] border-t border-white/[0.07] z-50 flex justify-around items-center">
       {items.map((it) => {
         const active = it.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(it.to.split("?")[0]) && it.to !== "/";
         const go = (e) => { if (it.auth && !user) { e.preventDefault(); nav("/login"); } };
@@ -270,7 +270,7 @@ function Header({ unread }) {
   const doLogout = async () => { await logout(); nav("/"); };
   return (
     <>
-    <header data-testid="app-header" className="sticky top-0 z-50 h-14 bg-[#0B0C10]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center gap-2 px-3 sm:px-4">
+    <header data-testid="app-header" className="sticky top-0 z-50 safe-header bg-[#0B0C10]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center gap-2 px-3 sm:px-4">
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/[0.06] flex items-center justify-center text-[#F3F4F6]"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
@@ -326,7 +326,7 @@ function Header({ unread }) {
     {drawer && (
       <div className="lg:hidden fixed inset-0 z-[100]" data-testid="mobile-drawer">
         <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDrawer(false)} />
-        <div className="absolute left-0 top-0 bottom-0 w-[280px] bg-[#0B0C10] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
+        <div className="absolute left-0 top-0 bottom-0 w-[280px] safe-pt bg-[#0B0C10] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
           <div className="h-14 flex items-center px-4 border-b border-white/[0.06]">
             <span className="font-heading text-lg text-white">Kink<span className="text-[#0066FF]">Vault</span></span>
           </div>
@@ -386,10 +386,10 @@ export default function Layout({ children }) {
       <Header unread={unread} />
       <VerifyBanner />
       <div className="flex">
-        <aside className="hidden lg:block w-[256px] xl:w-[268px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] bg-[#0B0C10] border-r border-white/[0.07] overflow-y-auto custom-scrollbar">
+        <aside className="hidden lg:block w-[256px] xl:w-[268px] shrink-0 sticky safe-sticky-rail bg-[#0B0C10] border-r border-white/[0.07] overflow-y-auto custom-scrollbar">
           <LeftSidebar />
         </aside>
-        <main className="flex-1 min-w-0 pb-20 md:pb-8">{children}</main>
+        <main className="flex-1 min-w-0 pb-20 md:pb-8 safe-main-pb">{children}</main>
       </div>
       <MobileBottomNav unread={unread} />
       <AssistantWidget />

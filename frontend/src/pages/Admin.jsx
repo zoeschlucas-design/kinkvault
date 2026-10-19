@@ -8,12 +8,14 @@ import {
   AlertTriangle, ExternalLink, Moon,
   Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
   Download, FileText, BookOpen, X, Maximize2, ImagePlus, Megaphone,
+  BadgeCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
 import TabDropdown from "../components/TabDropdown";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
+import { VerifiedBadge } from "../components/VerifiedBadge";
 
 const TABS = [
   { id: "overview", label: "Overview", icon: Layers },
@@ -651,7 +653,8 @@ function Members({ isAdmin, currentUserId }) {
   const patch = (id, changes) => setUsers((u) => u.map((x) => (x.id === id ? { ...x, ...changes } : x)));
   const act = async (fn) => { try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); } };
 
-  const setRole = (u, role) => act(async () => { const { data } = await api.put(`/admin/users/${u.id}/role`, { role }); patch(u.id, { role: data.role }); toast.success(`@${u.username} is now ${role}`); });
+  const toggleVerified = (u) => act(async () => { const { data } = await api.post(`/admin/users/${u.id}/verified`, { value: !u.verified_manual }); patch(u.id, { verified: data.verified, verified_manual: data.verified_manual }); toast.success(data.verified_manual ? `@${u.username} is now verified` : `Removed @${u.username}'s badge`); });
+  const setRole = (u, role) => act(async () => { const { data } = await api.put(`/admin/users/${u.id}/role`, { role }); patch(u.id, { role: data.role, verified: data.verified }); toast.success(`@${u.username} is now ${role}`); });
   const ban = (u) => act(async () => { await api.post(`/admin/users/${u.id}/ban`, { value: !u.banned }); patch(u.id, { banned: !u.banned }); toast.success(!u.banned ? "Banned" : "Unbanned"); });
   const purge = (u) => { if (!window.confirm(`Remove ALL media uploaded by @${u.username}?`)) return; act(async () => { const { data } = await api.delete(`/admin/users/${u.id}/media`); patch(u.id, { media_count: 0 }); toast.success(`Removed ${data.removed} items`); }); };
 
@@ -685,6 +688,7 @@ function Members({ isAdmin, currentUserId }) {
                 <div className="min-w-0">
                   <Link to={`/u/${u.username}`} className="text-white text-sm font-semibold hover:text-[#0066FF] truncate flex items-center gap-1.5">
                     {u.display_name}
+                    <VerifiedBadge show={u.verified} size={13} testId={`member-verified-${u.username}`} />
                     {u.email_verified ? <ShieldCheck size={12} className="text-[#31A24C]" title="Email verified" /> : <AlertTriangle size={12} className="text-[#F1A817]" title="Email not verified" />}
                     {u.oauth && <span className="font-mono text-[8px] uppercase text-[#A855F7] border border-[#A855F7]/40 rounded px-1">{u.oauth}</span>}
                   </Link>
@@ -703,6 +707,7 @@ function Members({ isAdmin, currentUserId }) {
                     {u.role !== "admin" && <button data-testid={`promote-admin-${u.username}`} onClick={() => setRole(u, "admin")} title="Make admin" className="p-1.5 text-[#52525B] hover:text-[#0066FF] border border-[#1C1C1F] hover:border-[#0066FF] transition-colors"><Crown size={13} /></button>}
                     {u.role !== "moderator" && <button data-testid={`promote-mod-${u.username}`} onClick={() => setRole(u, "moderator")} title="Make moderator" className="p-1.5 text-[#52525B] hover:text-[#FFB300] border border-[#1C1C1F] hover:border-[#FFB300] transition-colors"><ShieldCheck size={13} /></button>}
                     {u.role !== "user" && u.id !== currentUserId && <button data-testid={`demote-${u.username}`} onClick={() => setRole(u, "user")} title="Demote to user" className="p-1.5 text-[#52525B] hover:text-white border border-[#1C1C1F] transition-colors"><UserCheck size={13} /></button>}
+                    <button data-testid={`verify-toggle-${u.username}`} onClick={() => toggleVerified(u)} disabled={u.role !== "user" && !u.verified_manual} title={u.role !== "user" ? "Staff are verified automatically" : (u.verified_manual ? "Remove verified badge" : "Give verified badge")} className={`p-1.5 border border-[#1C1C1F] transition-colors disabled:opacity-40 ${u.verified_manual ? "text-[#0066FF] border-[#0066FF]/50" : "text-[#52525B] hover:text-[#0066FF] hover:border-[#0066FF]"}`}><BadgeCheck size={13} /></button>
                     <button data-testid={`purge-${u.username}`} onClick={() => purge(u)} title="Remove all their media" className="p-1.5 text-[#52525B] hover:text-[#FFB300] border border-[#1C1C1F] transition-colors"><Hammer size={13} /></button>
                     {u.id !== currentUserId && <button data-testid={`ban-${u.username}`} onClick={() => ban(u)} title={u.banned ? "Unban" : "Ban"} className={`p-1.5 border border-[#1C1C1F] transition-colors ${u.banned ? "text-[#00FF66] hover:text-[#00FF66]" : "text-[#52525B] hover:text-[#0066FF]"}`}>{u.banned ? <UserCheck size={13} /> : <UserX size={13} />}</button>}
                   </>

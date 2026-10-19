@@ -8,6 +8,7 @@ import MediaCard from "../components/MediaCard";
 import MediaCarousel from "../components/MediaCarousel";
 import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
+import { VerifiedBadge } from "../components/VerifiedBadge";
 
 export default function MediaDetail() {
   const { id } = useParams();
@@ -219,7 +220,7 @@ export default function MediaDetail() {
               <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0066FF] to-[#0047B3] flex items-center justify-center font-heading text-white">{media.author_username?.[0]?.toUpperCase()}</div>
             )}
             <div className="min-w-0">
-              <p className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors truncate">{media.author_display_name || media.author_username}</p>
+              <p className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors flex items-center gap-1 min-w-0"><span className="truncate">{media.author_display_name || media.author_username}</span><VerifiedBadge show={media.author_verified} testId="media-author-verified" /></p>
               <p className="font-mono text-[10px] text-[#52525B]">@{media.author_username}</p>
             </div>
             <span className="ml-auto text-[#52525B] group-hover:text-[#00E5FF] font-mono text-[10px] uppercase tracking-wider transition-colors">View →</span>

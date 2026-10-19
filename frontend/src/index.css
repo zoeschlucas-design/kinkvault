@@ -136,3 +136,15 @@ button:active:not(:disabled) { transform: scale(0.97); }
     --radius: 0.85rem;
   }
 }
+
+/* iOS home-screen app: keep chrome clear of the notch/status bar and home indicator */
+.safe-header { padding-top: env(safe-area-inset-top); height: calc(3.5rem + env(safe-area-inset-top)); }
+.safe-pt { padding-top: env(safe-area-inset-top); }
+.safe-sticky-rail { top: calc(3.5rem + env(safe-area-inset-top)); height: calc(100vh - 3.5rem - env(safe-area-inset-top)); }
+.safe-bottom-nav { padding-bottom: env(safe-area-inset-bottom); height: calc(3.5rem + env(safe-area-inset-bottom)); }
+@media (max-width: 767px) {
+  .safe-main-pb { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .safe-above-nav { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+  .safe-above-nav-lg { bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
+}
+.safe-hub-top { top: calc(1rem + env(safe-area-inset-top)); }

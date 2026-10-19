@@ -672,6 +672,9 @@ def set_auth_cookie(response: Response, token: str):
     response.set_cookie(key="access_token", value=token, httponly=True,
                         secure=True, samesite="lax", max_age=604800, path="/")
 
+def is_verified(u: Optional[dict]) -> bool:
+    return bool(u) and (bool(u.get("verified")) or u.get("role") in ("admin", "moderator"))
+
 def public_user(u: dict) -> dict:
     return {
         "id": str(u["_id"]),
@@ -681,6 +684,8 @@ def public_user(u: dict) -> dict:
         "bio": u.get("bio", ""),
         "avatar_url": u.get("avatar_url"),
         "role": u.get("role", "user"),
+        "verified": is_verified(u),
+        "verified_manual": bool(u.get("verified")),
         "banned": u.get("banned", False),
         "email_verified": u.get("email_verified", False),
         "created_at": u.get("created_at"),
@@ -779,6 +784,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "author_username": (author or {}).get("username") if author else m.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else None,
         "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
+        "author_verified": is_verified(author),
         "likes_count": m.get("likes_count", 0),
         "comments_count": m.get("comments_count", 0),
         "views": m.get("views", 0),
@@ -1968,7 +1974,7 @@ async def _fill_authors(out: list) -> list:
     if not ids:
         return out
     users = await db.users.find({"_id": {"$in": [ObjectId(i) for i in ids]}},
-                                {"username": 1, "display_name": 1, "avatar_url": 1}).to_list(len(ids))
+                                {"username": 1, "display_name": 1, "avatar_url": 1, "role": 1, "verified": 1}).to_list(len(ids))
     by_id = {str(u["_id"]): u for u in users}
     for o in out:
         u = by_id.get(o.get("author_id"))
@@ -1976,6 +1982,7 @@ async def _fill_authors(out: list) -> list:
             o["author_username"] = u.get("username") or o.get("author_username")
             o["author_avatar"] = u.get("avatar_url")
             o["author_display_name"] = u.get("display_name") or u.get("username")
+            o["author_verified"] = is_verified(u)
     return out
 
 async def _attach_liked(items, cu):
@@ -2137,6 +2144,7 @@ def serialize_story(s: dict, author: Optional[dict] = None, liked: bool = False,
         "author_username": s.get("author_username"),
         "author_avatar": (author or {}).get("avatar_url") if author else s.get("author_avatar"),
         "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
+        "author_verified": is_verified(author),
         "likes_count": s.get("likes_count", 0),
         "views": s.get("views", 0),
         "liked": liked,
@@ -3634,6 +3642,7 @@ async def get_media(media_id: str, request: Request):
     s["url"] = media_url(m["storage_path"])
     if author:
         s["author_display_name"] = author.get("display_name")
+        s["author_verified"] = is_verified(author)
     return s
 
 @api_router.put("/media/{media_id}")
@@ -5353,6 +5362,16 @@ async def admin_set_role(user_id: str, req: RoleReq, admin: dict = Depends(requi
         raise HTTPException(status_code=404, detail="User not found")
     await db.users.update_one({"_id": oid}, {"$set": {"role": req.role}})
     fresh = await db.users.find_one({"_id": oid})
+    return public_user(fresh)
+
+@api_router.post("/admin/users/{user_id}/verified")
+async def admin_set_verified(user_id: str, req: BoolReq, admin: dict = Depends(require_admin)):
+    if not ObjectId.is_valid(user_id):
+        raise HTTPException(status_code=404, detail="User not found")
+    res = await db.users.update_one({"_id": ObjectId(user_id)}, {"$set": {"verified": req.value}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="User not found")
+    fresh = await db.users.find_one({"_id": ObjectId(user_id)})
     return public_user(fresh)
 
 @api_router.post("/admin/users/{user_id}/ban")

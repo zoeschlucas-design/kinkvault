@@ -473,3 +473,8 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Added `_fill_authors()` batch lookup (server.py) applied in _attach_liked, recommendations, related, _attach_story_likes, _search_stories; serializers now emit `author_display_name`.
 - Frontend: PostCard, FeedFYP, MediaCard, StoryCard show display name (bold) with @username beneath. Testids: post-author-name-{id}, post-author-username-{id}, post-avatar-{id}.
 - Verified via curl (avatar + display name returned on all 3 feeds) and mobile screenshot (no overflow).
+
+### 2026-10-19 (pt2) — iPhone home-screen safe-area fix + Verified badge
+- iOS PWA (status-bar black-translucent + viewport-fit=cover) drew the header under the status bar/notch. Added safe-area utilities in index.css (.safe-header, .safe-pt, .safe-sticky-rail, .safe-bottom-nav, .safe-main-pb, .safe-above-nav(-lg), .safe-hub-top) applied in Layout (header, drawer, desktop rail, main, bottom nav), AssistantWidget, InstallPrompt, HubChrome. SW cache bumped to kv-v3.
+- Verified badge: `is_verified(u)` = users.verified flag OR role admin/moderator. public_user returns verified + verified_manual; media/story serializers + _fill_authors return author_verified. New admin route POST /api/admin/users/{id}/verified {value}. components/VerifiedBadge.jsx (blue BadgeCheck) shown on PostCard, FeedFYP, MediaCard, StoryCard, MediaDetail, StoryReader, Profile, Admin Members (toggle testid verify-toggle-{username}; disabled for staff, auto-verified).
+- Verified: curl (grant/revoke/401 unauth), screenshots (badges render, header/bottom nav 56px with no inset, no overflow). Safe-area insets can't be emulated headless — confirm on a real iPhone after redeploy.

@@ -45,7 +45,7 @@ export default function InstallPrompt() {
   if (!show) return null;
 
   return (
-    <div data-testid="pwa-install-banner" className="fixed z-[90] left-1/2 -translate-x-1/2 bottom-[4.75rem] md:bottom-6 w-[calc(100%-1.5rem)] max-w-md animate-in slide-in-from-bottom-4 duration-300">
+    <div data-testid="pwa-install-banner" className="fixed z-[90] left-1/2 -translate-x-1/2 bottom-[4.75rem] md:bottom-6 safe-above-nav-lg w-[calc(100%-1.5rem)] max-w-md animate-in slide-in-from-bottom-4 duration-300">
       <div className="flex items-center gap-3 rounded-2xl bg-[#0F1117] border border-white/10 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)] p-3 pr-2">
         <span className="w-10 h-10 rounded-xl bg-[#0066FF] flex items-center justify-center shrink-0 shadow-[0_4px_16px_rgba(0,102,255,0.5)]">
           <Download size={19} className="text-white" />

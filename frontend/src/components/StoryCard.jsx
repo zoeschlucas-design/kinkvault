@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { BookOpen, Heart, Eye, Clock, Hash } from "lucide-react";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 export default function StoryCard({ story, index = 0 }) {
   return (
@@ -42,7 +43,7 @@ export default function StoryCard({ story, index = 0 }) {
 
       <div className="flex items-center gap-4 mt-4 pt-3 border-t border-white/[0.05] text-[#52525B] font-mono text-[11px]">
         <span className="flex flex-col leading-tight min-w-0">
-          <span className="text-white/85 font-sans text-xs font-semibold truncate">{story.author_display_name || story.author_username}</span>
+          <span className="text-white/85 font-sans text-xs font-semibold flex items-center gap-1 min-w-0"><span className="truncate">{story.author_display_name || story.author_username}</span><VerifiedBadge show={story.author_verified} size={12} testId={`story-verified-${story.id}`} /></span>
           <span className="text-[#8A8D91] truncate">@{story.author_username}</span>
         </span>
         <span className="flex items-center gap-1"><Clock size={12} /> {story.reading_minutes} min</span>
