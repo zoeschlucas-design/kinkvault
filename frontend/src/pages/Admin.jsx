@@ -956,8 +956,19 @@ function SystemPanel() {
   const [s, setS] = useState(null);
   const [err, setErr] = useState(false);
   const [hist, setHist] = useState([]); // rolling time-series for the charts
+  const [clearing, setClearing] = useState(false);
   const netRef = useRef(null);
   const ioRef = useRef(null);
+  const hostRef = useRef(null);
+
+  const clearCache = async () => {
+    setClearing(true);
+    try {
+      const { data } = await api.post("/admin/clear-cache");
+      toast.success(`Freed ${data.freed_mb} MB on ${data.host}`);
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+    finally { setClearing(false); }
+  };
 
   useEffect(() => {
     let stop = false;
@@ -965,6 +976,10 @@ function SystemPanel() {
       try {
         const { data } = await api.get("/admin/system-stats");
         if (!stop) {
+          if (hostRef.current && hostRef.current !== data.host) {
+            netRef.current = null; ioRef.current = null; setHist([]);
+          }
+          hostRef.current = data.host;
           setS(data); setErr(false);
           const nowT = Date.now();
           // network throughput (MB/s) from cumulative counters
@@ -1027,8 +1042,11 @@ function SystemPanel() {
           </div>
           <p className="text-[#A1A1AA] text-sm mt-1">{verdict}</p>
           <p className="text-[#52525B] text-[11px] font-mono mt-1.5 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" /> Live · auto-refreshes every 4s · up {fmtUptime(s.uptime_seconds)}
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" /> Live · server <span data-testid="system-host" className="text-[#00E5FF]">{s.host}</span> · up {fmtUptime(s.uptime_seconds)} · media cache {s.app_cache_mb ?? 0} MB
           </p>
+          <button data-testid="clear-cache-btn" onClick={clearCache} disabled={clearing} className="mt-3 flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-full border border-white/10 text-white hover:border-[#0066FF] disabled:opacity-50">
+            {clearing ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Clear local cache
+          </button>
         </div>
       </div>
 

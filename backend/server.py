@@ -11,6 +11,8 @@ import uuid
 import hashlib
 import secrets
 import re
+import shutil
+import socket
 import threading
 import json
 import html as _htmlmod
@@ -173,14 +175,24 @@ CHUNK_DIR.mkdir(parents=True, exist_ok=True)
 def _cache_name(storage_path: str) -> str:
     return storage_path.replace("/", "__")
 
-def _evict_cache():
+def _cache_budget() -> int:
+    try:
+        du = shutil.disk_usage(str(CACHE_DIR))
+    except OSError:
+        return CACHE_MAX_BYTES
+    if du.used / du.total > 0.8:
+        return 512 * 1024 * 1024
+    return min(CACHE_MAX_BYTES, int(du.total * 0.1))
+
+def _evict_cache(budget: Optional[int] = None):
+    budget = _cache_budget() if budget is None else budget
     files = [f for f in CACHE_DIR.glob("*") if f.is_file() and not f.name.endswith(".part")]
     total = sum(f.stat().st_size for f in files)
-    if total <= CACHE_MAX_BYTES:
+    if total <= budget:
         return
     files.sort(key=lambda f: f.stat().st_atime)  # oldest accessed first
     for f in files:
-        if total <= CACHE_MAX_BYTES:
+        if total <= budget:
             break
         try:
             sz = f.stat().st_size
@@ -188,6 +200,54 @@ def _evict_cache():
             total -= sz
         except OSError:
             pass
+
+_TMP_PREFIXES = ("pageimp_", "urlimp_", "gdrive_", "tmp")
+_TMP_EXTS = (".mp4", ".mov", ".webm", ".mkv", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".part", ".m4v", ".avi")
+
+def _rm(p: Path) -> int:
+    try:
+        if p.is_dir():
+            sz = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+            shutil.rmtree(p, ignore_errors=True)
+            return sz
+        sz = p.stat().st_size
+        p.unlink()
+        return sz
+    except OSError:
+        return 0
+
+def _disk_janitor(max_age: int = 6 * 3600) -> int:
+    """Remove stale temp/partial files our jobs leave behind; returns bytes freed."""
+    now = time.time()
+    freed = 0
+    for f in CACHE_DIR.glob("*.part"):
+        if now - f.stat().st_mtime > 3600:
+            freed += _rm(f)
+    for d in (CHUNK_DIR, Path("/tmp/kv_upscale")):
+        if d.exists():
+            for f in d.iterdir():
+                if now - f.stat().st_mtime > max_age:
+                    freed += _rm(f)
+    for f in Path(tempfile.gettempdir()).iterdir():
+        try:
+            name = f.name
+            ours = (f.is_dir() and name.startswith(_TMP_PREFIXES[:3])) or (f.is_file() and name.lower().endswith(_TMP_EXTS))
+            if ours and now - f.stat().st_mtime > max_age:
+                freed += _rm(f)
+        except OSError:
+            pass
+    _evict_cache()
+    return freed
+
+def _janitor_loop():
+    while True:
+        try:
+            freed = _disk_janitor()
+            if freed:
+                logger.info(f"Disk janitor freed {freed / 1048576:.1f} MB")
+        except Exception as e:
+            logger.warning(f"Disk janitor failed: {e}")
+        time.sleep(1800)
 
 def stream_object_to_file(storage_path: str, dest: Path):
     client = init_storage()
@@ -4566,58 +4626,104 @@ async def cron_weekly_digest(request: Request, background_tasks: BackgroundTasks
 # ---------------------------------------------------------------------------
 # Admin & Moderation suite
 # ---------------------------------------------------------------------------
-_r2_migration = {"running": False, "done": False, "total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None}
+# Storage ops state lives in Mongo so every server instance reports the same progress.
+_OPS_STALE_SECS = 900
+_OPS_DEFAULTS = {
+    "r2_migration": {"total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None},
+    "r2_scan": {"checked": 0, "total": 0, "missing": []},
+    "r2_purge": {"deleted": 0, "kept": 0, "total": 0, "failed": 0, "error": None},
+}
+
+def _ops_set(kind: str, **fields):
+    sync_db().ops_jobs.update_one({"_id": kind}, {"$set": {**fields, "heartbeat": datetime.now(timezone.utc)}}, upsert=True)
+
+def _ops_inc(kind: str, field: str):
+    sync_db().ops_jobs.update_one({"_id": kind}, {"$inc": {field: 1}, "$set": {"heartbeat": datetime.now(timezone.utc)}})
+
+def _ops_alive(doc: dict) -> bool:
+    hb = doc.get("heartbeat")
+    if not (doc.get("running") and hb):
+        return False
+    if hb.tzinfo is None:
+        hb = hb.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - hb).total_seconds() < _OPS_STALE_SECS
+
+async def _ops_status(kind: str) -> dict:
+    doc = await db.ops_jobs.find_one({"_id": kind}) or {}
+    out = {"running": False, "done": False, **_OPS_DEFAULTS[kind]}
+    out.update({k: v for k, v in doc.items() if k not in ("_id", "heartbeat")})
+    if out["running"] and not _ops_alive(doc):
+        out.update({"running": False, "done": True, "interrupted": True})
+    return out
+
+def _ops_start(kind: str) -> bool:
+    doc = sync_db().ops_jobs.find_one({"_id": kind}) or {}
+    if _ops_alive(doc):
+        return False
+    _ops_set(kind, running=True, done=False, interrupted=False, started_at=datetime.now(timezone.utc).isoformat(), **_OPS_DEFAULTS[kind])
+    return True
+
+def _all_storage_keys(sdb) -> list:
+    keys = set()
+    for c in ("media", "avatars", "thumbs", "chat_files"):
+        for d in sdb[c].find({"storage_path": {"$exists": True, "$ne": None}}, {"storage_path": 1, "thumb_path": 1}):
+            for f in ("storage_path", "thumb_path"):
+                if d.get(f):
+                    keys.add(d[f])
+    return sorted(keys)
+
+def _r2_has(client, bucket, key) -> bool:
+    from botocore.exceptions import ClientError
+    try:
+        client.head_object(Bucket=bucket, Key=key)
+        return True
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+            return False
+        raise
 
 def _run_r2_migration_blocking():
-    """Copy every stored object from the old Emergent store into R2 (resumable)."""
-    _r2_migration.update({"running": True, "done": False, "total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None})
+    """Stream every object from the old Emergent store into R2 (resumable, already-copied keys skipped)."""
+    kind = "r2_migration"
     try:
-        from botocore.exceptions import ClientError
         sdb = sync_db()
-        keys = set()
-        for c in ("media", "avatars", "thumbs", "chat_files"):
-            for d in sdb[c].find({"storage_path": {"$exists": True, "$ne": None}}, {"storage_path": 1}):
-                if d.get("storage_path"):
-                    keys.add(d["storage_path"])
-        keys = sorted(keys)
-        _r2_migration["total"] = len(keys)
+        keys = _all_storage_keys(sdb)
+        _ops_set(kind, total=len(keys))
         client = init_storage()
         bucket = os.environ["R2_BUCKET_NAME"]
         sk = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30).json()["storage_key"]
         for k in keys:
             try:
-                try:
-                    client.head_object(Bucket=bucket, Key=k)
-                    _r2_migration["skipped"] += 1
+                if _r2_has(client, bucket, k):
+                    _ops_inc(kind, "skipped")
                     continue
-                except ClientError as e:
-                    if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
-                        raise
-                r = requests.get(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=3600)
-                r.raise_for_status()
-                client.put_object(Bucket=bucket, Key=k, Body=r.content,
-                                  ContentType=r.headers.get("Content-Type", "application/octet-stream"))
-                _r2_migration["migrated"] += 1
+                with requests.get(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=(30, 600), stream=True) as r:
+                    if r.status_code == 404:
+                        _ops_inc(kind, "failed")
+                        continue
+                    r.raise_for_status()
+                    r.raw.decode_content = True
+                    client.upload_fileobj(r.raw, bucket, k, ExtraArgs={"ContentType": r.headers.get("Content-Type", "application/octet-stream")})
+                _ops_inc(kind, "migrated")
             except Exception as e:
-                _r2_migration["failed"] += 1
+                _ops_inc(kind, "failed")
                 logger.warning(f"R2 migrate failed {k}: {e}")
     except Exception as e:
-        _r2_migration["error"] = str(e)
+        _ops_set(kind, error=str(e)[:300])
         logger.error(f"R2 migration crashed: {e}")
     finally:
-        _r2_migration["running"] = False
-        _r2_migration["done"] = True
+        _ops_set(kind, running=False, done=True)
 
 @api_router.post("/admin/migrate-r2")
-async def admin_migrate_r2(background_tasks: BackgroundTasks, staff: dict = Depends(require_admin)):
-    if _r2_migration["running"]:
-        return {"ok": False, "reason": "already running", "status": _r2_migration}
-    background_tasks.add_task(_run_r2_migration_blocking)
+async def admin_migrate_r2(staff: dict = Depends(require_admin)):
+    if not await run_in_threadpool(_ops_start, "r2_migration"):
+        return {"ok": False, "reason": "already running", "status": await _ops_status("r2_migration")}
+    threading.Thread(target=_run_r2_migration_blocking, daemon=True).start()
     return {"ok": True}
 
 @api_router.get("/admin/migrate-r2/status")
 async def admin_migrate_r2_status(staff: dict = Depends(require_staff)):
-    return _r2_migration
+    return await _ops_status("r2_migration")
 
 def _r2_stats_blocking():
     client = init_storage()
@@ -4644,90 +4750,92 @@ async def admin_r2_stats(staff: dict = Depends(require_staff)):
     except Exception as e:
         return {"objects": None, "bytes": None, "error": str(e)}
 
-_r2_scan = {"running": False, "done": False, "checked": 0, "total": 0, "missing": []}
-
 def _r2_scan_blocking():
-    from botocore.exceptions import ClientError
-    _r2_scan.update({"running": True, "done": False, "checked": 0, "total": 0, "missing": []})
+    kind = "r2_scan"
     try:
         sdb = sync_db()
         client = init_storage()
         bucket = os.environ["R2_BUCKET_NAME"]
         docs = list(sdb.media.find({"is_deleted": {"$ne": True}, "storage_path": {"$exists": True, "$ne": None}},
                                    {"storage_path": 1, "title": 1}))
-        _r2_scan["total"] = len(docs)
+        _ops_set(kind, total=len(docs))
         missing = []
-        for d in docs:
+        for i, d in enumerate(docs, 1):
             k = d.get("storage_path")
             try:
-                client.head_object(Bucket=bucket, Key=k)
-            except ClientError:
-                missing.append({"id": str(d["_id"]), "storage_path": k, "title": d.get("title") or "Untitled"})
-            _r2_scan["checked"] += 1
-        _r2_scan["missing"] = missing[:200]
+                if not _r2_has(client, bucket, k):
+                    missing.append({"id": str(d["_id"]), "storage_path": k, "title": d.get("title") or "Untitled"})
+            except Exception as e:
+                logger.warning(f"R2 scan check failed {k}: {e}")
+            if i % 25 == 0 or i == len(docs):
+                _ops_set(kind, checked=i, missing=missing[:200])
     except Exception as e:
         logger.error(f"R2 scan crashed: {e}")
     finally:
-        _r2_scan["running"] = False
-        _r2_scan["done"] = True
+        _ops_set(kind, running=False, done=True)
 
 @api_router.post("/admin/broken-file-scan")
-async def admin_broken_file_scan(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
-    if _r2_scan["running"]:
+async def admin_broken_file_scan(staff: dict = Depends(require_staff)):
+    if not await run_in_threadpool(_ops_start, "r2_scan"):
         return {"ok": False, "reason": "already running"}
-    background_tasks.add_task(_r2_scan_blocking)
+    threading.Thread(target=_r2_scan_blocking, daemon=True).start()
     return {"ok": True}
 
 @api_router.get("/admin/broken-file-scan/status")
 async def admin_broken_file_scan_status(staff: dict = Depends(require_staff)):
-    return _r2_scan
-
-_r2_purge = {"running": False, "done": False, "deleted": 0, "kept": 0, "total": 0}
+    return await _ops_status("r2_scan")
 
 def _r2_purge_blocking():
     """Delete old-store copies, but ONLY for keys confirmed present in R2 (never orphan a file)."""
-    from botocore.exceptions import ClientError
-    _r2_purge.update({"running": True, "done": False, "deleted": 0, "kept": 0, "total": 0})
+    kind = "r2_purge"
     try:
         sdb = sync_db()
         client = init_storage()
         bucket = os.environ["R2_BUCKET_NAME"]
-        keys = set()
-        for c in ("media", "avatars", "thumbs", "chat_files"):
-            for d in sdb[c].find({"storage_path": {"$exists": True, "$ne": None}}, {"storage_path": 1}):
-                if d.get("storage_path"):
-                    keys.add(d["storage_path"])
-        keys = sorted(keys)
-        _r2_purge["total"] = len(keys)
+        keys = _all_storage_keys(sdb)
+        _ops_set(kind, total=len(keys))
         sk = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30).json()["storage_key"]
         for k in keys:
             try:
-                client.head_object(Bucket=bucket, Key=k)
-            except ClientError:
-                _r2_purge["kept"] += 1  # not safely in R2 yet -> keep the old copy
-                continue
-            try:
-                requests.delete(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=120)
-                _r2_purge["deleted"] += 1
+                if not _r2_has(client, bucket, k):
+                    _ops_inc(kind, "kept")
+                    continue
+                r = requests.delete(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=120)
+                if r.status_code < 300 or r.status_code == 404:
+                    _ops_inc(kind, "deleted")
+                else:
+                    _ops_inc(kind, "failed")
+                    logger.warning(f"purge failed {k}: HTTP {r.status_code} {r.text[:120]}")
             except Exception as e:
-                _r2_purge["kept"] += 1
+                _ops_inc(kind, "failed")
                 logger.warning(f"purge failed {k}: {e}")
     except Exception as e:
+        _ops_set(kind, error=str(e)[:300])
         logger.error(f"R2 purge crashed: {e}")
     finally:
-        _r2_purge["running"] = False
-        _r2_purge["done"] = True
+        _ops_set(kind, running=False, done=True)
 
 @api_router.post("/admin/purge-old-store")
-async def admin_purge_old_store(background_tasks: BackgroundTasks, staff: dict = Depends(require_admin)):
-    if _r2_purge["running"]:
+async def admin_purge_old_store(staff: dict = Depends(require_admin)):
+    if not await run_in_threadpool(_ops_start, "r2_purge"):
         return {"ok": False, "reason": "already running"}
-    background_tasks.add_task(_r2_purge_blocking)
+    threading.Thread(target=_r2_purge_blocking, daemon=True).start()
     return {"ok": True}
 
 @api_router.get("/admin/purge-old-store/status")
 async def admin_purge_old_store_status(staff: dict = Depends(require_staff)):
-    return _r2_purge
+    return await _ops_status("r2_purge")
+
+@api_router.post("/admin/clear-cache")
+async def admin_clear_cache(staff: dict = Depends(require_admin)):
+    def _clear():
+        freed = 0
+        for f in CACHE_DIR.glob("*"):
+            if f.is_file() and not f.name.endswith(".part"):
+                freed += _rm(f)
+        return freed + _disk_janitor(max_age=3600)
+    freed = await run_in_threadpool(_clear)
+    return {"ok": True, "freed_mb": round(freed / 1048576, 1), "host": socket.gethostname()}
 
 @api_router.get("/admin/insights")
 async def admin_insights(staff: dict = Depends(require_staff)):
@@ -4963,6 +5071,8 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
             "battery": battery,
             "partitions": partitions,
             "top_processes": top_processes,
+            "host": socket.gethostname(),
+            "app_cache_mb": round(sum(f.stat().st_size for f in CACHE_DIR.glob("*") if f.is_file()) / 1048576, 1),
             "sysinfo": sysinfo,
             "logged_users": logged_users,
         }
@@ -6740,6 +6850,7 @@ async def seed_admin():
 
 @app.on_event("startup")
 async def startup():
+    threading.Thread(target=_janitor_loop, daemon=True).start()
     await db.backfill_jobs.update_many({"status": {"$in": ["running", "retrying"]}}, {"$set": {"status": "stopped", "retry_pending": 0}})
     await db.users.create_index("email", unique=True)
     await db.users.create_index("username", unique=True)
@@ -6828,7 +6939,6 @@ async def startup():
     # the deploy image ships without the binary). Runs in a background thread so it
     # never blocks startup or the first request.
     try:
-        import threading
         threading.Thread(target=remote_browser.prewarm, daemon=True).start()
     except Exception as e:
         logger.error(f"remote browser prewarm scheduling failed: {e}")
