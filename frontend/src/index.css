@@ -31,6 +31,9 @@ body {
   touch-action: pan-x pan-y;
 }
 html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+html, body { max-width: 100%; overflow-x: clip; }
+img, video { max-width: 100%; }
+h1, h2, h3 { overflow-wrap: anywhere; }
 
 ::selection { background: var(--primary); color: #fff; }
 

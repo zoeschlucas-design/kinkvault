@@ -23,7 +23,7 @@ export default function AgeGate({ onConfirm }) {
     >
       <div className="border border-[#1C1C1F] bg-[#0A0A0A] p-8 sm:p-12 max-w-lg w-full text-center shadow-[0_0_60px_rgba(229,0,0,0.12)] fade-up">
         <div className="font-mono text-[10px] tracking-[0.3em] text-[#0066FF] mb-4">EXPLICIT CONTENT · 18+</div>
-        <h1 className="font-heading text-5xl sm:text-6xl uppercase tracking-tighter text-white mb-4 leading-none">
+        <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white mb-4 leading-none break-words">
           Age Verification
         </h1>
         <p className="text-[#A1A1AA] text-sm mb-2">
