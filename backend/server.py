@@ -6658,12 +6658,34 @@ async def serve_cached_file(path: str, content_type: str, request: Request):
 
 _PRESIGNED: dict = {}
 _PRESIGN_TTL = 3000
+_BASE_OK = {"t": 0.0, "base": "", "ok": False}
+
+def _public_base() -> str:
+    """Configured public R2 address, only if it really serves bucket objects (re-checked every 10 min)."""
+    base = (os.environ.get("R2_PUBLIC_BASE_URL") or "").rstrip("/")
+    if not base:
+        return ""
+    if _BASE_OK["base"] == base and time.time() - _BASE_OK["t"] < 600:
+        return base if _BASE_OK["ok"] else ""
+    ok = False
+    try:
+        probe = sync_db().thumbs.find_one({"is_deleted": {"$ne": True}}, {"storage_path": 1}, sort=[("_id", -1)])
+        if probe:
+            r = requests.head(f"{base}/{_norm_key(probe['storage_path'])}", timeout=5,
+                              headers={"User-Agent": "Mozilla/5.0 (KinkVault link check) Safari/604.1"})
+            ok = r.status_code == 200 and r.headers.get("content-type", "").startswith("image")
+    except Exception as e:
+        logger.warning(f"R2 public address check failed: {e}")
+    if not ok:
+        logger.warning("R2_PUBLIC_BASE_URL does not serve bucket files; using signed links")
+    _BASE_OK.update({"t": time.time(), "base": base, "ok": ok})
+    return base if ok else ""
 
 def _direct_file_url(path: str, content_type: str, public: bool) -> str:
     """URL the browser can fetch straight from R2 (custom domain if public, else a signed link)."""
     key = _norm_key(path)
-    base = (os.environ.get("R2_PUBLIC_BASE_URL") or "").rstrip("/")
-    if public and base:
+    base = _public_base() if public else ""
+    if base:
         return f"{base}/{key}"
     hit = _PRESIGNED.get(key)
     if hit and time.time() - hit[0] < _PRESIGN_TTL:
@@ -6713,7 +6735,7 @@ async def download_file(path: str, request: Request):
         raise HTTPException(status_code=404, detail="File not found")
     content_type = record.get("content_type") or MIME.get(path.rsplit(".", 1)[-1].lower(), "application/octet-stream")
     try:
-        return _redirect_to_r2(path, content_type, public)
+        return await run_in_threadpool(_redirect_to_r2, path, content_type, public)
     except Exception as e:
         logger.warning(f"direct R2 link failed for {path}, proxying: {e}")
         return await serve_cached_file(path, content_type, request)
