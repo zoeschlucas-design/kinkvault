@@ -6658,28 +6658,34 @@ async def serve_cached_file(path: str, content_type: str, request: Request):
 
 _PRESIGNED: dict = {}
 _PRESIGN_TTL = 3000
-_BASE_OK = {"t": 0.0, "base": "", "ok": False}
+_BASE_OK = {"t": 0.0, "base": "", "ok": ""}
+
+def _probe_base(base: str) -> bool:
+    try:
+        probe = sync_db().thumbs.find_one({"is_deleted": {"$ne": True}}, {"storage_path": 1}, sort=[("_id", -1)])
+        if not probe:
+            return False
+        r = requests.head(f"{base}/{_norm_key(probe['storage_path'])}", timeout=5,
+                          headers={"User-Agent": "Mozilla/5.0 (KinkVault link check) Safari/604.1"})
+        return r.status_code == 200 and r.headers.get("content-type", "").startswith("image")
+    except Exception as e:
+        logger.warning(f"R2 public address check failed for {base}: {e}")
+        return False
 
 def _public_base() -> str:
-    """Configured public R2 address, only if it really serves bucket objects (re-checked every 10 min)."""
+    """Configured public R2 address (or its media. sub-address), only if it really serves bucket objects."""
     base = (os.environ.get("R2_PUBLIC_BASE_URL") or "").rstrip("/")
     if not base:
         return ""
     if _BASE_OK["base"] == base and time.time() - _BASE_OK["t"] < 600:
-        return base if _BASE_OK["ok"] else ""
-    ok = False
-    try:
-        probe = sync_db().thumbs.find_one({"is_deleted": {"$ne": True}}, {"storage_path": 1}, sort=[("_id", -1)])
-        if probe:
-            r = requests.head(f"{base}/{_norm_key(probe['storage_path'])}", timeout=5,
-                              headers={"User-Agent": "Mozilla/5.0 (KinkVault link check) Safari/604.1"})
-            ok = r.status_code == 200 and r.headers.get("content-type", "").startswith("image")
-    except Exception as e:
-        logger.warning(f"R2 public address check failed: {e}")
-    if not ok:
-        logger.warning("R2_PUBLIC_BASE_URL does not serve bucket files; using signed links")
-    _BASE_OK.update({"t": time.time(), "base": base, "ok": ok})
-    return base if ok else ""
+        return _BASE_OK["ok"] or ""
+    scheme, _, host = base.partition("://")
+    candidates = [base] + ([f"{scheme}://media.{host}"] if host and not host.startswith("media.") else [])
+    good = next((c for c in candidates if _probe_base(c)), "")
+    if not good:
+        logger.warning("R2 public address does not serve bucket files; using signed links")
+    _BASE_OK.update({"t": time.time(), "base": base, "ok": good})
+    return good
 
 def _direct_file_url(path: str, content_type: str, public: bool) -> str:
     """URL the browser can fetch straight from R2 (custom domain if public, else a signed link)."""
