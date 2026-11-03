@@ -4,17 +4,17 @@
 @tailwind utilities;
 
 :root {
-  --bg: #08090C;
-  --surface: #0F1117;
-  --surface-2: #161922;
+  --bg: #0B101D;
+  --surface: #182132;
+  --surface-2: #1B2437;
   --primary: #0066FF;
-  --primary-hover: #0055CC;
+  --primary-hover: #0052CC;
   --primary-glow: rgba(0, 102, 255, 0.35);
-  --accent-neon: #00E5FF;
-  --text: #F3F4F6;
-  --text-2: #9CA3AF;
-  --muted: #6B7280;
-  --border: rgba(255, 255, 255, 0.07);
+  --accent-neon: #38BDF8;
+  --text: #F1F5F9;
+  --text-2: #94A3B8;
+  --muted: #64748B;
+  --border: rgba(255, 255, 255, 0.08);
 }
 
 * { border-color: var(--border); }
@@ -23,34 +23,33 @@ html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
-  background-color: #08090C;
+  background-color: #0B101D;
   color: var(--text);
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.005em;
 }
 
-/* faint film grain keeps the obsidian canvas from looking digitally flat */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 ::selection { background: var(--primary); color: #fff; }
 
-/* geometric sans display face — modern, bold, Netflix-flavoured */
+/* geometric sans display face — modern, bold */
 .font-heading { font-family: 'Outfit', sans-serif; letter-spacing: -0.02em; font-weight: 800; }
 .font-serif { font-family: 'Playfair Display', Georgia, serif; }
 .font-serif-italic { font-family: 'Playfair Display', Georgia, serif; font-style: italic; }
 .font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 .text-bone { color: #ECE6D8; }
 .text-gold { color: #C9A227; }
-.bg-ink { background-color: #0B0A08; }
+.bg-ink { background-color: #0B101D; }
+
+/* ---- Tumblr navy palette remap: repaints the whole app in one pass ----
+   Escaped-class selectors match ONLY the base utility token, never hover:/focus: variants. */
+.bg-\[\#08090C\], .bg-\[\#0B0C10\], .bg-\[\#0B0B0D\], .bg-\[\#0A0A0C\],
+.bg-\[\#030303\], .bg-\[\#020202\], .bg-\[\#0B0A08\], .bg-\[\#141518\] { background-color: #0B101D !important; }
+.bg-\[\#0A0A0A\], .bg-\[\#0F1117\], .bg-\[\#121214\] { background-color: #182132 !important; }
+.bg-\[\#141414\], .bg-\[\#161922\] { background-color: #1B2437 !important; }
+.bg-\[\#1C1C1F\] { background-color: #1E2A3F !important; }
+.bg-\[\#2A2A2E\] { background-color: #26324A !important; }
+.border-\[\#1C1C1F\], .border-\[\#0A0A0A\] { border-color: rgba(255,255,255,0.09) !important; }
 
 /* electric-blue glow on primary buttons */
 button[class*="bg-[#0066FF]"]:not(:disabled) { box-shadow: 0 4px 16px var(--primary-glow); }
@@ -66,7 +65,7 @@ button[class*="bg-[#0066FF]"]:not(:disabled):hover { box-shadow: 0 8px 26px var(
 }
 input[class*="bg-[#141414]"], textarea[class*="bg-[#141414]"],
 input[class*="bg-[#121214]"], textarea[class*="bg-[#121214]"] {
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.4);
 }
 
 .surface-card {
@@ -82,19 +81,19 @@ a, button { transition: color .2s ease, background-color .2s ease, border-color 
 button:active:not(:disabled) { transform: scale(0.97); }
 
 .glow-primary { box-shadow: 0 0 22px var(--primary-glow); }
-.glass { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); background: rgba(10, 11, 16, 0.82); }
+.glass { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); background: rgba(11, 16, 29, 0.82); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 .custom-scrollbar::-webkit-scrollbar { width: 8px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: #262A35; border-radius: 9999px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #333845; }
-.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #262A35 transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #243049; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #2F3C57; }
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #243049 transparent; }
 
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: #20242E; border-radius: 9999px; }
+::-webkit-scrollbar-thumb { background: #243049; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--primary); }
 
 @keyframes fadeUp {
@@ -114,24 +113,24 @@ button:active:not(:disabled) { transform: scale(0.97); }
 
 @layer base {
   :root {
-    --background: 222 24% 5%;
-    --foreground: 0 0% 96%;
-    --card: 225 20% 8%;
-    --card-foreground: 0 0% 96%;
-    --popover: 225 22% 7%;
-    --popover-foreground: 0 0% 96%;
+    --background: 222 45% 8%;
+    --foreground: 210 30% 96%;
+    --card: 219 35% 15%;
+    --card-foreground: 210 30% 96%;
+    --popover: 220 38% 11%;
+    --popover-foreground: 210 30% 96%;
     --primary: 216 100% 50%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 225 16% 12%;
-    --secondary-foreground: 0 0% 96%;
-    --muted: 225 14% 13%;
-    --muted-foreground: 220 9% 60%;
-    --accent: 225 16% 14%;
+    --secondary: 220 25% 18%;
+    --secondary-foreground: 210 30% 96%;
+    --muted: 220 22% 17%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 220 25% 20%;
     --accent-foreground: 0 0% 98%;
     --destructive: 344 100% 58%;
     --destructive-foreground: 0 0% 98%;
-    --border: 225 14% 16%;
-    --input: 225 14% 16%;
+    --border: 220 22% 20%;
+    --input: 220 22% 20%;
     --ring: 216 100% 50%;
     --radius: 0.85rem;
   }

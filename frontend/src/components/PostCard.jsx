@@ -172,7 +172,7 @@ export default function PostCard({ item: initial }) {
       {item.tags?.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 sm:px-4 pt-3">
           {item.tags.slice(0, 6).map((t) => (
-            <Link key={t} to={`/explore?tag=${t}`} className="px-2.5 py-1 rounded-full bg-[#141414] text-[#FFFFFF] text-xs font-medium hover:bg-[#2A2A2E] transition-colors">#{t}</Link>
+            <Link key={t} to={`/explore?tag=${t}`} className="px-2.5 py-1 rounded-full bg-[#131C2E] border border-[#38BDF8]/20 text-[#38BDF8] text-xs font-medium hover:bg-[#1B273E] transition-colors">#{t}</Link>
           ))}
         </div>
       )}
