@@ -543,6 +543,9 @@ def _is_generic_title(title: str) -> bool:
     compact = t.replace("-", "").replace("_", "")
     if " " not in t and len(compact) >= 12 and _re_gen.fullmatch(r"[0-9a-fA-F]+", compact):
         return True
+    first = t.split()[0].replace("-", "").replace("_", "")
+    if len(first) >= 12 and _re_gen.fullmatch(r"[0-9a-fA-F]+", first) and sum(c.isdigit() for c in first) >= 3:
+        return True
     # Raw-filename slugs: no real spaces (underscores/dashes act as separators).
     has_space = " " in t
     if not has_space:
@@ -6228,7 +6231,7 @@ def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: i
     Keeps the triggering HTTP request instant so large libraries never hit a proxy
     (Cloudflare) timeout while loading thousands of full documents."""
     sync = sync_db()
-    docs = list(sync.media.find(query, _BACKFILL_PROJ).limit(limit))
+    docs = list(sync.media.find(query, _BACKFILL_PROJ).sort("_id", -1).limit(limit))
     payload = [{"id": str(m["_id"]), "author_id": m.get("author_id"),
                 "storage_path": m["storage_path"], "title": m.get("title"),
                 "media_type": m.get("media_type", "image")} for m in docs]
@@ -6299,22 +6302,23 @@ async def admin_ai_missing(staff: dict = Depends(require_staff)):
 
 @api_router.get("/admin/generic-titles-count")
 async def admin_generic_titles_count(staff: dict = Depends(require_staff)):
-    docs = await db.media.find(
-        {"is_deleted": {"$ne": True}}, {"title": 1}
-    ).limit(5000).to_list(5000)
-    count = sum(1 for d in docs if _is_generic_title(d.get("title", "")))
+    count = 0
+    async for d in db.media.find({"is_deleted": {"$ne": True}}, {"title": 1}):
+        if _is_generic_title(d.get("title", "")):
+            count += 1
     return {"missing": count}
 
 @api_router.post("/admin/backfill-titles")
 async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 2000, pace: bool = False):
     """Generate AI titles for media whose current title looks generic / system-given
-    (IMG_1234, VID_0001, DSC..., 'Imported media', mostly-numeric, hex/uuid, etc.)."""
-    docs = await db.media.find(
-        {"is_deleted": {"$ne": True}}, {"title": 1, "storage_path": 1, "media_type": 1}
-    ).limit(5000).to_list(5000)
-    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
-                "media_type": m.get("media_type", "image")}
-               for m in docs if _is_generic_title(m.get("title", ""))][:limit]
+    (IMG_1234, VID_0001, DSC..., 'Imported media', mostly-numeric, hex/uuid, etc.). Newest first."""
+    payload = []
+    async for m in db.media.find({"is_deleted": {"$ne": True}}, {"title": 1, "storage_path": 1, "media_type": 1}).sort("_id", -1):
+        if m.get("storage_path") and _is_generic_title(m.get("title", "")):
+            payload.append({"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
+                            "media_type": m.get("media_type", "image")})
+            if len(payload) >= limit:
+                break
     job_id = _create_backfill_job("titles", len(payload), "overnight" if pace else "fast")
     if payload:
         workers = 1 if pace else 2
