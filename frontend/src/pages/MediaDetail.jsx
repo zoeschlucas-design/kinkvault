@@ -181,13 +181,13 @@ export default function MediaDetail() {
   const altText = media.ai_caption || media.title;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-20 pb-16">
       <title>{`${media.title} · KinkVault`}</title>
       <meta name="description" content={seoDesc?.slice(0, 160)} />
       <meta property="og:title" content={media.title} />
       <meta property="og:description" content={seoDesc?.slice(0, 160)} />
       {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
-      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-[0.2em] mb-5 transition-colors group" data-testid="back-btn">
+      <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-[0.2em] mb-3 lg:mb-5 transition-colors group" data-testid="back-btn">
         <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back to the archive
       </button>
 
@@ -204,15 +204,15 @@ export default function MediaDetail() {
               <MediaCarousel
                 assets={media.assets}
                 testid="detail-carousel"
-                heightClass="media-fit"
+                heightClass={media.assets.length > 1 ? "media-fit-detail-strip" : "media-fit-detail"}
                 coverIndex={media.cover_index ?? 0}
                 onSetCover={canEdit ? setCover : null}
               />
             </div>
           ) : media.media_type === "video" ? (
-            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop playsInline className="w-full media-fit object-contain" />
+            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop playsInline className="w-full media-fit-detail object-contain" />
           ) : (
-            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit object-contain" />
+            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit-detail object-contain" />
           )}
         </div>
 

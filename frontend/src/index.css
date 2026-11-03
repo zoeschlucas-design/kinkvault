@@ -35,6 +35,10 @@ html, body { max-width: 100%; overflow-x: clip; }
 img, video { max-width: 100%; }
 .media-fit { max-height: calc(100dvh - 10rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 @media (min-width: 1024px) { .media-fit { max-height: calc(100dvh - 7rem); } }
+.media-fit-detail { max-height: calc(100dvh - 12.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) { .media-fit-detail { max-height: calc(100dvh - 9rem); } }
+.media-fit-detail-strip { max-height: calc(100dvh - 17rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) { .media-fit-detail-strip { max-height: calc(100dvh - 13rem); } }
 h1, h2, h3 { overflow-wrap: anywhere; }
 
 ::selection { background: var(--primary); color: #fff; }
