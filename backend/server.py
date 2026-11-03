@@ -313,14 +313,17 @@ def _ffmpeg_bin() -> str:
     except Exception:
         return "ffmpeg"
 
-def make_image_thumb(data: bytes) -> bytes:
+def make_image_thumb(data: bytes, webp: bool = False) -> bytes:
     img = Image.open(io.BytesIO(data))
     img = ImageOps.exif_transpose(img)
     if img.mode in ("RGBA", "P", "LA"):
         img = img.convert("RGB")
     img.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
     out = io.BytesIO()
-    img.save(out, format="JPEG", quality=82, optimize=True)
+    if webp:
+        img.save(out, format="WEBP", quality=80, method=4)
+    else:
+        img.save(out, format="JPEG", quality=82, optimize=True)
     return out.getvalue()
 
 def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
@@ -361,18 +364,19 @@ def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, stora
     """Blocking: download cached file, build thumbnail, upload, persist thumb_path. Run in background."""
     try:
         local = ensure_cached(storage_path)
-        if media_type == "image":
-            with open(local, "rb") as f:
-                thumb = make_image_thumb(f.read())
-        else:
-            with open(local, "rb") as f:
-                thumb = make_video_poster(f.read(), ext)
-        if not thumb:
+        with open(local, "rb") as f:
+            raw = f.read()
+        src = raw if media_type == "image" else make_video_poster(raw, ext)
+        if not src:
             return None
-        tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.jpg"
-        result = put_object(tpath, thumb, "image/jpeg")
+        try:
+            thumb, t_ext, t_ct = make_image_thumb(src, webp=True), "webp", "image/webp"
+        except Exception:
+            thumb, t_ext, t_ct = src, "jpg", "image/jpeg"
+        tpath = f"{APP_NAME}/thumbs/{user_id}/{uuid.uuid4()}.{t_ext}"
+        result = put_object(tpath, thumb, t_ct)
         sync = sync_db()
-        sync.thumbs.insert_one({"storage_path": result["path"], "content_type": "image/jpeg",
+        sync.thumbs.insert_one({"storage_path": result["path"], "content_type": t_ct,
                                 "is_deleted": False})
         sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": {"thumb_path": result["path"]}})
         return result["path"]
@@ -1321,33 +1325,7 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
                 logger.error(f"Chunked upload to storage failed ({actual} bytes): {e}")
                 raise HTTPException(status_code=502, detail="Storage upload failed.")
         tag_list = [t.strip().lower() for t in (session.get("tags") or "").split(",") if t.strip()]
-        doc = {
-            "title": session["title"].strip(),
-            "description": (session.get("description") or "").strip(),
-            "media_type": media_type,
-            "storage_path": result["path"],
-            "content_type": content_type,
-            "tags": tag_list,
-            "author_id": session["user_id"],
-            "author_username": session["username"],
-            "likes_count": 0,
-            "comments_count": 0,
-            "views": 0,
-            "is_deleted": False,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        res = await db.media.insert_one(doc)
-        doc["_id"] = res.inserted_id
-        logger.info(f"upload/complete OK user={user['_id']} role={user.get('role','user')} media={res.inserted_id} type={media_type} ext={ext} bytes={actual}")
-        if media_type == "video":
-            background_tasks.add_task(process_video_media, str(res.inserted_id),
-                                     session["user_id"], result["path"], ext)
-        else:
-            background_tasks.add_task(process_image_media, str(res.inserted_id),
-                                     session["user_id"], result["path"], ext)
-        out = serialize_media(doc)
-        out["url"] = media_url(doc["storage_path"])
-        return out
+        return await _create_uploaded_media(session, result["path"], media_type, content_type, ext, actual, background_tasks)
     finally:
         try:
             os.remove(local_part)
@@ -1355,6 +1333,115 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
             pass
         await db.upload_chunks.delete_many({"upload_id": upload_id})
         await db.upload_sessions.delete_one({"upload_id": upload_id})
+
+async def _create_uploaded_media(session: dict, storage_path: str, media_type: str, content_type: str, ext: str, size: int, background_tasks: BackgroundTasks):
+    tag_list = [t.strip().lower() for t in (session.get("tags") or "").split(",") if t.strip()]
+    doc = {
+        "title": session["title"].strip(),
+        "description": (session.get("description") or "").strip(),
+        "media_type": media_type,
+        "storage_path": storage_path,
+        "content_type": content_type,
+        "tags": tag_list,
+        "author_id": session["user_id"],
+        "author_username": session["username"],
+        "likes_count": 0,
+        "comments_count": 0,
+        "views": 0,
+        "is_deleted": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    res = await db.media.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    logger.info(f"upload OK user={session['user_id']} media={res.inserted_id} type={media_type} ext={ext} bytes={size}")
+    proc = process_video_media if media_type == "video" else process_image_media
+    background_tasks.add_task(proc, str(res.inserted_id), session["user_id"], storage_path, ext)
+    out = serialize_media(doc)
+    out["url"] = media_url(doc["storage_path"])
+    return out
+
+DIRECT_PART_SIZE = 16 * 1024 * 1024
+
+@api_router.post("/upload/direct/init")
+async def upload_direct_init(req: ChunkInitReq, user: dict = Depends(get_current_user)):
+    """Browser uploads parts straight to R2 via presigned multipart URLs (no server hop)."""
+    if not req.title.strip():
+        raise HTTPException(status_code=400, detail="Title required")
+    if req.size <= 0:
+        raise HTTPException(status_code=400, detail="Empty file")
+    filename = req.filename or "upload"
+    ext = (filename.rsplit(".", 1)[-1] if "." in filename else "bin").lower()
+    media_type, content_type = _media_type_for(ext, req.content_type)
+    key = f"{APP_NAME}/uploads/{user['_id']}/{uuid.uuid4()}.{ext}"
+    n_parts = max(1, -(-int(req.size) // DIRECT_PART_SIZE))
+    if n_parts > 10000:
+        raise HTTPException(status_code=400, detail="File too large")
+
+    def _init():
+        client = init_storage()
+        bucket = os.environ["R2_BUCKET_NAME"]
+        mp = client.create_multipart_upload(Bucket=bucket, Key=key, ContentType=content_type)
+        urls = [client.generate_presigned_url("upload_part", Params={"Bucket": bucket, "Key": key, "UploadId": mp["UploadId"], "PartNumber": i},
+                                              ExpiresIn=6 * 3600) for i in range(1, n_parts + 1)]
+        return mp["UploadId"], urls
+    r2_upload_id, urls = await run_in_threadpool(_init)
+    upload_id = uuid.uuid4().hex
+    await db.upload_sessions.insert_one({
+        "upload_id": upload_id, "direct": True, "key": key, "r2_upload_id": r2_upload_id,
+        "user_id": str(user["_id"]), "username": user["username"], "filename": filename, "size": int(req.size),
+        "title": req.title, "description": req.description, "tags": req.tags,
+        "content_type": content_type, "media_type": media_type, "ext": ext,
+        "created_at": datetime.now(timezone.utc),
+    })
+    return {"upload_id": upload_id, "part_size": DIRECT_PART_SIZE, "urls": urls}
+
+class DirectPart(BaseModel):
+    PartNumber: int
+    ETag: str
+
+class DirectCompleteReq(BaseModel):
+    parts: List[DirectPart]
+
+@api_router.post("/upload/direct/complete/{upload_id}")
+async def upload_direct_complete(upload_id: str, req: DirectCompleteReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"]), "direct": True})
+    if not session:
+        raise HTTPException(status_code=404, detail="Upload session not found")
+    parts = sorted(({"PartNumber": p.PartNumber, "ETag": p.ETag} for p in req.parts), key=lambda p: p["PartNumber"])
+
+    def _complete():
+        init_storage().complete_multipart_upload(
+            Bucket=os.environ["R2_BUCKET_NAME"], Key=session["key"], UploadId=session["r2_upload_id"],
+            MultipartUpload={"Parts": parts})
+    try:
+        await run_in_threadpool(_complete)
+    except Exception as e:
+        logger.error(f"direct upload complete failed {upload_id}: {e}")
+        raise HTTPException(status_code=502, detail="Storage couldn't assemble the file — retry")
+    await db.upload_sessions.delete_one({"upload_id": upload_id})
+    return await _create_uploaded_media(session, session["key"], session["media_type"], session["content_type"],
+                                        session["ext"], session["size"], background_tasks)
+
+@api_router.post("/upload/direct/abort/{upload_id}")
+async def upload_direct_abort(upload_id: str, user: dict = Depends(get_current_user)):
+    session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"]), "direct": True})
+    if session:
+        try:
+            await run_in_threadpool(lambda: init_storage().abort_multipart_upload(
+                Bucket=os.environ["R2_BUCKET_NAME"], Key=session["key"], UploadId=session["r2_upload_id"]))
+        except Exception:
+            pass
+        await db.upload_sessions.delete_one({"upload_id": upload_id})
+    return {"ok": True}
+
+def _ensure_bucket_cors():
+    try:
+        init_storage().put_bucket_cors(Bucket=os.environ["R2_BUCKET_NAME"], CORSConfiguration={"CORSRules": [{
+            "AllowedOrigins": ["*"], "AllowedMethods": ["GET", "HEAD", "PUT"],
+            "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag", "Content-Length", "Content-Range"], "MaxAgeSeconds": 86400}]})
+        logger.info("R2 bucket CORS configured for direct uploads")
+    except Exception as e:
+        logger.warning(f"R2 CORS setup failed (direct uploads will fall back): {e}")
 
 # ---------------------------------------------------------------------------
 # Universal media scraper (yt-dlp): preview any URL, bulk-import selected media
@@ -4841,6 +4928,12 @@ async def admin_clear_cache(staff: dict = Depends(require_admin)):
 async def admin_insights(staff: dict = Depends(require_staff)):
     """Rich analytics for staff: growth time-series, top creators/media, category mix,
     engagement totals and the moderation queue."""
+    hit = _cache_get("admin_insights", 120)
+    if hit:
+        return hit
+    return _cache_set("admin_insights", await _admin_insights())
+
+async def _admin_insights():
     from datetime import timedelta
     now = datetime.now(timezone.utc)
     days = [(now - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(13, -1, -1)]
@@ -4902,7 +4995,10 @@ async def admin_insights(staff: dict = Depends(require_staff)):
 
 @api_router.get("/admin/stats")
 async def admin_stats(staff: dict = Depends(require_staff)):
-    return {
+    hit = _cache_get("admin_stats", 60)
+    if hit:
+        return hit
+    return _cache_set("admin_stats", {
         "users": await db.users.count_documents({}),
         "admins": await db.users.count_documents({"role": "admin"}),
         "moderators": await db.users.count_documents({"role": "moderator"}),
@@ -4913,7 +5009,7 @@ async def admin_stats(staff: dict = Depends(require_staff)):
         "featured": await db.media.count_documents({"featured": True, "is_deleted": {"$ne": True}}),
         "hidden": await db.media.count_documents({"hidden": True, "is_deleted": {"$ne": True}}),
         "comments": await db.comments.count_documents({}),
-    }
+    })
 
 @api_router.get("/admin/system-stats")
 async def admin_system_stats(staff: dict = Depends(require_staff)):
@@ -6560,29 +6656,67 @@ async def serve_cached_file(path: str, content_type: str, request: Request):
     headers = {**base_headers, "Content-Length": str(file_size)}
     return StreamingResponse(iter_full(), media_type=content_type, headers=headers)
 
+_PRESIGNED: dict = {}
+_PRESIGN_TTL = 3000
+
+def _direct_file_url(path: str, content_type: str, public: bool) -> str:
+    """URL the browser can fetch straight from R2 (custom domain if public, else a signed link)."""
+    key = _norm_key(path)
+    base = (os.environ.get("R2_PUBLIC_BASE_URL") or "").rstrip("/")
+    if public and base:
+        return f"{base}/{key}"
+    hit = _PRESIGNED.get(key)
+    if hit and time.time() - hit[0] < _PRESIGN_TTL:
+        return hit[1]
+    url = init_storage().generate_presigned_url(
+        "get_object",
+        Params={"Bucket": os.environ["R2_BUCKET_NAME"], "Key": key, "ResponseContentType": content_type,
+                "ResponseCacheControl": "public, max-age=604800, immutable" if public else "private, max-age=3600"},
+        ExpiresIn=_PRESIGN_TTL + 600)
+    if len(_PRESIGNED) > 20000:
+        _PRESIGNED.clear()
+    _PRESIGNED[key] = (time.time(), url)
+    return url
+
+def _redirect_to_r2(path: str, content_type: str, public: bool):
+    url = _direct_file_url(path, content_type, public)
+    cc = "public, max-age=3000" if public else "private, max-age=600"
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": cc})
+
 @api_router.get("/files/{path:path}")
 async def download_file(path: str, request: Request):
-    record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+    record = await db.media.find_one({"storage_path": path, "is_deleted": {"$ne": True}},
+                                     {"is_private": 1, "hidden": 1, "author_id": 1, "content_type": 1})
     if not record:
         # Photo/video sets store extra files inside the `assets` array, not as the
         # doc's top-level storage_path — match those too so swiping a set works.
-        record = await db.media.find_one({"assets.storage_path": path, "is_deleted": {"$ne": True}})
+        record = await db.media.find_one({"assets.storage_path": path, "is_deleted": {"$ne": True}},
+                                         {"is_private": 1, "hidden": 1, "author_id": 1, "content_type": 1, "assets": 1})
+        if record:
+            asset = next((a for a in record.get("assets", []) if a.get("storage_path") == path), {})
+            record["content_type"] = asset.get("content_type") or record.get("content_type")
+    public = True
     if record:
         # Private/hidden media bytes are only served to the owner or staff.
         if record.get("is_private") or record.get("hidden"):
+            public = False
             viewer = await optional_user(request)
             is_owner = bool(viewer and record.get("author_id") == str(viewer["_id"]))
             is_staff = bool(viewer and viewer.get("role") in ("admin", "moderator"))
             if not (is_owner or is_staff):
                 raise HTTPException(status_code=404, detail="File not found")
     if not record:
-        record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+        record = await db.avatars.find_one({"storage_path": path, "is_deleted": {"$ne": True}}, {"content_type": 1})
     if not record:
-        record = await db.thumbs.find_one({"storage_path": path, "is_deleted": {"$ne": True}})
+        record = await db.thumbs.find_one({"storage_path": path, "is_deleted": {"$ne": True}}, {"content_type": 1})
     if not record:
         raise HTTPException(status_code=404, detail="File not found")
-    content_type = record.get("content_type") or "application/octet-stream"
-    return await serve_cached_file(path, content_type, request)
+    content_type = record.get("content_type") or MIME.get(path.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+    try:
+        return _redirect_to_r2(path, content_type, public)
+    except Exception as e:
+        logger.warning(f"direct R2 link failed for {path}, proxying: {e}")
+        return await serve_cached_file(path, content_type, request)
 
 @api_router.get("/chat-files/{path:path}")
 async def download_chat_file(path: str, request: Request):
@@ -6593,7 +6727,10 @@ async def download_chat_file(path: str, request: Request):
     conv = await db.conversations.find_one({"_id": ObjectId(rec["conversation_id"])})
     if not conv or str(user["_id"]) not in conv.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not allowed")
-    return await serve_cached_file(path, rec.get("content_type") or "application/octet-stream", request)
+    try:
+        return _redirect_to_r2(path, rec.get("content_type") or "application/octet-stream", False)
+    except Exception:
+        return await serve_cached_file(path, rec.get("content_type") or "application/octet-stream", request)
 
 @api_router.get("/")
 async def root():
@@ -6858,6 +6995,12 @@ async def startup():
     await db.users.create_index("discord_id", unique=True, sparse=True)
     await db.media.create_index("tags")
     await db.media.create_index("author_id")
+    await db.media.create_index("storage_path")
+    await db.media.create_index("assets.storage_path")
+    await db.media.create_index([("is_deleted", 1), ("created_at", -1)])
+    await db.thumbs.create_index("storage_path")
+    await db.avatars.create_index("storage_path")
+    threading.Thread(target=_ensure_bucket_cors, daemon=True).start()
     await db.likes.create_index([("user_id", 1), ("media_id", 1)], unique=True)
     await db.follows.create_index([("follower_id", 1), ("following_id", 1)], unique=True)
     await db.watch_events.create_index([("viewer_id", 1), ("media_id", 1)], unique=True)

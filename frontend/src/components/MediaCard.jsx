@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Heart, MessageCircle, Play, Eye, Lock, Layers } from "lucide-react";
-import { mediaSrc } from "../lib/api";
+import { mediaSrc, prefetchMedia } from "../lib/api";
 import { VerifiedBadge } from "./VerifiedBadge";
 
 // Sleek premium media card: full-colour imagery, smooth zoom, a glass caption
@@ -9,6 +9,8 @@ export default function MediaCard({ item, index = 0 }) {
   return (
     <Link
       to={`/media/${item.id}`}
+      onMouseEnter={() => prefetchMedia(item.id)}
+      onTouchStart={() => prefetchMedia(item.id)}
       data-testid={`media-card-${item.id}`}
       className="relative group block overflow-hidden break-inside-avoid mb-3 sm:mb-4 rounded-2xl bg-[#0B0B0D] ring-1 ring-white/[0.06] hover:ring-[#00E5FF]/50 shadow-[0_12px_34px_-16px_rgba(0,0,0,0.9)] hover:shadow-[0_24px_60px_-20px_rgba(0,160,255,0.35)] hover:-translate-y-1.5 transition-[transform,box-shadow] duration-400 fade-up"
       style={{ animationDelay: `${Math.min(index * 0.03, 0.4)}s` }}

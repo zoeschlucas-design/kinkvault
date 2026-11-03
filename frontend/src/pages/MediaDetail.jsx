@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
+import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -33,7 +33,11 @@ export default function MediaDetail() {
   const [related, setRelated] = useState([]);
 
   useEffect(() => {
-    api.get(`/media/${id}`).then(({ data }) => setMedia(data)).catch(() => nav("/"));
+    const pre = takePrefetched(id);
+    (pre || api.get(`/media/${id}`).then((r) => r.data)).then((data) => {
+      if (data) setMedia(data);
+      else return api.get(`/media/${id}`).then((r) => setMedia(r.data));
+    }).catch(() => nav("/"));
     api.get(`/media/${id}/related`, { params: { limit: 12 } }).then(({ data }) => setRelated(data)).catch(() => setRelated([]));
     window.scrollTo(0, 0);
   }, [id, nav]);

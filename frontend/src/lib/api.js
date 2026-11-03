@@ -32,7 +32,20 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-export const mediaSrc = (url) => (url ? `${BACKEND_URL}${url}` : "");
+export const mediaSrc = (url) => (url ? (url.startsWith("http") ? url : `${BACKEND_URL}${url}`) : "");
+
+const _prefetched = new Map();
+export const prefetchMedia = (id, imgUrl) => {
+  if (!id || _prefetched.has(id)) return;
+  _prefetched.set(id, api.get(`/media/${id}`).then((r) => r.data).catch(() => { _prefetched.delete(id); return null; }));
+  if (imgUrl) { const im = new Image(); im.src = mediaSrc(imgUrl); }
+  if (_prefetched.size > 200) _prefetched.delete(_prefetched.keys().next().value);
+};
+export const takePrefetched = (id) => {
+  const p = _prefetched.get(id);
+  _prefetched.delete(id);
+  return p;
+};
 
 export const avatarSrc = (url) => {
   if (!url) return "";

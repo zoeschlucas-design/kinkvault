@@ -126,44 +126,104 @@ export default function Upload() {
     catch { toast.error("Posted, but tagging people failed — add them from Edit"); }
   };
 
-  const uploadOne = async (item) => {
-    patch(item.id, { status: "uploading", progress: 0, error: null });
-    const CHUNK = 8 * 1024 * 1024; // 8MB — safely under proxy/Cloudflare body limits
+  const putPart = (url, blob, onProgress) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      const etag = xhr.getResponseHeader("ETag");
+      if (xhr.status >= 200 && xhr.status < 300 && etag) resolve(etag);
+      else reject(Object.assign(new Error("part failed"), { status: xhr.status, noEtag: !etag }));
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.send(blob);
+  });
+
+  const uploadDirect = async (item, meta) => {
     const total = item.file.size;
+    const { data: init } = await api.post("/upload/direct/init", meta);
+    const { upload_id: uploadId, part_size: size, urls } = init;
+    const loaded = new Array(urls.length).fill(0);
+    const parts = [];
     try {
-      const { data: init } = await api.post("/upload/init", {
-        filename: item.file.name,
-        size: total,
-        title: item.title.trim() || baseName(item.file.name),
-        description,
-        tags,
-        content_type: item.file.type || null,
-      });
-      const uploadId = init.upload_id;
-      let sent = 0;
-      let index = 0;
-      for (let start = 0; start < total; start += CHUNK) {
-        const blob = item.file.slice(start, Math.min(start + CHUNK, total));
-        let attempt = 0;
-        while (true) {
+      const jobs = urls.map((url, i) => async () => {
+        const blob = item.file.slice(i * size, Math.min((i + 1) * size, total));
+        for (let attempt = 1; ; attempt++) {
           try {
-            await api.post(`/upload/chunk/${uploadId}`, blob, {
-              params: { index },
-              headers: { "Content-Type": "application/octet-stream" },
-              timeout: 0,
+            const etag = await putPart(url, blob, (n) => {
+              loaded[i] = n;
+              const sent = loaded.reduce((a, b) => a + b, 0);
+              patch(item.id, { progress: Math.max(1, Math.round((sent / total) * 98)) });
             });
-            break;
+            parts.push({ PartNumber: i + 1, ETag: etag });
+            return;
           } catch (e) {
-            attempt += 1;
-            if (attempt >= 3) throw e;
-            await new Promise((r) => setTimeout(r, 800 * attempt));
+            if (e.noEtag || attempt >= 4) throw e;
+            loaded[i] = 0;
+            await new Promise((r) => setTimeout(r, 1000 * attempt));
           }
         }
-        sent += blob.size;
-        index += 1;
-        patch(item.id, { progress: Math.max(1, Math.round((sent / total) * 98)) });
+      });
+      await runPool(jobs, 4);
+      const { data } = await api.post(`/upload/direct/complete/${uploadId}`, { parts }, { timeout: 0 });
+      return data;
+    } catch (e) {
+      api.post(`/upload/direct/abort/${uploadId}`).catch(() => {});
+      throw Object.assign(e, { directFailed: !e.response });
+    }
+  };
+
+  const uploadChunked = async (item, meta) => {
+    const CHUNK = 8 * 1024 * 1024;
+    const total = item.file.size;
+    const { data: init } = await api.post("/upload/init", meta);
+    const uploadId = init.upload_id;
+    let sent = 0;
+    let index = 0;
+    for (let start = 0; start < total; start += CHUNK) {
+      const blob = item.file.slice(start, Math.min(start + CHUNK, total));
+      let attempt = 0;
+      while (true) {
+        try {
+          await api.post(`/upload/chunk/${uploadId}`, blob, {
+            params: { index },
+            headers: { "Content-Type": "application/octet-stream" },
+            timeout: 0,
+          });
+          break;
+        } catch (e) {
+          attempt += 1;
+          if (attempt >= 3) throw e;
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+        }
       }
-      const { data } = await api.post(`/upload/complete/${uploadId}`, {}, { timeout: 0 });
+      sent += blob.size;
+      index += 1;
+      patch(item.id, { progress: Math.max(1, Math.round((sent / total) * 98)) });
+    }
+    const { data } = await api.post(`/upload/complete/${uploadId}`, {}, { timeout: 0 });
+    return data;
+  };
+
+  const uploadOne = async (item) => {
+    patch(item.id, { status: "uploading", progress: 0, error: null });
+    const meta = {
+      filename: item.file.name,
+      size: item.file.size,
+      title: item.title.trim() || baseName(item.file.name),
+      description,
+      tags,
+      content_type: item.file.type || null,
+    };
+    try {
+      let data;
+      try {
+        data = await uploadDirect(item, meta);
+      } catch (e) {
+        if (!e.directFailed && e.response) throw e;
+        patch(item.id, { progress: 0 });
+        data = await uploadChunked(item, meta);
+      }
       patch(item.id, { status: "done", progress: 100, mediaId: data.id });
       await tagPeople(data.id);
       return true;
