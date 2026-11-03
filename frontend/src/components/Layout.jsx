@@ -4,7 +4,6 @@ import { useAuth } from "../context/AuthContext";
 import api, { avatarSrc } from "../lib/api";
 import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
-import AssistantWidget from "./AssistantWidget";
 import AnnouncementBar from "./AnnouncementBar";
 import InstallPrompt from "./InstallPrompt";
 import {
@@ -400,7 +399,6 @@ export default function Layout({ children }) {
         <main className="flex-1 min-w-0 pb-20 md:pb-8 safe-main-pb">{children}</main>
       </div>
       <MobileBottomNav unread={unread} />
-      <AssistantWidget />
       <InstallPrompt />
     </div>
   );

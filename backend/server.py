@@ -11,6 +11,7 @@ import uuid
 import hashlib
 import secrets
 import re
+import threading
 import json
 import html as _htmlmod
 import bcrypt
@@ -439,11 +440,9 @@ def _is_generic_title(title: str) -> bool:
             return True
     return False
 
-def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str):
-    """Blocking: cloud vision auto-tagging + category + caption. Merges AI tags into media.tags.
-    Images analyze one frame; videos sample several frames across the clip and merge.
-    Also replaces generic/device-default titles (IMG_1234, VID_0001, 'Imported media', …)
-    with a short AI-generated title."""
+def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str, raise_errors: bool = False):
+    """Blocking: cloud vision auto-tagging + category + caption + AI title for generic names.
+    Returns False when no frame could be read; raises on errors when raise_errors=True."""
     try:
         if media_type == "video":
             frames = _video_frames(storage_path, ext, n=4)
@@ -451,7 +450,7 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
             img = _pil_for_media(storage_path, media_type, ext)
             frames = [img] if img is not None else []
         if not frames:
-            return
+            return False
         result = ai_engine.analyze_media(frames)
         sync = sync_db()
         doc = sync.media.find_one({"_id": ObjectId(media_id)})
@@ -473,8 +472,11 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
             updates["ai_title"] = ai_title[:200]
         sync.media.update_one({"_id": ObjectId(media_id)}, {"$set": updates})
         logger.info(f"AI analyzed {media_id} ({media_type}, {len(frames)} frame(s)): {result['category']} {result['tags']} title={updates.get('title','(kept)')}")
+        return True
     except Exception as e:
         logger.error(f"AI analysis failed for {media_id}: {e}")
+        if raise_errors:
+            raise
 
 def transcode_to_mp4(media_id: str, user_id: str, storage_path: str, ext: str):
     """Blocking: transcode a non-web video (wmv/avi/flv/…) to H.264/AAC mp4, store it and
@@ -785,6 +787,9 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "author_avatar": (author or {}).get("avatar_url") if author else None,
         "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
         "author_verified": is_verified(author),
+        "reblogs_count": m.get("reblogs_count", 0),
+        "reblogged": False,
+        "publish_at": m.get("publish_at"),
         "tagged_users": m.get("tagged_users", []),
         "likes_count": m.get("likes_count", 0),
         "comments_count": m.get("comments_count", 0),
@@ -2000,25 +2005,40 @@ async def _fill_authors(out: list) -> list:
             o["author_verified"] = is_verified(u)
     return out
 
+async def _blocked_pair_ids(uid: str) -> set:
+    """User ids that `uid` blocked or that blocked `uid` (hidden both ways)."""
+    rows = await db.blocks.find({"$or": [{"user_id": uid}, {"blocked_id": uid}]}).to_list(5000)
+    return {(r["blocked_id"] if r["user_id"] == uid else r["user_id"]) for r in rows}
+
+
 async def _attach_liked(items, cu):
     liked_ids = set()
     saved_ids = set()
     followed_ids = set()
+    reblogged_ids = set()
+    blocked = set()
     if cu and items:
+        uid = str(cu["_id"])
         ids = [str(i["_id"]) for i in items]
-        likes = await db.likes.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
+        likes = await db.likes.find({"user_id": uid, "media_id": {"$in": ids}}).to_list(2000)
         liked_ids = {l["media_id"] for l in likes}
-        saved = await db.saved.find({"user_id": str(cu["_id"]), "media_id": {"$in": ids}}).to_list(2000)
+        saved = await db.saved.find({"user_id": uid, "media_id": {"$in": ids}}).to_list(2000)
         saved_ids = {s["media_id"] for s in saved}
+        rb = await db.reblogs.find({"user_id": uid, "media_id": {"$in": ids}}).to_list(2000)
+        reblogged_ids = {r["media_id"] for r in rb}
+        blocked = await _blocked_pair_ids(uid)
         author_ids = list({i.get("author_id") for i in items if i.get("author_id")})
         if author_ids:
-            fol = await db.follows.find({"follower_id": str(cu["_id"]), "following_id": {"$in": author_ids}}).to_list(2000)
+            fol = await db.follows.find({"follower_id": uid, "following_id": {"$in": author_ids}}).to_list(2000)
             followed_ids = {f["following_id"] for f in fol}
     out = []
     for m in items:
+        if m.get("author_id") in blocked:
+            continue
         s = serialize_media(m, liked=str(m["_id"]) in liked_ids, saved=str(m["_id"]) in saved_ids)
         s["url"] = media_url(m["storage_path"])
         s["author_followed"] = m.get("author_id") in followed_ids
+        s["reblogged"] = str(m["_id"]) in reblogged_ids
         out.append(s)
     return await _fill_authors(out)
 
@@ -3123,8 +3143,9 @@ async def concept_page(key: str, request: Request):
     ).sort("confidence", -1).limit(60).to_list(60)
     docs = await _media_by_ids(list(dict.fromkeys(cc["media_id"] for cc in ccs)))
     items = await _attach_liked(docs, cu)
+    following = bool(cu and await db.concept_follows.find_one({"user_id": str(cu["_id"]), "concept_key": key}))
     return {"concept": {"key": key, "label": concept["label"], "kind": concept["kind"],
-                        "synonyms": concept.get("synonyms", [])}, "items": items, "count": len(items)}
+                        "synonyms": concept.get("synonyms", []), "following": following}, "items": items, "count": len(items)}
 
 
 @api_router.get("/home/collections")
@@ -3354,46 +3375,6 @@ async def ai_describe_media(media_id: str, user: dict = Depends(get_current_user
     await db.media.update_one({"_id": ObjectId(media_id)},
                               {"$set": {"description": desc, "ai_description": desc}})
     return {"ok": True, "description": desc}
-
-class AiChatReq(BaseModel):
-    session_id: Optional[str] = None
-    message: str
-
-@api_router.post("/ai/chat")
-async def ai_chat(req: AiChatReq, user: dict = Depends(get_current_user)):
-    """Streaming (SSE) multi-turn assistant. Persists history per user+session."""
-    if not (req.message or "").strip():
-        raise HTTPException(status_code=400, detail="Say something first")
-    sid = (req.session_id or uuid.uuid4().hex)
-    doc = await db.ai_chats.find_one({"session_id": sid, "user_id": str(user["_id"])})
-    history = (doc or {}).get("messages", [])
-
-    async def gen():
-        yield f"data: {json.dumps({'session_id': sid})}\n\n"
-        full = ""
-        async for chunk in gemini_features.chat_stream(req.message, history):
-            full += chunk
-            yield f"data: {json.dumps({'delta': chunk})}\n\n"
-        now = datetime.now(timezone.utc).isoformat()
-        msgs = history + [
-            {"role": "user", "content": req.message.strip()[:4000], "ts": now},
-            {"role": "assistant", "content": full, "ts": now},
-        ]
-        await db.ai_chats.update_one(
-            {"session_id": sid, "user_id": str(user["_id"])},
-            {"$set": {"messages": msgs[-50:], "updated_at": now},
-             "$setOnInsert": {"created_at": now}},
-            upsert=True)
-        yield f"data: {json.dumps({'done': True})}\n\n"
-
-    return StreamingResponse(gen(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-                                      "Connection": "keep-alive"})
-
-@api_router.get("/ai/chat/{session_id}")
-async def ai_chat_history(session_id: str, user: dict = Depends(get_current_user)):
-    doc = await db.ai_chats.find_one({"session_id": session_id, "user_id": str(user["_id"])})
-    return {"session_id": session_id, "messages": (doc or {}).get("messages", [])}
 
 class AiImageReq(BaseModel):
     prompt: str
@@ -3659,6 +3640,8 @@ async def get_media(media_id: str, request: Request):
         liked = bool(await db.likes.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
         saved = bool(await db.saved.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
     s = serialize_media(m, author=author, liked=liked, saved=saved)
+    if cu:
+        s["reblogged"] = bool(await db.reblogs.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
     s["views"] = m.get("views", 0) + 1
     s["url"] = media_url(m["storage_path"])
     if author:
@@ -3949,7 +3932,9 @@ async def track_view(media_id: str, req: ViewReq, request: Request):
 async def get_comments(media_id: str, request: Request):
     cu = await optional_user(request)
     uid = str(cu["_id"]) if cu else None
+    blocked = await _blocked_pair_ids(uid) if uid else set()
     rows = await db.comments.find({"media_id": media_id}).sort([("created_at", -1)]).to_list(1000)
+    rows = [r for r in rows if r.get("user_id") not in blocked]
     out = [{
         "id": str(r["_id"]),
         "text": r["text"],
@@ -4310,6 +4295,273 @@ async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
         await create_notification(user_id, "follow", user, text="started following you")
     followers = await db.follows.count_documents({"following_id": user_id})
     return {"following": following, "followers": followers}
+
+# ---------------------------------------------------------------------------
+# Reblogs · notes · blocks · reports · concept-follows · scheduling · spotlight
+# ---------------------------------------------------------------------------
+class ReblogReq(BaseModel):
+    note: Optional[str] = Field(default="", max_length=500)
+
+class ReportReq(BaseModel):
+    target_type: str = Field(pattern="^(media|comment|user)$")
+    target_id: str
+    reason: str = Field(min_length=3, max_length=600)
+
+class BulkTagReq(BaseModel):
+    ids: List[str] = Field(default_factory=list)
+    add_tags: Optional[str] = ""
+    make_public: bool = False
+
+class ScheduleReq(BaseModel):
+    publish_at: str  # ISO datetime; post stays a private draft until then
+
+def _mini_user(u: dict) -> dict:
+    return {"id": str(u["_id"]), "username": u.get("username"),
+            "display_name": u.get("display_name") or u.get("username"),
+            "avatar_url": u.get("avatar_url"), "verified": is_verified(u)}
+
+@api_router.post("/media/{media_id}/reblog")
+async def toggle_reblog(media_id: str, req: Optional[ReblogReq] = None, user: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    uid = str(user["_id"])
+    existing = await db.reblogs.find_one({"user_id": uid, "media_id": media_id})
+    if existing:
+        await db.reblogs.delete_one({"_id": existing["_id"]})
+        await db.media.update_one({"_id": m["_id"]}, {"$inc": {"reblogs_count": -1}})
+        reblogged = False
+    else:
+        await db.reblogs.insert_one({"user_id": uid, "media_id": media_id, "author_id": m.get("author_id"),
+                                     "note": (req.note if req else "").strip(),
+                                     "created_at": datetime.now(timezone.utc).isoformat()})
+        await db.media.update_one({"_id": m["_id"]}, {"$inc": {"reblogs_count": 1}})
+        reblogged = True
+        await create_notification(m.get("author_id"), "reblog", user, media_id=media_id, text="reblogged your post")
+    fresh = await db.media.find_one({"_id": m["_id"]})
+    return {"reblogged": reblogged, "reblogs_count": max(0, fresh.get("reblogs_count", 0))}
+
+@api_router.get("/users/{username}/reblogs")
+async def user_reblogs(username: str, request: Request):
+    u = await db.users.find_one({"username": username.lower()})
+    if not u:
+        raise HTTPException(status_code=404, detail="User not found")
+    rows = await db.reblogs.find({"user_id": str(u["_id"])}).sort("created_at", -1).limit(60).to_list(60)
+    docs = await _media_by_ids([r["media_id"] for r in rows])
+    cu = await optional_user(request)
+    return await _attach_liked(docs, cu)
+
+@api_router.get("/media/{media_id}/notes")
+async def media_notes(media_id: str):
+    likes = await db.likes.find({"media_id": media_id}).sort("_id", -1).limit(60).to_list(60)
+    rebs = await db.reblogs.find({"media_id": media_id}).sort("created_at", -1).limit(60).to_list(60)
+    comments_count = await db.comments.count_documents({"media_id": media_id})
+    uids = {ObjectId(x["user_id"]) for x in (likes + rebs) if ObjectId.is_valid(x.get("user_id", ""))}
+    users = {str(u["_id"]): u for u in await db.users.find({"_id": {"$in": list(uids)}}).to_list(len(uids) or 1)}
+    pick = lambda arr: [_mini_user(users[x["user_id"]]) for x in arr if x.get("user_id") in users]
+    return {"likes": pick(likes), "reblogs": pick(rebs), "comments_count": comments_count,
+            "likes_count": len(likes), "reblogs_count": len(rebs)}
+
+@api_router.post("/users/{user_id}/block")
+async def toggle_block(user_id: str, user: dict = Depends(get_current_user)):
+    if user_id == str(user["_id"]):
+        raise HTTPException(status_code=400, detail="You can't block yourself")
+    if not await db.users.find_one({"_id": ObjectId(user_id)} if ObjectId.is_valid(user_id) else {"_id": None}):
+        raise HTTPException(status_code=404, detail="User not found")
+    uid = str(user["_id"])
+    existing = await db.blocks.find_one({"user_id": uid, "blocked_id": user_id})
+    if existing:
+        await db.blocks.delete_one({"_id": existing["_id"]})
+        return {"blocked": False}
+    await db.blocks.insert_one({"user_id": uid, "blocked_id": user_id,
+                                "created_at": datetime.now(timezone.utc).isoformat()})
+    # stop following each other once blocked
+    await db.follows.delete_many({"$or": [
+        {"follower_id": uid, "following_id": user_id},
+        {"follower_id": user_id, "following_id": uid}]})
+    return {"blocked": True}
+
+@api_router.get("/me/blocks")
+async def my_blocks(user: dict = Depends(get_current_user)):
+    rows = await db.blocks.find({"user_id": str(user["_id"])}).to_list(1000)
+    ids = [ObjectId(r["blocked_id"]) for r in rows if ObjectId.is_valid(r["blocked_id"])]
+    users = await db.users.find({"_id": {"$in": ids}}).to_list(len(ids) or 1)
+    return [_mini_user(u) for u in users]
+
+@api_router.post("/report")
+async def create_report(req: ReportReq, user: dict = Depends(get_current_user)):
+    await db.reports.insert_one({
+        "reporter_id": str(user["_id"]), "reporter_username": user.get("username"),
+        "target_type": req.target_type, "target_id": req.target_id,
+        "reason": req.reason.strip(), "status": "open",
+        "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"ok": True}
+
+@api_router.get("/admin/reports")
+async def admin_reports(status: str = "open", admin: dict = Depends(require_admin)):
+    q = {"status": status} if status in ("open", "resolved") else {}
+    rows = await db.reports.find(q).sort("created_at", -1).limit(200).to_list(200)
+    out = []
+    for r in rows:
+        item = {"id": str(r["_id"]), "target_type": r["target_type"], "target_id": r["target_id"],
+                "reason": r.get("reason", ""), "status": r.get("status"), "created_at": r.get("created_at"),
+                "reporter_username": r.get("reporter_username"), "preview": None}
+        if r["target_type"] == "media" and ObjectId.is_valid(r["target_id"]):
+            md = await db.media.find_one({"_id": ObjectId(r["target_id"])})
+            if md:
+                item["preview"] = {"title": md.get("title"), "thumb_url": media_url(md["thumb_path"]) if md.get("thumb_path") else None,
+                                   "hidden": md.get("hidden", False), "author_username": md.get("author_username")}
+        out.append(item)
+    return out
+
+@api_router.post("/admin/reports/{rid}/resolve")
+async def resolve_report(rid: str, req: BoolReq, admin: dict = Depends(require_admin)):
+    """value=True also hides the reported media."""
+    if not ObjectId.is_valid(rid):
+        raise HTTPException(status_code=404, detail="Not found")
+    r = await db.reports.find_one({"_id": ObjectId(rid)})
+    if not r:
+        raise HTTPException(status_code=404, detail="Not found")
+    if req.value and r["target_type"] == "media" and ObjectId.is_valid(r["target_id"]):
+        await db.media.update_one({"_id": ObjectId(r["target_id"])}, {"$set": {"hidden": True}})
+    await db.reports.update_one({"_id": r["_id"]}, {"$set": {"status": "resolved",
+                                 "resolved_by": str(admin["_id"]), "resolved_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True}
+
+@api_router.get("/admin/reports/count")
+async def admin_reports_count(admin: dict = Depends(require_admin)):
+    return {"open": await db.reports.count_documents({"status": "open"})}
+
+@api_router.post("/concepts/{key}/follow")
+async def toggle_concept_follow(key: str, user: dict = Depends(get_current_user)):
+    uid = str(user["_id"])
+    existing = await db.concept_follows.find_one({"user_id": uid, "concept_key": key})
+    if existing:
+        await db.concept_follows.delete_one({"_id": existing["_id"]})
+        return {"following": False}
+    if not await db.ksi_concepts.find_one({"_id": key}):
+        raise HTTPException(status_code=404, detail="Concept not found")
+    await db.concept_follows.insert_one({"user_id": uid, "concept_key": key,
+                                         "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"following": True}
+
+@api_router.get("/me/concept-follows")
+async def my_concept_follows(user: dict = Depends(get_current_user)):
+    rows = await db.concept_follows.find({"user_id": str(user["_id"])}).to_list(200)
+    keys = [r["concept_key"] for r in rows]
+    cons = await db.ksi_concepts.find({"_id": {"$in": keys}}).to_list(len(keys) or 1)
+    return [{"key": c["_id"], "label": c["label"], "kind": c["kind"]} for c in cons]
+
+@api_router.post("/media/{media_id}/schedule")
+async def schedule_media(media_id: str, req: ScheduleReq, user: dict = Depends(get_current_user)):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    m = await db.media.find_one({"_id": ObjectId(media_id)})
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": True, "publish_at": req.publish_at}})
+    return {"ok": True, "publish_at": req.publish_at}
+
+@api_router.post("/media/bulk")
+async def bulk_edit_media(req: BulkTagReq, user: dict = Depends(get_current_user)):
+    add = [t.strip().lower() for t in (req.add_tags or "").split(",") if t.strip()]
+    oids = [ObjectId(i) for i in req.ids if ObjectId.is_valid(i)]
+    owner_q = {} if user.get("role") in ("admin", "moderator") else {"author_id": str(user["_id"])}
+    updated = 0
+    for oid in oids:
+        update = {}
+        if req.make_public:
+            update["$set"] = {"is_private": False}
+        if add:
+            update.setdefault("$addToSet", {})["tags"] = {"$each": add}
+        if not update:
+            continue
+        res = await db.media.update_one({"_id": oid, **owner_q}, update)
+        updated += res.modified_count
+    return {"updated": updated}
+
+@api_router.get("/spotlight/verified")
+async def verified_spotlight(request: Request, limit: int = 8):
+    users = await db.users.find({"$or": [{"verified": True}, {"role": {"$in": ["admin", "moderator"]}}],
+                                 "banned": {"$ne": True}}).limit(limit).to_list(limit)
+    out = []
+    for u in users:
+        docs = await db.media.find({"author_id": str(u["_id"]), "is_deleted": {"$ne": True},
+                                    "is_private": {"$ne": True}, "hidden": {"$ne": True}}
+                                   ).sort("created_at", -1).limit(4).to_list(4)
+        if not docs:
+            continue
+        thumbs = [media_url(d["thumb_path"]) if d.get("thumb_path") else media_url(d["storage_path"]) for d in docs]
+        out.append({**_mini_user(u),
+                    "post_count": await db.media.count_documents({"author_id": str(u["_id"]), "is_deleted": {"$ne": True}}),
+                    "thumbs": thumbs})
+    return out
+
+# ---------------------------------------------------------------------------
+# Scheduled cron webhooks (draft publishing + weekly digest)
+# ---------------------------------------------------------------------------
+def _cron_authed(request: Request) -> bool:
+    import hmac
+    secret = os.environ.get("WEBHOOK_CRON_SECRET", "")
+    auth = request.headers.get("authorization", "")
+    token = auth[7:] if auth.lower().startswith("bearer ") else ""
+    return bool(secret) and hmac.compare_digest(token, secret)
+
+async def _publish_due_drafts():
+    now = datetime.now(timezone.utc).isoformat()
+    due = await db.media.find({"is_private": True, "publish_at": {"$ne": None, "$lte": now}}).to_list(500)
+    for m in due:
+        await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": False}, "$unset": {"publish_at": ""}})
+        fresh = await db.media.find_one({"_id": m["_id"]})
+        author = await db.users.find_one({"_id": ObjectId(m["author_id"])}) if ObjectId.is_valid(m.get("author_id", "")) else None
+        if author:
+            await _sync_post_people(fresh, author)
+
+async def _send_weekly_digest():
+    if not RESEND_API_KEY:
+        return
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    top = await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True},
+                               "created_at": {"$gte": since}}).sort([("likes_count", -1), ("views", -1)]).limit(6).to_list(6)
+    if not top:
+        return
+    base = (os.environ.get("PUBLIC_APP_URL") or "https://kinkvault.online").rstrip("/")
+    cards = "".join(
+        f'<a href="{base}/media/{str(m["_id"])}" style="display:block;color:#F1F5F9;text-decoration:none;'
+        f'background:#182132;border:1px solid #243049;border-radius:10px;padding:14px;margin:8px 0;">'
+        f'<strong>{(m.get("title") or "Untitled")[:80]}</strong></a>' for m in top)
+    html = (f'<div style="font-family:sans-serif;max-width:560px;margin:auto;background:#0B101D;padding:24px;">'
+            f'<h2 style="color:#0066FF;">This week on KinkVault</h2>'
+            f'<p style="color:#94A3B8;">The most-loved additions to the archive this week.</p>{cards}'
+            f'<p style="color:#64748B;font-size:12px;margin-top:20px;">You get this because you have a KinkVault account · 18+</p></div>')
+    recipients = await db.users.find({"email_verified": True, "digest_opt_out": {"$ne": True}},
+                                     {"email": 1}).limit(2000).to_list(2000)
+    for u in recipients:
+        try:
+            resend.Emails.send({"from": "KinkVault <digest@kinkvault.online>", "to": [u["email"]],
+                                "subject": "This week on KinkVault", "html": html})
+        except Exception as e:
+            logger.warning(f"digest send failed: {e}")
+
+@api_router.post("/cron/publish-scheduled")
+async def cron_publish_scheduled(request: Request, background_tasks: BackgroundTasks):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    if not _cron_authed(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    background_tasks.add_task(_publish_due_drafts)
+    return {"ok": True}
+
+@api_router.post("/cron/weekly-digest")
+async def cron_weekly_digest(request: Request, background_tasks: BackgroundTasks):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    if not _cron_authed(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    background_tasks.add_task(_send_weekly_digest)
+    return {"ok": True}
 
 # ---------------------------------------------------------------------------
 # Admin & Moderation suite
@@ -5573,45 +5825,121 @@ def _create_backfill_job(kind: str, total: int, mode: str = "fast") -> str:
     })
     return job_id
 
-def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0):
-    """Run `worker(item)->bool` over payload, tracking live progress + the list of
-    skipped (failed) items in the backfill_jobs doc.
-    - Fast mode: parallel via ThreadPoolExecutor.
-    - Overnight/paced mode (pace_seconds>0 or max_workers<=1): strictly sequential with a
-      delay between items to stay well under the LLM proxy's rate limit."""
+BACKFILL_MAX_RETRY_ROUNDS = 12
+_PERM = "PERM:"
+
+def _ai_reason(e: Exception) -> str:
+    s = str(e)
+    low = s.lower()
+    if "per day" in low or "free_tier" in low or "free tier" in low:
+        return "Gemini free-tier daily limit reached — enable billing on your Gemini key"
+    if "429" in low or "resource_exhausted" in low or "quota" in low:
+        return "Gemini rate limit / quota reached"
+    if "timeout" in low or "deadline" in low:
+        return "Gemini timed out"
+    if any(k in low for k in ("503", "500", "502", "504", "unavailable", "overloaded")):
+        return "Gemini temporarily unavailable"
+    if "api key" in low or "permission" in low or "403" in low or "401" in low:
+        return "Gemini key rejected — check GEMINI_API_KEY"
+    if "nosuchkey" in low or "404" in low or "not found" in low:
+        return _PERM + "original file missing in storage"
+    if "cannot identify image" in low or "unidentifiedimage" in low:
+        return _PERM + "unsupported or corrupt image file"
+    return s[:200] or "processing failed"
+
+def _job_cancelled(sync, job_id: str) -> bool:
+    j = sync.backfill_jobs.find_one({"job_id": job_id}, {"cancel": 1})
+    return bool(j and j.get("cancel"))
+
+def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0, auto_retry: bool = False):
+    """Run worker(item) -> True | reason over payload with live progress. With auto_retry,
+    transient failures are re-tried in rounds (growing delay) until they succeed, a permanent
+    reason appears, the round cap is reached, or an admin presses Stop (cancel flag)."""
     from concurrent.futures import ThreadPoolExecutor
+    import threading
     import time as _t
     sync = sync_db()
-    def one(m):
-        ok, reason = False, "processing failed"
+    lock = threading.Lock()
+    retry_q = []
+    hint = {"wait": 0}
+
+    def attempt(m):
         try:
             r = worker(m)
             if r is True:
-                ok = True
-            else:
-                reason = str(r) if r else "processing failed"
+                return True, ""
+            return False, str(r) if r else "processing failed"
         except Exception as e:
-            reason = str(e)[:200]
             logger.error(f"Backfill item failed {m.get('id')}: {e}")
-        upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1},
-               "$set": {"updated_at": datetime.now(timezone.utc)}}
-        if not ok:
-            upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
-                                        "media_type": m.get("media_type", "image"), "reason": reason}}
-        sync.backfill_jobs.update_one({"job_id": job_id}, upd)
-    try:
-        if pace_seconds > 0 or max_workers <= 1:
-            for m in payload:
-                one(m)
-                if pace_seconds > 0:
-                    _t.sleep(pace_seconds)
+            mm = re.search(r"retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)?s", str(e))
+            if mm:
+                secs = int(mm.group(1) or 0) * 3600 + int(mm.group(2) or 0) * 60 + float(mm.group(3) or 0)
+                hint["wait"] = max(hint["wait"], min(int(secs) + 15, 3 * 3600))
+            return False, _ai_reason(e)
+
+    def one(m, rnd):
+        if _job_cancelled(sync, job_id):
+            return
+        ok, reason = attempt(m)
+        permanent = reason.startswith(_PERM)
+        reason = reason[len(_PERM):] if permanent else reason
+        now = datetime.now(timezone.utc)
+        if rnd == 0:
+            upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1}, "$set": {"updated_at": now}}
+            if not ok:
+                upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
+                                            "media_type": m.get("media_type", "image"), "reason": reason,
+                                            "attempts": 1, "permanent": permanent}}
+            sync.backfill_jobs.update_one({"job_id": job_id}, upd)
+        elif ok:
+            sync.backfill_jobs.update_one({"job_id": job_id}, {
+                "$inc": {"failed": -1, "recovered": 1}, "$pull": {"skipped": {"id": m["id"]}},
+                "$set": {"updated_at": now}})
         else:
-            with ThreadPoolExecutor(max_workers=max_workers) as ex:
-                list(ex.map(one, payload))
+            sync.backfill_jobs.update_one({"job_id": job_id, "skipped.id": m["id"]}, {
+                "$set": {"skipped.$.reason": reason, "skipped.$.permanent": permanent, "updated_at": now},
+                "$inc": {"skipped.$.attempts": 1}})
+        if not ok and not permanent:
+            with lock:
+                retry_q.append(m)
+
+    def run_pass(items, rnd, workers, pace):
+        if pace > 0 or workers <= 1:
+            for m in items:
+                if _job_cancelled(sync, job_id):
+                    return
+                one(m, rnd)
+                if pace > 0:
+                    _t.sleep(pace)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                list(ex.map(lambda m: one(m, rnd), items))
+
+    try:
+        run_pass(payload, 0, max_workers, pace_seconds)
+        rnd = 1
+        while auto_retry and retry_q and rnd <= BACKFILL_MAX_RETRY_ROUNDS and not _job_cancelled(sync, job_id):
+            wait = max(min(30 * rnd, 600), hint["wait"])
+            hint["wait"] = 0
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {
+                "status": "retrying", "retry_round": rnd, "retry_pending": len(retry_q),
+                "next_retry_at": (datetime.now(timezone.utc) + timedelta(seconds=wait)).isoformat()}})
+            for _ in range(int(wait // 3)):
+                if _job_cancelled(sync, job_id):
+                    break
+                _t.sleep(3)
+            if _job_cancelled(sync, job_id):
+                break
+            items = list(retry_q)
+            retry_q.clear()
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "running", "retry_pending": len(items)}})
+            run_pass(items, rnd, 1, max(pace_seconds, 2.0))
+            rnd += 1
     finally:
+        final = "stopped" if _job_cancelled(sync, job_id) else "done"
         sync.backfill_jobs.update_one(
             {"job_id": job_id},
-            {"$set": {"status": "done", "updated_at": datetime.now(timezone.utc)}},
+            {"$set": {"status": final, "retry_pending": 0, "updated_at": datetime.now(timezone.utc)}},
         )
 
 def _thumb_worker(m):
@@ -5627,15 +5955,16 @@ def _ai_worker(m):
     if not object_exists(m["storage_path"]):
         return "original file missing in storage"
     ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-    analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext)
-    doc = sync_db().media.find_one({"_id": ObjectId(m["id"])}, {"ai_analyzed": 1})
-    if doc and doc.get("ai_analyzed"):
-        return True
-    return "could not read a frame to analyze"
+    if not own_gemini.enabled():
+        return "GEMINI_API_KEY is not set"
+    res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
+    if res is False:
+        return _PERM + "could not read a frame (unreadable or unsupported file)"
+    return True
 
 _BACKFILL_PROJ = {"storage_path": 1, "title": 1, "media_type": 1, "author_id": 1}
 
-def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: int, pace: float):
+def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: int, pace: float, auto_retry: bool = False):
     """Runs in the background: query with a lightweight projection, then process.
     Keeps the triggering HTTP request instant so large libraries never hit a proxy
     (Cloudflare) timeout while loading thousands of full documents."""
@@ -5648,7 +5977,21 @@ def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: i
         sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "done", "total": 0}})
         return
     sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"total": len(payload)}})
-    _run_backfill(job_id, payload, worker, workers, pace)
+    _run_backfill(job_id, payload, worker, workers, pace, auto_retry)
+
+@api_router.post("/admin/backfill-stop/{job_id}")
+async def admin_backfill_stop(job_id: str, staff: dict = Depends(require_staff)):
+    res = await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cancel": True}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"ok": True}
+
+@api_router.get("/admin/backfill-active")
+async def admin_backfill_active(staff: dict = Depends(require_staff)):
+    rows = await db.backfill_jobs.find(
+        {"status": {"$in": ["running", "retrying"]}, "cancel": {"$ne": True}},
+        {"_id": 0, "job_id": 1, "kind": 1}).sort([("created_at", -1)]).limit(10).to_list(10)
+    return rows
 
 @api_router.get("/admin/backfill-status/{job_id}")
 async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff)):
@@ -5685,8 +6028,8 @@ async def admin_backfill_ai(background_tasks: BackgroundTasks, staff: dict = Dep
     total = min(await db.media.count_documents(q), limit)
     job_id = _create_backfill_job("ai-retag" if force else "ai", total, "overnight" if pace else "fast")
     if total:
-        workers = 1 if pace else 3
-        background_tasks.add_task(_fetch_and_backfill, job_id, q, _ai_worker, limit, workers, 2.0 if pace else 0.0)
+        workers = 1 if pace else 2
+        threading.Thread(target=_fetch_and_backfill, args=(job_id, q, _ai_worker, limit, workers, 2.0 if pace else 0.0, True), daemon=True).start()
     return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.get("/admin/ai-missing")
@@ -5715,8 +6058,8 @@ async def admin_backfill_titles(background_tasks: BackgroundTasks, staff: dict =
                for m in docs if _is_generic_title(m.get("title", ""))][:limit]
     job_id = _create_backfill_job("titles", len(payload), "overnight" if pace else "fast")
     if payload:
-        workers = 1 if pace else 3
-        background_tasks.add_task(_run_backfill, job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0)
+        workers = 1 if pace else 2
+        threading.Thread(target=_run_backfill, args=(job_id, payload, _ai_worker, workers, 2.0 if pace else 0.0, True), daemon=True).start()
     return {"ok": True, "queued": len(payload), "job_id": job_id}
 
 # ---------------------------------------------------------------------------
@@ -5894,6 +6237,8 @@ async def create_conversation(req: CreateConvReq, user: dict = Depends(get_curre
         others = [m for m in member_ids if m != me]
         if len(others) != 1:
             raise HTTPException(status_code=400, detail="A direct message needs exactly one other user")
+        if await db.blocks.find_one({"$or": [{"user_id": me, "blocked_id": others[0]}, {"user_id": others[0], "blocked_id": me}]}):
+            raise HTTPException(status_code=403, detail="You can't message this person")
         # dedupe existing dm
         existing = await db.conversations.find_one({
             "type": "dm", "member_ids": {"$all": [me, others[0]], "$size": 2},
@@ -5958,7 +6303,7 @@ async def _post_message(conv: dict, user: dict, text: str, attachment: Optional[
         doc.update(attachment)
     res = await db.messages.insert_one(doc)
     doc["_id"] = res.inserted_id
-    preview = ("📷 Image" if attachment else (text[:60] if text else ""))
+    preview = ("Photo" if attachment else (text[:60] if text else ""))
     await db.conversations.update_one({"_id": conv["_id"]},
                                       {"$set": {"last_message_at": now, "last_message_preview": preview}})
     await db.conv_reads.update_one({"conversation_id": str(conv["_id"]), "user_id": str(user["_id"])},
@@ -5974,7 +6319,15 @@ async def _post_message(conv: dict, user: dict, text: str, attachment: Optional[
 @api_router.post("/conversations/{conv_id}/messages")
 async def send_message(conv_id: str, req: SendMessageReq, user: dict = Depends(get_current_user)):
     conv = await get_member_conv(conv_id, user)
-    return await _post_message(conv, user, req.text.strip())
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message is empty")
+    if conv.get("type") == "dm":
+        me = str(user["_id"])
+        other = next((m for m in conv.get("member_ids", []) if m != me), None)
+        if other and await db.blocks.find_one({"$or": [{"user_id": me, "blocked_id": other}, {"user_id": other, "blocked_id": me}]}):
+            raise HTTPException(status_code=403, detail="You can't message this person")
+    return await _post_message(conv, user, text)
 
 @api_router.post("/conversations/{conv_id}/attachment")
 async def send_attachment(conv_id: str, file: UploadFile = File(...),
@@ -6387,6 +6740,7 @@ async def seed_admin():
 
 @app.on_event("startup")
 async def startup():
+    await db.backfill_jobs.update_many({"status": {"$in": ["running", "retrying"]}}, {"$set": {"status": "stopped", "retry_pending": 0}})
     await db.users.create_index("email", unique=True)
     await db.users.create_index("username", unique=True)
     await db.users.create_index("google_sub", unique=True, sparse=True)
@@ -6410,6 +6764,12 @@ async def startup():
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.comments.create_index([("media_id", 1), ("parent_id", 1)])
     await db.saved.create_index([("user_id", 1), ("media_id", 1)], unique=True)
+    await db.reblogs.create_index([("user_id", 1), ("media_id", 1)], unique=True)
+    await db.reblogs.create_index([("user_id", 1), ("created_at", -1)])
+    await db.blocks.create_index([("user_id", 1), ("blocked_id", 1)], unique=True)
+    await db.reports.create_index([("status", 1), ("created_at", -1)])
+    await db.concept_follows.create_index([("user_id", 1), ("concept_key", 1)], unique=True)
+    await db.media.create_index([("is_private", 1), ("publish_at", 1)])
     await db.password_resets.create_index("token_hash")
     await db.email_verifications.create_index("token_hash")
     await db.stories.create_index([("status", 1), ("created_at", -1)])
@@ -6487,7 +6847,6 @@ _RATE_RULES = [
     ("/api/auth/register", (5, 3600)),
     ("/api/auth/forgot-password", (5, 3600)),
     ("/api/ai/generate-image", (30, 3600)),
-    ("/api/ai/chat", (60, 3600)),
     ("/api/ai/search", (60, 600)),
     ("/api/scrape/", (60, 600)),
 ]

@@ -1,0 +1,15 @@
+crons:
+  - name: publish-scheduled
+    description: "Publishes drafts whose scheduled time has arrived (every 15 min)"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/publish-scheduled"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: weekly-digest
+    description: "Emails the weekly For You digest to members on Sundays at 4pm UTC"
+    cron: "0 16 * * 0"
+    endpoint: "{{BASE_URL}}/api/cron/weekly-digest"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

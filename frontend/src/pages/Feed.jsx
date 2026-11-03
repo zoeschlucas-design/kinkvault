@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import api, { avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
+import { VerifiedSpotlight } from "../components/VerifiedSpotlight";
 import { RightRail } from "../components/Layout";
 import { Loader2, ImagePlus, Link2, Sparkles, Compass, BookOpen } from "lucide-react";
 
@@ -138,6 +139,7 @@ export default function Feed() {
           </div>
 
           <Composer />
+          <VerifiedSpotlight />
 
           {loading ? (
             <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>

@@ -31,10 +31,13 @@ _RETRY_MARKERS = ("429", "500", "502", "503", "504", "resource_exhausted",
 
 
 def _is_transient(err: Exception) -> bool:
-    return any(m in str(err).lower() for m in _RETRY_MARKERS)
+    low = str(err).lower()
+    if "perday" in low or "per day" in low:
+        return False
+    return any(m in low for m in _RETRY_MARKERS)
 
 
-def _retry(fn, *, tries: int = 3, base: float = 1.2):
+def _retry(fn, *, tries: int = 4, base: float = 2.5):
     """Run fn() with exponential backoff on transient Gemini errors."""
     last = None
     for attempt in range(tries):

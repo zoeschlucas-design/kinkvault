@@ -12,23 +12,31 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Switch } from "../components/ui/switch";
-import TabDropdown from "../components/TabDropdown";
+import { AdminNav } from "../components/AdminNav";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { VerificationQueue } from "../components/VerificationQueue";
 
-const TABS = [
-  { id: "overview", label: "Overview", icon: Layers },
-  { id: "insights", label: "Insights", icon: BarChart3 },
-  { id: "content", label: "Content", icon: Film },
-  { id: "duplicates", label: "Duplicates", icon: Files },
-  { id: "members", label: "Members", icon: Users },
-  { id: "upscale", label: "Upscale", icon: Wand2 },
-  { id: "import", label: "Import", icon: Download },
-  { id: "ksi", label: "KSI", icon: Network },
-  { id: "safety", label: "Safety", icon: ShieldCheck, adminOnly: true },
-  { id: "system", label: "System", icon: Activity },
+const NAV_GROUPS = [
+  { label: "Dashboard", tabs: [
+    { id: "overview", label: "Overview", icon: Layers },
+    { id: "insights", label: "Insights", icon: BarChart3 },
+  ] },
+  { label: "Library", tabs: [
+    { id: "content", label: "Content & AI", icon: Film },
+    { id: "duplicates", label: "Duplicates", icon: Files },
+    { id: "upscale", label: "Upscale", icon: Wand2 },
+    { id: "import", label: "Import", icon: Download },
+  ] },
+  { label: "Community", tabs: [
+    { id: "members", label: "Members", icon: Users },
+    { id: "safety", label: "Safety", icon: ShieldCheck, adminOnly: true },
+  ] },
+  { label: "Platform", tabs: [
+    { id: "ksi", label: "Search index", icon: Network },
+    { id: "system", label: "System", icon: Activity },
+  ] },
 ];
 
 export default function Admin() {
@@ -39,18 +47,20 @@ export default function Admin() {
 
   useEffect(() => { api.get("/admin/stats").then(({ data }) => setStats(data)).catch(() => {}); }, []);
 
+  const groups = NAV_GROUPS.map((g) => ({ ...g, tabs: g.tabs.filter((t) => !t.adminOnly || isAdmin) })).filter((g) => g.tabs.length);
+  const current = groups.flatMap((g) => g.tabs).find((t) => t.id === tab);
+
   return (
     <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-12">
-      <div className="flex items-center gap-3 mb-1">
-        <Shield className="text-[#0066FF]" size={28} />
-        <h1 className="font-heading text-4xl uppercase tracking-tighter text-white">{isAdmin ? "Admin" : "Mod"} <span className="text-[#0066FF]">Control</span></h1>
-      </div>
-      <p className="text-[#A1A1AA] text-sm mb-8">{isAdmin ? "Full platform control & moderation." : "Content moderation tools."}</p>
-
-      <div className="mb-8" data-testid="admin-tabs">
-        <TabDropdown tabs={TABS.filter((t) => !t.adminOnly || isAdmin)} value={tab} onChange={setTab} testid="admin-tab" />
+      <div className="flex items-center gap-3 mb-6">
+        <Shield className="text-[#0066FF]" size={24} />
+        <h1 className="font-heading text-2xl sm:text-3xl tracking-tight text-white">{isAdmin ? "Admin" : "Moderation"}</h1>
+        {current && <span className="text-[#64748B] text-sm" data-testid="admin-current-section">/ {current.label}</span>}
       </div>
 
+      <div className="flex flex-col md:flex-row gap-6" data-testid="admin-tabs">
+        <AdminNav groups={groups} value={tab} onChange={setTab} />
+        <main className="flex-1 min-w-0">
       {tab === "overview" && <Overview stats={stats} />}
       {tab === "insights" && <InsightsPanel />}
       {tab === "content" && <Content />}
@@ -61,6 +71,8 @@ export default function Admin() {
       {tab === "ksi" && <KsiPanel />}
       {tab === "safety" && isAdmin && <SafetyPanel />}
       {tab === "system" && <SystemPanel />}
+        </main>
+      </div>
     </div>
   );
 }
@@ -82,7 +94,7 @@ function Overview({ stats }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
       {cards.map((c) => (
-        <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-[#1C1C1F] bg-[#0A0A0A] p-5">
+        <div key={c.label} data-testid={`stat-${c.label.toLowerCase()}`} className="border border-white/10 bg-[#182132] rounded-xl p-5">
           <c.icon className="text-[#0066FF] mb-3" size={20} />
           <p className="font-heading text-4xl text-white leading-none">{c.value ?? 0}</p>
           <p className="font-mono text-[10px] text-[#52525B] uppercase tracking-wider mt-1">{c.label}</p>
@@ -212,14 +224,18 @@ function Content() {
       try {
         const { data } = await api.get(`/admin/backfill-status/${jobId}`);
         fails = 0;
-        setJobProgress((p) => ({ ...p, [kind]: { total: data.total, processed: data.processed, failed: data.failed } }));
-        if (data.status === "done") {
+        setJobProgress((p) => ({ ...p, [kind]: { jobId, total: data.total, processed: data.processed, failed: data.failed, status: p[kind]?.status === "stopping" && data.status !== "stopped" ? "stopping" : data.status, retryRound: data.retry_round, retryPending: data.retry_pending, nextRetryAt: data.next_retry_at, reason: data.skipped?.[0]?.reason } }));
+        if (data.skipped?.length) setSkippedItems((s) => ({ ...s, [kind]: data.skipped }));
+        if (data.status === "done" || data.status === "stopped") {
           clearInterval(iv);
           setActive(false);
           loadMissing();
           load();
           const ok = data.processed - data.failed;
-          if (data.failed > 0) {
+          if (data.status === "stopped") {
+            setSkippedItems((s) => ({ ...s, [kind]: data.skipped || [] }));
+            toast.info(`${label} stopped — ${ok} done`);
+          } else if (data.failed > 0) {
             setSkippedItems((s) => ({ ...s, [kind]: data.skipped || [] }));
             toast.info(`${label}: ${ok} done · ${data.failed} skipped — click "View skipped" to see which.`);
           } else {
@@ -234,6 +250,32 @@ function Content() {
         if (fails >= 8) { clearInterval(iv); setActive(false); }
       }
     }, 4000);
+  };
+
+  const SETTERS = { ai: setAiBackfilling, titles: setTitleBackfilling, thumbs: setBackfilling };
+  const KIND_MAP = { ai: "ai", "ai-retag": "ai", titles: "titles", thumbnails: "thumbs" };
+  const RESUME_LABELS = { ai: "AI tagging", titles: "AI names", thumbs: "Thumbnails" };
+  useEffect(() => {
+    api.get("/admin/backfill-active").then(({ data }) => {
+      data.forEach((j) => {
+        const k = KIND_MAP[j.kind];
+        if (!k) return;
+        SETTERS[k](true);
+        setJobProgress((p) => ({ ...p, [k]: { jobId: j.job_id, total: 0, processed: 0, failed: 0 } }));
+        pollJob(j.job_id, k, SETTERS[k], RESUME_LABELS[k]);
+      });
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const stopJob = async (kind) => {
+    const id = jobProgress[kind]?.jobId;
+    if (!id) return;
+    try {
+      await api.post(`/admin/backfill-stop/${id}`);
+      setJobProgress((p) => ({ ...p, [kind]: { ...p[kind], status: "stopping" } }));
+      toast.success("Stopping…");
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
   };
 
   const startJob = async (endpoint, kind, setActive, label, noneMsg, extra = {}) => {
@@ -254,7 +296,7 @@ function Content() {
         return;
       }
       toast.success(`${label}: processing ${data.queued} item(s) in the background${overnight ? " (overnight mode — slow & steady)" : ""}…`);
-      setJobProgress((p) => ({ ...p, [kind]: { total: data.queued, processed: 0, failed: 0 } }));
+      setJobProgress((p) => ({ ...p, [kind]: { jobId: data.job_id, total: data.queued, processed: 0, failed: 0 } }));
       pollJob(data.job_id, kind, setActive, label);
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail));
@@ -283,8 +325,8 @@ function Content() {
 
   const [purgingSkipped, setPurgingSkipped] = useState(false);
   const deleteAllSkipped = async (kind) => {
-    const ids = (skippedItems[kind] || []).map((it) => it.id);
-    if (ids.length === 0) return;
+    const ids = (skippedItems[kind] || []).filter((it) => it.permanent || kind === "thumbs").map((it) => it.id);
+    if (ids.length === 0) return toast.info("None of these are broken files — they'll be retried");
     if (!window.confirm(`Permanently remove all ${ids.length} skipped/corrupt file${ids.length === 1 ? "" : "s"}? This cannot be undone.`)) return;
     setPurgingSkipped(true);
     try {
@@ -313,6 +355,7 @@ function Content() {
           { key: "titles", active: titleBackfilling, prog: jobProgress.titles, label: "AI names", color: "#0ea5e9" },
           { key: "thumbs", active: backfilling, prog: jobProgress.thumbs, label: "Thumbnails", color: "#0066FF" },
         ].filter((j) => j.active)}
+        onStop={stopJob}
       />
       <div className="flex flex-wrap items-center gap-3 mb-5">
         <div className="relative flex-1 min-w-[200px] max-w-md">
@@ -398,8 +441,7 @@ function Content() {
             </DialogTitle>
           </DialogHeader>
           <p className="text-[#A1A1AA] text-sm">
-            These files couldn't be processed — usually a corrupt upload or a format that can't be read.
-            Open one to review or re-upload it. Re-running the job will retry them automatically.
+            "Retrying" items hit a temporary AI limit and are retried automatically. Only "Broken" items can be removed.
           </p>
           <div className="max-h-[52vh] overflow-y-auto custom-scrollbar divide-y divide-[#1C1C1F] -mx-1 px-1">
             {(skippedItems[skipModal] || []).map((it) => (
@@ -407,7 +449,7 @@ function Content() {
                 <div className="min-w-0">
                   <p className="text-sm text-[#FFFFFF] truncate">{it.title || "Untitled"}</p>
                   <p className="text-[11px] text-[#52525B] font-mono truncate">{it.media_type} · {it.id}</p>
-                  {it.reason && <p className="text-[11px] text-[#F1A817] truncate">{it.reason}</p>}
+                  {it.reason && <p className="text-[11px] text-[#F1A817] truncate" title={it.reason}>{it.permanent ? "Broken" : `Retrying (${it.attempts || 1} tries)`} · {it.reason}</p>}
                 </div>
                 <Link to={`/media/${it.id}`} target="_blank" rel="noreferrer" className="shrink-0 flex items-center gap-1 text-[#4599FF] text-xs hover:underline">
                   <ExternalLink size={13} /> Open
@@ -424,7 +466,7 @@ function Content() {
                 disabled={purgingSkipped}
                 className="flex items-center gap-2 bg-[#E60023] hover:bg-[#ff1a3d] disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 rounded-md transition-colors"
               >
-                {purgingSkipped ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Remove all skipped files
+                {purgingSkipped ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />} Remove broken files
               </button>
             </div>
           )}
@@ -727,7 +769,15 @@ function Members({ isAdmin, currentUserId }) {
 }
 
 
-function BackfillProgress({ jobs }) {
+function retryLabel(p) {
+  if (p.status === "stopping") return "Stopping…";
+  if (p.status !== "retrying") return null;
+  const secs = p.nextRetryAt ? Math.max(0, Math.round((new Date(p.nextRetryAt) - Date.now()) / 1000)) : 0;
+  const when = secs > 3600 ? `${Math.floor(secs / 3600)}h ${Math.round((secs % 3600) / 60)}m` : secs > 60 ? `${Math.round(secs / 60)}m` : `${secs}s`;
+  return `Retry #${p.retryRound} of ${p.retryPending} in ${when}`;
+}
+
+function BackfillProgress({ jobs, onStop }) {
   if (!jobs || jobs.length === 0) return null;
   return (
     <div data-testid="backfill-progress-panel" className="fixed bottom-6 right-6 z-[80] w-[320px] max-w-[calc(100vw-2rem)] bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl shadow-[0_12px_28px_rgba(0,0,0,0.5)] p-4 animate-in slide-in-from-bottom-4 fade-in duration-300">
@@ -747,11 +797,15 @@ function BackfillProgress({ jobs }) {
                 <span className="text-[#FFFFFF] font-medium">{j.label}</span>
                 <span className="text-[#A1A1AA] font-mono">
                   {p.processed || 0}/{p.total || 0} · {pct}%
-                  {p.failed > 0 ? <span className="text-[#F1A817]"> · {p.failed} skipped</span> : null}
+                  {p.failed > 0 ? <span className="text-[#F1A817]"> · {p.failed} pending</span> : null}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#020202] overflow-hidden">
-                <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: j.color }} />
+              {retryLabel(p) && <p data-testid={`backfill-retry-${j.key}`} className="text-[11px] text-[#F1A817] mb-1.5">{retryLabel(p)}{p.reason ? ` · ${p.reason}` : ""}</p>}
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-2 rounded-full bg-[#020202] overflow-hidden">
+                  <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: j.color }} />
+                </div>
+                <button data-testid={`backfill-stop-${j.key}`} onClick={() => onStop(j.key)} disabled={!p.jobId || p.status === "stopping"} className="flex items-center gap-1 text-[11px] font-semibold text-[#FF6B6B] hover:text-white disabled:opacity-40"><StopCircle size={14} /> Stop</button>
               </div>
             </div>
           );

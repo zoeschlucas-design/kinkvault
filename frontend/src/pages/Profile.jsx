@@ -4,7 +4,7 @@ import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { VerificationRequest } from "../components/VerificationRequest";
@@ -64,6 +64,16 @@ export default function Profile() {
     if (!user) return;
     const { data } = await api.post(`/users/${profile.id}/follow`);
     setProfile((p) => ({ ...p, is_following: data.following, followers: data.followers }));
+  };
+
+  const [opening, setOpening] = useState(false);
+  const message = async () => {
+    setOpening(true);
+    try {
+      const { data } = await api.post("/conversations", { type: "dm", member_ids: [profile.id] });
+      nav(`/chat/${data.id}`);
+    } catch (e) { toast.error(formatApiError(e.response?.data?.detail)); }
+    finally { setOpening(false); }
   };
 
   const saveProfile = async () => {
@@ -185,9 +195,14 @@ export default function Profile() {
                 </>
               )
             ) : user ? (
-              <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors border ${profile.is_following ? "border-white/10 text-white hover:border-[#0066FF]" : "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]"}`}>
-                {profile.is_following ? <><UserCheck size={15} /> Following</> : <><UserPlus size={15} /> Follow</>}
-              </button>
+              <div className="flex items-center gap-2">
+                <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors border ${profile.is_following ? "border-white/10 text-white hover:border-[#0066FF]" : "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]"}`}>
+                  {profile.is_following ? <><UserCheck size={15} /> Following</> : <><UserPlus size={15} /> Follow</>}
+                </button>
+                <button data-testid="message-btn" onClick={message} disabled={opening} className="flex items-center gap-2 font-semibold text-sm px-5 py-2.5 rounded-lg border border-white/10 text-white hover:border-[#0066FF] transition-colors disabled:opacity-50">
+                  {opening ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />} Message
+                </button>
+              </div>
             ) : null}
           </div>
         </div>

@@ -180,7 +180,12 @@ async def analyze_frames_async(frames: list) -> dict:
     frames = [f for f in frames if f is not None]
     if not frames:
         return {"tags": [], "category": None, "caption": "", "title": ""}
-    results = await asyncio.gather(*[analyze_image_async(f) for f in frames], return_exceptions=True)
+    results = []
+    for f in frames:
+        try:
+            results.append(await analyze_image_async(f))
+        except Exception as e:  # noqa: BLE001
+            results.append(e)
     good = [r for r in results if isinstance(r, dict)]
     if not good:
         # every frame failed (e.g. persistent throttling) — raise so the caller marks the

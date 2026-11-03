@@ -9,6 +9,7 @@ import CommentThread from "./CommentThread";
 import { VerifiedBadge } from "./VerifiedBadge";
 import { MentionText } from "./MentionText";
 import { TaggedPeople } from "./TaggedPeople";
+import { NotesModal, PostMenu, ReblogButton } from "./PostExtras";
 
 function timeAgo(iso) {
   if (!iso) return "";
@@ -26,6 +27,7 @@ export default function PostCard({ item: initial }) {
   const [item, setItem] = useState(initial);
   const [muted, setMuted] = useState(true);
   const [showComments, setShowComments] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const containerRef = useRef(null);
   const videoRef = useRef(null);
   const isVideo = item.media_type === "video";
@@ -113,6 +115,7 @@ export default function PostCard({ item: initial }) {
         >
           <Bookmark size={18} fill={item.saved ? "#00E5FF" : "none"} />
         </button>
+        <PostMenu item={item} />
         </div>
       </div>
 
@@ -179,7 +182,9 @@ export default function PostCard({ item: initial }) {
 
       {/* counts */}
       <div className="flex items-center justify-between px-4 pt-3 pb-1 text-[#52525B] text-[13px]">
-        <span className="flex items-center gap-1">{item.likes_count > 0 && (<><Heart size={13} className="text-[#E60023]" fill="#E60023" /> {item.likes_count}</>)}</span>
+        <button data-testid={`post-notes-${item.id}`} onClick={() => setShowNotes(true)} className="flex items-center gap-1 hover:text-white transition-colors">
+          {(item.likes_count || 0) + (item.reblogs_count || 0)} notes
+        </button>
         <span className="flex items-center gap-3">
           {item.comments_count > 0 && <span>{item.comments_count} comments</span>}
           <span className="flex items-center gap-1"><Eye size={13} /> {item.views}</span>
@@ -194,6 +199,8 @@ export default function PostCard({ item: initial }) {
         <button data-testid={`post-comment-${item.id}`} onClick={() => setShowComments((s) => !s)} className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm ${showComments ? "text-[#4599FF]" : "text-[#A1A1AA]"}`}>
           <MessageCircle size={19} /> Comment
         </button>
+        <ReblogButton item={item} onChange={(c) => setItem((m) => ({ ...m, ...c }))}
+          className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm" />
         <button data-testid={`post-share-${item.id}`} onClick={share} className="flex-1 flex items-center justify-center gap-2 py-2 rounded-md hover:bg-[#141414] transition-colors font-semibold text-sm text-[#A1A1AA]">
           <Share2 size={19} /> Share
         </button>
@@ -204,6 +211,7 @@ export default function PostCard({ item: initial }) {
           <CommentThread mediaId={item.id} onCountChange={changeCount} />
         </div>
       )}
+      <NotesModal mediaId={item.id} open={showNotes} onClose={() => setShowNotes(false)} />
     </article>
   );
 }

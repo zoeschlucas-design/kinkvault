@@ -13,12 +13,14 @@ import { MentionInput } from "../components/MentionInput";
 import { MentionText } from "../components/MentionText";
 import { PeoplePicker } from "../components/PeoplePicker";
 import { TaggedPeople } from "../components/TaggedPeople";
+import { NotesModal, PostMenu, ReblogButton } from "../components/PostExtras";
 
 export default function MediaDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const { user } = useAuth();
   const [media, setMedia] = useState(null);
+  const [showNotes, setShowNotes] = useState(false);
   const [editing, setEditing] = useState(false);
   const [eTitle, setETitle] = useState("");
   const [eDesc, setEDesc] = useState("");
@@ -288,6 +290,9 @@ export default function MediaDetail() {
             <button data-testid="like-btn" onClick={like} className={`flex items-center gap-2 px-4 py-2.5 rounded-full font-heading uppercase tracking-widest text-xs transition-all border ${media.liked ? "bg-[#0066FF] border-[#0066FF] text-white shadow-[0_4px_14px_rgba(0,102,255,0.4)]" : "border-white/10 text-white hover:border-[#0066FF] hover:-translate-y-0.5"}`}>
               <Heart size={15} fill={media.liked ? "white" : "none"} /> {media.likes_count}
             </button>
+            <ReblogButton item={media} testid="reblog-btn" onChange={(c) => setMedia((m) => ({ ...m, ...c }))}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-full border border-white/10 hover:border-[#00E676] text-xs font-heading uppercase tracking-widest transition-colors" />
+            <button data-testid="notes-btn" onClick={() => setShowNotes(true)} className="text-[#A1A1AA] hover:text-white font-mono text-xs">{(media.likes_count || 0) + (media.reblogs_count || 0)} notes</button>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><Eye size={14} /> {media.views}</span>
             {canEdit && (
@@ -299,7 +304,9 @@ export default function MediaDetail() {
             {canEdit && (
               <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#52525B] hover:text-[#FF2A5F] transition-colors p-2`}><Trash2 size={16} /></button>
             )}
+            {!canEdit && <span className="ml-auto"><PostMenu item={media} testid="media-menu" /></span>}
           </div>
+          <NotesModal mediaId={media.id} open={showNotes} onClose={() => setShowNotes(false)} />
 
           <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#1C1C1F]" />
 
