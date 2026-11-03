@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -10,6 +10,17 @@ import { PeoplePicker } from "../components/PeoplePicker";
 let _uid = 0;
 const baseName = (name) => name.replace(/\.[^.]+$/, "");
 const CONCURRENCY = 3; // upload this many files at once for big batches
+
+const fmtEta = (s) => {
+  if (s == null) return null;
+  if (s < 5) return "finishing up…";
+  if (s < 60) return `about ${s}s left`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  if (m < 60) return `about ${m}m${rem ? ` ${rem}s` : ""} left`;
+  const h = Math.floor(m / 60);
+  return `about ${h}h ${m % 60}m left`;
+};
 
 // Recursively read a dropped folder (DataTransferItem entry) into a flat File list.
 function readEntry(entry) {
@@ -48,6 +59,14 @@ export default function Upload() {
   const [uploading, setUploading] = useState(false);
   const [asSet, setAsSet] = useState(false);
   const [albumTitle, setAlbumTitle] = useState("");
+  const startRef = useRef(0);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    if (!uploading) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [uploading]);
 
   const addFiles = (fileList) => {
     const arr = Array.from(fileList || []);
@@ -175,6 +194,8 @@ export default function Upload() {
     if (asSet) return submitSet();
     const pending = items.filter((i) => i.status === "queued" || i.status === "error");
     if (pending.length === 0) return toast.error("Add at least one file");
+    startRef.current = Date.now();
+    setNow(Date.now());
     setUploading(true);
     let ok = 0;
     await runPool(pending.map((item) => async () => { if (await uploadOne(item)) ok += 1; }), CONCURRENCY);
@@ -196,6 +217,8 @@ export default function Upload() {
   const submitSet = async () => {
     if (items.length < 2) return toast.error("A set needs at least 2 files");
     if (items.length > 30) return toast.error("A set can hold at most 30 files");
+    startRef.current = Date.now();
+    setNow(Date.now());
     setUploading(true);
     const fd = new FormData();
     items.forEach((it) => fd.append("files", it.file));
@@ -221,8 +244,19 @@ export default function Upload() {
     const failed = items.filter((i) => i.status === "error").length;
     const queued = items.filter((i) => i.status === "queued").length;
     const overall = total ? Math.round(items.reduce((a, i) => a + (i.status === "done" ? 100 : i.progress), 0) / total) : 0;
-    return { total, done, uploadingN, failed, queued, overall };
-  }, [items]);
+
+    // Live ETA from measured throughput (bytes sent / elapsed).
+    const batch = items.filter((i) => ["queued", "uploading", "done"].includes(i.status));
+    const totalBytes = batch.reduce((a, i) => a + (i.file?.size || 0), 0);
+    const sentBytes = batch.reduce((a, i) => a + (i.file?.size || 0) * (i.status === "done" ? 1 : i.progress / 100), 0);
+    const elapsed = startRef.current ? (now - startRef.current) / 1000 : 0;
+    let eta = null;
+    if (uploading && elapsed > 1.5 && sentBytes > 0 && sentBytes < totalBytes) {
+      const speed = sentBytes / elapsed; // bytes/sec
+      if (speed > 0) eta = Math.round((totalBytes - sentBytes) / speed);
+    }
+    return { total, done, uploadingN, failed, queued, overall, eta };
+  }, [items, now, uploading]);
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
@@ -258,7 +292,12 @@ export default function Upload() {
             <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-4" data-testid="upload-batch-summary">
               <div className="flex items-center justify-between mb-2">
                 <span className="font-heading uppercase tracking-widest text-xs text-white">{stats.total} in queue</span>
-                <span className="font-mono text-[11px] text-[#52525B]">{stats.overall}%</span>
+                <span className="flex items-center gap-3">
+                  {stats.eta != null && (
+                    <span data-testid="upload-eta" className="font-mono text-[11px] text-[#00E5FF]">{fmtEta(stats.eta)}</span>
+                  )}
+                  <span className="font-mono text-[11px] text-[#52525B]">{stats.overall}%</span>
+                </span>
               </div>
               <div className="h-2 bg-[#141414] rounded-full overflow-hidden">
                 <div className="h-full bg-[#00E5FF] rounded-full transition-all duration-300 shadow-[0_0_10px_#00E5FF]" style={{ width: `${stats.overall}%` }} />
