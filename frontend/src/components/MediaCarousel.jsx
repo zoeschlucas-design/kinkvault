@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Layers, Star } from "lucide-react";
 export default function MediaCarousel({
   assets,
   compact = false,
-  heightClass = "max-h-[82vh]",
+  heightClass = "media-fit",
   onImageClick,
   coverIndex = 0,
   onSetCover = null,

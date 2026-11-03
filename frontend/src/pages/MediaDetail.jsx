@@ -204,15 +204,15 @@ export default function MediaDetail() {
               <MediaCarousel
                 assets={media.assets}
                 testid="detail-carousel"
-                heightClass="max-h-[78vh]"
+                heightClass="media-fit"
                 coverIndex={media.cover_index ?? 0}
                 onSetCover={canEdit ? setCover : null}
               />
             </div>
           ) : media.media_type === "video" ? (
-            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop className="w-full max-h-[82vh]" />
+            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop playsInline className="w-full media-fit object-contain" />
           ) : (
-            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full max-h-[82vh] object-contain" />
+            <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit object-contain" />
           )}
         </div>
 

@@ -133,10 +133,10 @@ export default function PostCard({ item: initial }) {
       {/* media */}
       {item.is_set && item.assets?.length > 1 ? (
         <div className="relative bg-black" data-testid={`post-set-${item.id}`}>
-          <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="max-h-[80vh]" onImageClick={() => nav(`/media/${item.id}`)} />
+          <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="media-fit" onImageClick={() => nav(`/media/${item.id}`)} />
         </div>
       ) : (
-      <Link to={`/media/${item.id}`} ref={containerRef} onMouseEnter={() => prefetchMedia(item.id)} onTouchStart={() => prefetchMedia(item.id)} className="block relative bg-black max-h-[80vh] overflow-hidden" data-testid={`post-media-${item.id}`}>
+      <Link to={`/media/${item.id}`} ref={containerRef} onMouseEnter={() => prefetchMedia(item.id)} onTouchStart={() => prefetchMedia(item.id)} className="block relative bg-black media-fit overflow-hidden" data-testid={`post-media-${item.id}`}>
         {isVideo && item.processing && (
           <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[#00E5FF] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
             <Loader2 size={11} className="animate-spin" /> Compressing…
@@ -152,7 +152,7 @@ export default function PostCard({ item: initial }) {
               loop
               playsInline
               preload="metadata"
-              className="w-full max-h-[80vh] object-contain bg-black"
+              className="w-full media-fit object-contain bg-black"
               onClick={(e) => { e.preventDefault(); nav(`/media/${item.id}`); }}
             />
             <button
@@ -166,7 +166,7 @@ export default function PostCard({ item: initial }) {
             <span className="absolute top-3 left-3 bg-black/60 text-white p-1.5 rounded-md pointer-events-none"><Play size={13} fill="white" /></span>
           </>
         ) : (
-          <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} loading="lazy" className="w-full max-h-[80vh] object-contain bg-black" />
+          <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} loading="lazy" className="w-full media-fit object-contain bg-black" />
         )}
       </Link>
       )}
