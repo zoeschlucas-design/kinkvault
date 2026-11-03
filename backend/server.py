@@ -249,9 +249,62 @@ def _janitor_loop():
             logger.warning(f"Disk janitor failed: {e}")
         time.sleep(1800)
 
+_emergent_sk = {"key": None, "t": 0.0}
+
+def _emergent_storage_key() -> str:
+    if not _emergent_sk["key"] or time.time() - _emergent_sk["t"] > 3000:
+        r = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+        r.raise_for_status()
+        _emergent_sk.update({"key": r.json()["storage_key"], "t": time.time()})
+    return _emergent_sk["key"]
+
+def _fetch_from_emergent(storage_path: str, dest: Path) -> str:
+    """Stream a legacy object out of the old Emergent store; returns its content type."""
+    with requests.get(f"{STORAGE_URL}/objects/{_norm_key(storage_path)}", headers={"X-Storage-Key": _emergent_storage_key()},
+                      timeout=(30, 600), stream=True) as r:
+        if r.status_code == 404:
+            raise FileNotFoundError(storage_path)
+        r.raise_for_status()
+        with open(dest, "wb") as f:
+            for chunk in r.iter_content(1024 * 1024):
+                f.write(chunk)
+        return r.headers.get("Content-Type", "application/octet-stream")
+
+def _copy_forward_to_r2(storage_path: str, local: Path, content_type: str):
+    try:
+        with open(local, "rb") as f:
+            init_storage().upload_fileobj(f, os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), ExtraArgs={"ContentType": content_type})
+        _R2_PRESENT[_norm_key(storage_path)] = (time.time(), True)
+        logger.info(f"Copied legacy object into R2: {storage_path}")
+    except Exception as e:
+        logger.warning(f"copy-forward to R2 failed for {storage_path}: {e}")
+
+_R2_PRESENT: dict = {}
+
+def r2_has_cached(storage_path: str) -> bool:
+    """HEAD check with memory: present results kept for 6h, missing for 2 min."""
+    key = _norm_key(storage_path)
+    hit = _R2_PRESENT.get(key)
+    if hit and time.time() - hit[0] < (21600 if hit[1] else 120):
+        return hit[1]
+    ok = object_exists(key)
+    if len(_R2_PRESENT) > 50000:
+        _R2_PRESENT.clear()
+    _R2_PRESENT[key] = (time.time(), ok)
+    return ok
+
 def stream_object_to_file(storage_path: str, dest: Path):
+    from botocore.exceptions import ClientError
     client = init_storage()
-    client.download_file(os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), str(dest))
+    try:
+        client.download_file(os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), str(dest))
+        return
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
+            raise
+    # Not in R2 yet: serve from the old Emergent store, then copy it forward.
+    ctype = _fetch_from_emergent(storage_path, dest)
+    _copy_forward_to_r2(storage_path, dest, ctype)
 
 def delete_object(path: str):
     """Delete an object from R2. Logs but never raises (best-effort cleanup)."""
@@ -6610,6 +6663,8 @@ async def remove_member(conv_id: str, member_id: str, user: dict = Depends(get_c
 async def serve_cached_file(path: str, content_type: str, request: Request):
     try:
         local = await run_in_threadpool(ensure_cached, path)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="File not found")
     except Exception as e:
         logger.error(f"Cache/serve failed for {path}: {e}")
         raise HTTPException(status_code=502, detail="Could not load file")
@@ -6707,6 +6762,8 @@ def _direct_file_url(path: str, content_type: str, public: bool) -> str:
     return url
 
 def _redirect_to_r2(path: str, content_type: str, public: bool):
+    if not r2_has_cached(path):
+        return None
     url = _direct_file_url(path, content_type, public)
     cc = "public, max-age=3000" if public else "private, max-age=600"
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": cc})
@@ -6741,10 +6798,15 @@ async def download_file(path: str, request: Request):
         raise HTTPException(status_code=404, detail="File not found")
     content_type = record.get("content_type") or MIME.get(path.rsplit(".", 1)[-1].lower(), "application/octet-stream")
     try:
-        return await run_in_threadpool(_redirect_to_r2, path, content_type, public)
+        redir = await run_in_threadpool(_redirect_to_r2, path, content_type, public)
+        if redir is not None:
+            return redir
     except Exception as e:
         logger.warning(f"direct R2 link failed for {path}, proxying: {e}")
+    try:
         return await serve_cached_file(path, content_type, request)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="File not found")
 
 @api_router.get("/chat-files/{path:path}")
 async def download_chat_file(path: str, request: Request):
@@ -6756,9 +6818,12 @@ async def download_chat_file(path: str, request: Request):
     if not conv or str(user["_id"]) not in conv.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not allowed")
     try:
-        return _redirect_to_r2(path, rec.get("content_type") or "application/octet-stream", False)
+        redir = await run_in_threadpool(_redirect_to_r2, path, rec.get("content_type") or "application/octet-stream", False)
+        if redir is not None:
+            return redir
     except Exception:
-        return await serve_cached_file(path, rec.get("content_type") or "application/octet-stream", request)
+        pass
+    return await serve_cached_file(path, rec.get("content_type") or "application/octet-stream", request)
 
 @api_router.get("/")
 async def root():
