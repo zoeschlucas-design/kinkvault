@@ -49,7 +49,7 @@ export default function AiSearch() {
         <Wand2 className="text-[#00E5FF]" size={30} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">AI <span className="text-[#00E5FF]">Discover</span></h1>
       </div>
-      <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Describe the scene, gear, body type or vibe you're after in plain words — Gemini figures out the kinks and finds matching media.</p>
+      <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Describe the scene, gear or vibe you're after.</p>
 
       <form onSubmit={(e) => { e.preventDefault(); run(); }} className="flex gap-2 mb-4">
         <div className="relative flex-1">

@@ -214,7 +214,7 @@ export default function MediaDetail() {
           {editing ? (
             <div className="space-y-3 mb-4" data-testid="edit-media-form">
               <input data-testid="edit-title-input" value={eTitle} onChange={(e) => setETitle(e.target.value)} placeholder="Title" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-heading uppercase text-xl px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
-              <MentionInput as="textarea" data-testid="edit-desc-input" value={eDesc} onChange={setEDesc} placeholder="Description — type @ to mention someone" rows={3} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
+              <MentionInput as="textarea" data-testid="edit-desc-input" value={eDesc} onChange={setEDesc} placeholder="Description" rows={3} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
               <PeoplePicker value={ePeople} onChange={setEPeople} testid="edit-people" />
               <input data-testid="edit-tags-input" value={eTags} onChange={(e) => setETags(e.target.value)} placeholder="Tags, comma separated" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-mono text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
               <div className="flex gap-2">

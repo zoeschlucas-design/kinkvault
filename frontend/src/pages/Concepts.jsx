@@ -41,7 +41,7 @@ export default function Concepts() {
         <div className="relative">
           <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[#00E5FF] mb-3"><Network size={13} /> Semantic Index</span>
           <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Concepts</h1>
-          <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Every concept the Semantic Index understands. Tap one to browse everything mathematically linked to it.</p>
+          <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Every concept the Semantic Index understands.</p>
         </div>
       </div>
 

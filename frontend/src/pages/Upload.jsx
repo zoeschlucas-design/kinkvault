@@ -226,8 +226,7 @@ export default function Upload() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-2">Drop your <span className="text-[#00E5FF]">media</span></h1>
-      <p className="text-[#A1A1AA] text-sm mb-4">Photos &amp; videos — drag a whole folder if you want. Tag them well so they get found.</p>
+      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-4">Drop your <span className="text-[#00E5FF]">media</span></h1>
       <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[#00E5FF]/40 text-[#7fe9ff] hover:bg-[#00E5FF]/10 hover:border-[#00E5FF] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs rounded-lg">
         <Link2 size={14} /> Or import from a URL instead
       </Link>
@@ -243,7 +242,7 @@ export default function Upload() {
           >
             <UploadCloud className="text-[#52525B] mb-4" size={48} />
             <p className="font-heading uppercase tracking-widest text-sm text-white">Click or drag files &amp; folders</p>
-            <p className="font-mono text-[10px] text-[#52525B] mt-2">JPG · PNG · GIF · MP4 · WEBM · drop a whole folder of videos</p>
+            <p className="font-mono text-[10px] text-[#52525B] mt-2">JPG · PNG · GIF · MP4 · WEBM</p>
             <button
               type="button"
               data-testid="upload-pick-folder"
@@ -367,9 +366,9 @@ export default function Upload() {
           )}
         </div>
 
-        <MentionInput as="textarea" data-testid="upload-description" value={description} onChange={setDescription} placeholder="Description (optional) — type @ to mention someone" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <MentionInput as="textarea" data-testid="upload-description" value={description} onChange={setDescription} placeholder="Description" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
         <PeoplePicker value={people} onChange={setPeople} testid="upload-people" />
-        <p className="text-[#52525B] font-mono text-[10px]">The Semantic Index (KSI) understands and organizes every upload automatically — no tagging needed. Videos up to 2.5 hours supported.</p>
+        <p className="text-[#52525B] font-mono text-[10px]">Videos up to 2.5 hours.</p>
 
         {stats.total > 0 && (
           <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,229,255,0.35)]">

@@ -42,7 +42,7 @@ export default function Stories() {
           <div>
             <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[#00E5FF] mb-3"><BookOpen size={13} /> Fiction &amp; Histories</span>
             <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Stories</h1>
-            <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Erotic fiction &amp; personal histories — a living archive of queer voices. Every submission is AI-scanned and tagged.</p>
+            <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Erotic fiction &amp; personal histories — a living archive of queer voices.</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {isStaff && (

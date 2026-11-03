@@ -36,7 +36,7 @@ export default function AiCreate() {
         <ImagePlus className="text-[#A855F7]" size={30} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Create with <span className="text-[#A855F7]">AI</span></h1>
       </div>
-      <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Generate images from a text prompt with Gemini "Nano Banana". Great for cover art, avatars and concept shots. Your creation is saved to your gallery.</p>
+      <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Generate images from a text prompt.</p>
 
       <div className="grid md:grid-cols-2 gap-6">
         <div>

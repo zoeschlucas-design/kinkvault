@@ -97,7 +97,7 @@ export default function StoryUpload() {
           >
             <UploadCloud className="text-[#00E5FF] mx-auto mb-3" size={34} />
             <p className="text-white font-semibold">Drop files or click to browse</p>
-            <p className="text-[#52525B] text-xs mt-1 font-mono">.txt · .pdf · .docx · .html · up to 15MB each · bulk supported</p>
+            <p className="text-[#52525B] text-xs mt-1 font-mono">.txt · .pdf · .docx · .html · up to 15MB each</p>
             <input ref={inputRef} data-testid="story-file-input" type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => e.target.files && addFiles(e.target.files)} />
           </div>
 

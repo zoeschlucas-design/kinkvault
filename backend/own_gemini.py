@@ -5,6 +5,7 @@ Key + model names come from backend/.env (GEMINI_API_KEY, GEMINI_TEXT_MODEL,
 GEMINI_IMAGE_MODEL). Sync SDK; async callers wrap with asyncio.to_thread."""
 import os
 import io
+import time
 import logging
 
 from dotenv import load_dotenv
@@ -23,6 +24,30 @@ FEATURES = ["tagging", "descriptions", "stories", "search", "chat", "image"]
 _OVERRIDES = {}
 
 _client = None
+
+# Transient failures worth retrying (rate limits, server hiccups, timeouts).
+_RETRY_MARKERS = ("429", "500", "502", "503", "504", "resource_exhausted",
+                  "unavailable", "overloaded", "deadline", "timeout", "temporarily")
+
+
+def _is_transient(err: Exception) -> bool:
+    return any(m in str(err).lower() for m in _RETRY_MARKERS)
+
+
+def _retry(fn, *, tries: int = 3, base: float = 1.2):
+    """Run fn() with exponential backoff on transient Gemini errors."""
+    last = None
+    for attempt in range(tries):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 - re-raised below
+            last = e
+            if attempt == tries - 1 or not _is_transient(e):
+                raise
+            wait = base * (2 ** attempt)
+            logger.warning(f"Gemini transient error (attempt {attempt + 1}/{tries}): {str(e)[:120]} — retrying in {wait:.1f}s")
+            time.sleep(wait)
+    raise last
 
 
 def set_model_overrides(overrides: dict):
@@ -47,7 +72,12 @@ def _c():
         raise RuntimeError("GEMINI_API_KEY not set")
     if _client is None:
         from google import genai
-        _client = genai.Client(api_key=GEMINI_API_KEY)
+        try:
+            from google.genai import types
+            _client = genai.Client(api_key=GEMINI_API_KEY,
+                                   http_options=types.HttpOptions(timeout=90_000))
+        except TypeError:
+            _client = genai.Client(api_key=GEMINI_API_KEY)
     return _client
 
 
@@ -98,22 +128,22 @@ def _pil_part(pil_image):
 
 
 def generate_text(system: str, prompt: str, json_mode: bool = False, feature: str = "") -> str:
-    r = _c().models.generate_content(model=model_for(feature), contents=prompt, config=_cfg(system, json_mode))
+    r = _retry(lambda: _c().models.generate_content(model=model_for(feature), contents=prompt, config=_cfg(system, json_mode)))
     return r.text or ""
 
 
 def generate_vision(system: str, prompt: str, pil_images: list, json_mode: bool = False, feature: str = "") -> str:
     parts = [_pil_part(f) for f in pil_images if f is not None]
     parts.append(prompt)
-    r = _c().models.generate_content(model=model_for(feature), contents=parts, config=_cfg(system, json_mode))
+    r = _retry(lambda: _c().models.generate_content(model=model_for(feature), contents=parts, config=_cfg(system, json_mode)))
     return r.text or ""
 
 
 def generate_image_bytes(prompt: str) -> bytes:
     from google.genai import types
-    r = _c().models.generate_content(
+    r = _retry(lambda: _c().models.generate_content(
         model=model_for("image"), contents=prompt,
-        config=types.GenerateContentConfig(response_modalities=["IMAGE"]))
+        config=types.GenerateContentConfig(response_modalities=["IMAGE"])))
     for cand in (r.candidates or []):
         for part in (cand.content.parts or []):
             inline = getattr(part, "inline_data", None)
@@ -127,7 +157,7 @@ def embed_text(text: str) -> list:
     if not GEMINI_API_KEY:
         return []
     try:
-        r = _c().models.embed_content(model=EMBED_MODEL, contents=(text or " ")[:8000])
+        r = _retry(lambda: _c().models.embed_content(model=EMBED_MODEL, contents=(text or " ")[:8000]), tries=2)
         embs = getattr(r, "embeddings", None)
         if embs:
             return list(embs[0].values)

@@ -28,7 +28,9 @@ body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.005em;
+  touch-action: pan-x pan-y;
 }
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
 
 ::selection { background: var(--primary); color: #fff; }
 

@@ -304,7 +304,7 @@ export default function ImportUrl() {
             <input data-testid="import-html-input" type="file" accept=".html,.htm,text/html" multiple className="hidden" onChange={(e) => parseHtml(e.target.files)} />
             {scanning ? <Loader2 className="animate-spin text-[#0066FF]" size={34} /> : <UploadCloud className="text-[#0066FF]" size={34} />}
             <p className="font-heading uppercase tracking-widest text-xs text-white">Drop .html file(s) here, or click to browse</p>
-            <p className="text-[#52525B] font-mono text-[11px]">We read the saved page and extract its video links</p>
+
             {htmlFiles.length > 0 && (
               <p data-testid="import-html-filenames" className="text-[#A1A1AA] font-mono text-[11px] mt-1 flex items-center gap-1.5"><FileCode2 size={12} /> {htmlFiles.map((f) => f.name).join(", ")}</p>
             )}
