@@ -4,6 +4,7 @@ import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched, takePrefetche
 import { ScheduleControl } from "../components/ScheduleControl";
 import { OnlineDot } from "../components/OnlineDot";
 import { DownloadButton } from "../components/DownloadButton";
+import { SaveButton } from "../components/SaveButton";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -288,6 +289,7 @@ export default function MediaDetail() {
             <button data-testid="notes-btn" onClick={() => setShowNotes(true)} className="text-[#A1A1AA] hover:text-white font-mono text-xs">{(media.likes_count || 0) + (media.reblogs_count || 0)} notes</button>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><Eye size={14} /> {media.views}</span>
+            <SaveButton item={media} variant="inline" onChange={(saved) => setMedia((x) => ({ ...x, saved }))} />
             <DownloadButton media={media} canEdit={canEdit} onChange={(allow_download) => setMedia((m) => ({ ...m, allow_download }))} />
             {canEdit && (
               <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 rounded-full font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]" : "border-white/10 text-white hover:border-[#0066FF]"}`}>

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Heart, MessageCircle, Play, Eye, Lock, Layers } from "lucide-react";
 import { mediaSrc, prefetchMedia } from "../lib/api";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { SaveButton } from "./SaveButton";
 
 // Sleek premium media card: full-colour imagery, smooth zoom, a glass caption
 // that rises on hover with an electric accent. No theme gimmicks — just clean + cool.
@@ -16,6 +17,7 @@ export default function MediaCard({ item, index = 0 }) {
       className="relative group block overflow-hidden break-inside-avoid mb-3 sm:mb-4 rounded-2xl bg-[#0B0B0D] ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] shadow-[0_0_14px_-2px_rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i))),0_12px_34px_-16px_rgba(0,0,0,0.9)] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i))),0_24px_60px_-20px_rgba(0,160,255,0.45)] hover:-translate-y-1.5 transition-[transform,box-shadow] duration-400 fade-up"
       style={{ animationDelay: `${Math.min(index * 0.03, 0.4)}s` }}
     >
+      <SaveButton item={item} />
       {item.media_type === "video" ? (
         <video
           src={mediaSrc(item.url)}

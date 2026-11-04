@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Play, Layers, Lock } from "lucide-react";
 import { mediaSrc, prefetchMedia } from "../lib/api";
+import { SaveButton } from "./SaveButton";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -12,6 +13,7 @@ export const ArchiveTile = ({ m }) => (
     {thumbOf(m) ? <img src={thumbOf(m)} alt={m.title || ""} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
       : <div className="w-full h-full flex items-center justify-center text-[#52525B]"><Play size={22} /></div>}
     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+    <SaveButton item={m} />
     <span className="absolute bottom-1.5 left-2 right-2 text-[11px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity">{m.title}</span>
     <span className="absolute top-1.5 right-1.5 flex gap-1">
       {m.media_type === "video" && <Play size={13} className="text-white drop-shadow" fill="white" />}
@@ -39,6 +41,7 @@ export const ArchiveRow = ({ m }) => (
         {m.tags?.slice(0, 3).map((t) => <span key={t} className="text-[#00E5FF]">#{t}</span>)}
       </p>
     </div>
+    <SaveButton item={m} variant="inline" />
   </Link>
 );
 
