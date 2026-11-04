@@ -529,3 +529,4 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Preload: hover/touch/focus on a card prefetches post data, full image and related list.
 - Draft scheduling UI (ScheduleControl on private drafts): POST/DELETE /api/media/{id}/schedule, validated future UTC; cron publishes every 15 min.
 - Admin > System: Glow & Holiday Theme (GET /api/site-theme, PUT /api/admin/site-theme). Glow colour via CSS var --kv-glow. Holiday/season (auto by date or manual): animated particles behind content on main pages + seasonal card toppers (snow drifts, leaf piles, sand+umbrella, hearts, clovers, confetti, pumpkins, petals, rainbow).
+- Theme extras: glow brightness slider (--kv-glow-i, 0-150%), holiday greeting in announcement bar (animated gradient text, toggle), particle density off/light/normal/heavy, film grain toggle, hover light sweep on cards.

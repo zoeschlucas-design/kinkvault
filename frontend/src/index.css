@@ -166,8 +166,8 @@ body::after {
   inset: 0;
   pointer-events: none;
   z-index: 2147483000;
-  border: 1px solid rgb(var(--kv-glow) / 0.45);
-  box-shadow: inset 0 0 18px 2px rgb(var(--kv-glow) / 0.35), inset 0 0 60px 6px rgb(var(--kv-glow) / 0.15);
+  border: 1px solid rgb(var(--kv-glow) / calc(0.45 * var(--kv-glow-i)));
+  box-shadow: inset 0 0 18px 2px rgb(var(--kv-glow) / calc(0.35 * var(--kv-glow-i))), inset 0 0 60px 6px rgb(var(--kv-glow) / calc(0.15 * var(--kv-glow-i)));
   animation: kv-screen-glow 4s ease-in-out infinite alternate;
 }
 @keyframes kv-screen-glow {
@@ -177,7 +177,7 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   body::after { animation: none; }
 }
-:root { --kv-glow: 0 229 255; }
+:root { --kv-glow: 0 229 255; --kv-glow-i: 1; }
 .kv-particle { position: absolute; top: -40px; opacity: 0.55; filter: drop-shadow(0 0 6px currentColor); animation-iteration-count: infinite; animation-timing-function: linear; will-change: transform; }
 .kv-fall { animation-name: kv-fall; }
 .kv-rise { top: auto; bottom: -40px; animation-name: kv-rise; }
@@ -204,3 +204,16 @@ body::after {
 [data-kv-season="halloween"] .kv-topper { display: block; height: 26px; background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2226%22 viewBox=%220 0 120 26%22%3E%3Cpath d=%22M0 0h120l-2 1C90 14 70 2 60 8S20 12 0 2z%22 fill=%22%232B1B3D%22 opacity=%22.85%22/%3E%3Cg transform=%22translate(92 6)%22%3E%3Cellipse cx=%2210%22 cy=%2210%22 rx=%2210%22 ry=%228%22 fill=%22%23FF7A00%22/%3E%3Cpath d=%22M10 2V-1%22 stroke=%22%2331A24C%22 stroke-width=%222%22/%3E%3Cpath d=%22M5 9l2-2 2 2M11 9l2-2 2 2M5 13q5 3 10 0%22 stroke=%22%232B1B3D%22 stroke-width=%221.5%22 fill=%22none%22/%3E%3C/g%3E%3C/svg%3E"); background-size: 120px 26px; background-repeat: repeat-x; background-position: left top; }
 [data-kv-season="spring"] .kv-topper { display: block; height: 20px; background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2290%22 height=%2220%22 viewBox=%220 0 90 20%22%3E%3Cellipse cx=%226%22 cy=%225%22 rx=%225%22 ry=%223%22 fill=%22%23FFB3C8%22 transform=%22rotate(20 6 5)%22/%3E%3Cellipse cx=%2220%22 cy=%229%22 rx=%225%22 ry=%223%22 fill=%22%23FFFFFF%22 transform=%22rotate(-30 20 9)%22/%3E%3Cellipse cx=%2234%22 cy=%224%22 rx=%225%22 ry=%223%22 fill=%22%23FF8FB8%22 transform=%22rotate(50 34 4)%22/%3E%3Cellipse cx=%2248%22 cy=%2210%22 rx=%225%22 ry=%223%22 fill=%22%23FFD1E0%22 transform=%22rotate(-15 48 10)%22/%3E%3Cellipse cx=%2262%22 cy=%225%22 rx=%225%22 ry=%223%22 fill=%22%23FFB3C8%22 transform=%22rotate(35 62 5)%22/%3E%3Cellipse cx=%2276%22 cy=%229%22 rx=%225%22 ry=%223%22 fill=%22%23FFFFFF%22 transform=%22rotate(-40 76 9)%22/%3E%3C/svg%3E"); background-size: 90px 20px; background-repeat: repeat-x; background-position: left top; }
 [data-kv-season="pride"] .kv-topper { display: block; height: 6px; background-image: linear-gradient(180deg,#E40303 0 16%,#FF8C00 16% 33%,#FFED00 33% 50%,#008026 50% 66%,#004DFF 66% 83%,#750787 83%); background-size: 100% 100%; background-repeat: no-repeat; background-position: left top; }
+
+/* hover light sweep on cards */
+.kv-sweep { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.kv-sweep::before { content: ""; position: absolute; top: 0; bottom: 0; left: -60%; width: 45%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.14), transparent); opacity: 0; }
+.group:hover .kv-sweep::before { animation: kv-sweep 0.9s ease-out; }
+@keyframes kv-sweep { 0% { left: -60%; opacity: 1; } 100% { left: 130%; opacity: 0; } }
+/* optional film grain */
+html[data-kv-grain="1"] body::before { content: ""; position: fixed; inset: -50%; z-index: 2147482000; pointer-events: none; opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22160%22 height=%22160%22%3E%3Cfilter id=%22n%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.9%22 numOctaves=%222%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23n)%22/%3E%3C/svg%3E");
+  animation: kv-grain 1.2s steps(4) infinite; }
+@keyframes kv-grain { 0% { transform: translate(0,0); } 25% { transform: translate(-3%,2%); } 50% { transform: translate(2%,-3%); } 75% { transform: translate(-2%,-1%); } 100% { transform: translate(0,0); } }
+.kv-greeting { background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: kv-rainbow 5s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .group:hover .kv-sweep::before, html[data-kv-grain="1"] body::before, .kv-greeting { animation: none; } }

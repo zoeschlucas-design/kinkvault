@@ -5994,7 +5994,9 @@ async def admin_video_upscale_all_cancel(admin: dict = Depends(require_admin)):
 @api_router.get("/site-theme")
 async def get_site_theme():
     s = await db.site_settings.find_one({"_id": "theme"}) or {}
-    return {"glow_color": s.get("glow_color", "#00E5FF"), "holiday": s.get("holiday", "auto")}
+    return {"glow_color": s.get("glow_color", "#00E5FF"), "holiday": s.get("holiday", "auto"),
+            "glow_intensity": s.get("glow_intensity", 100), "greeting": s.get("greeting", True),
+            "particles": s.get("particles", "normal"), "grain": s.get("grain", False)}
 
 
 _HOLIDAYS = {"auto", "none", "winter", "spring", "summer", "new_year", "valentines", "st_patricks", "pride", "july4", "halloween", "thanksgiving", "christmas"}
@@ -6002,6 +6004,10 @@ _HOLIDAYS = {"auto", "none", "winter", "spring", "summer", "new_year", "valentin
 class SiteThemeReq(BaseModel):
     glow_color: str = "#00E5FF"
     holiday: str = "auto"
+    glow_intensity: int = 100
+    greeting: bool = True
+    particles: str = "normal"
+    grain: bool = False
 
 
 @api_router.put("/admin/site-theme")
@@ -6009,7 +6015,9 @@ async def set_site_theme(req: SiteThemeReq, admin: dict = Depends(require_admin)
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", req.glow_color or "") or req.holiday not in _HOLIDAYS:
         raise HTTPException(status_code=400, detail="Invalid colour or holiday")
     await db.site_settings.update_one({"_id": "theme"}, {"$set": {
-        "glow_color": req.glow_color, "holiday": req.holiday, "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+        "glow_color": req.glow_color, "holiday": req.holiday, "glow_intensity": max(0, min(req.glow_intensity, 150)),
+        "greeting": req.greeting, "particles": req.particles if req.particles in ("off", "low", "normal", "high") else "normal",
+        "grain": req.grain, "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
     return {"ok": True}
 
 
