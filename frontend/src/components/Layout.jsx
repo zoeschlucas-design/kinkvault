@@ -5,6 +5,7 @@ import api, { avatarSrc } from "../lib/api";
 import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import AnnouncementBar from "./AnnouncementBar";
+import { SiteTheme } from "./SiteTheme";
 import InstallPrompt from "./InstallPrompt";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
@@ -393,13 +394,14 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen">
       <AnnouncementBar />
+      <SiteTheme />
       <Header unread={unread} />
       <VerifyBanner />
       <div className="flex">
         <aside className="hidden lg:block w-[256px] xl:w-[268px] shrink-0 sticky safe-sticky-rail bg-[#0B0C10] border-r border-white/[0.07] overflow-y-auto custom-scrollbar">
           <LeftSidebar />
         </aside>
-        <main className="flex-1 min-w-0 pb-20 md:pb-8 safe-main-pb">{children}</main>
+        <main className="relative z-[1] flex-1 min-w-0 pb-20 md:pb-8 safe-main-pb">{children}</main>
       </div>
       <MobileBottomNav unread={unread} />
       <InstallPrompt />

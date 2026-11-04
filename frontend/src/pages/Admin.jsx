@@ -11,6 +11,7 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ThemeEditor } from "../components/ThemeEditor";
 import { Switch } from "../components/ui/switch";
 import { AdminNav } from "../components/AdminNav";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -991,6 +992,7 @@ function SystemPanel() {
   return (
     <div className="space-y-4" data-testid="admin-system-panel">
       <AnnouncementEditor />
+      <ThemeEditor />
       {/* At-a-glance health verdict */}
       <div className="rounded-2xl p-5 border flex items-start gap-4" style={{ borderColor: `${ost.color}44`, background: `linear-gradient(135deg, ${ost.color}12, transparent 70%)` }} data-testid="sys-health-banner">
         <span className="mt-0.5 w-3 h-3 rounded-full shrink-0 animate-pulse" style={{ background: ost.color, boxShadow: `0 0 10px ${ost.color}` }} />

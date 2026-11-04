@@ -13,7 +13,7 @@ export default function MediaCard({ item, index = 0 }) {
       onTouchStart={() => prefetchMedia(item.id)}
       onFocus={() => prefetchMedia(item.id)}
       data-testid={`media-card-${item.id}`}
-      className="relative group block overflow-hidden break-inside-avoid mb-3 sm:mb-4 rounded-2xl bg-[#0B0B0D] ring-1 ring-[#00E5FF]/35 hover:ring-[#00E5FF]/80 shadow-[0_0_14px_-2px_rgba(0,229,255,0.35),0_12px_34px_-16px_rgba(0,0,0,0.9)] hover:shadow-[0_0_26px_2px_rgba(0,229,255,0.55),0_24px_60px_-20px_rgba(0,160,255,0.45)] hover:-translate-y-1.5 transition-[transform,box-shadow] duration-400 fade-up"
+      className="relative group block overflow-hidden break-inside-avoid mb-3 sm:mb-4 rounded-2xl bg-[#0B0B0D] ring-1 ring-[rgb(var(--kv-glow)/0.35)] hover:ring-[rgb(var(--kv-glow)/0.8)] shadow-[0_0_14px_-2px_rgb(var(--kv-glow)/0.35),0_12px_34px_-16px_rgba(0,0,0,0.9)] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/0.55),0_24px_60px_-20px_rgba(0,160,255,0.45)] hover:-translate-y-1.5 transition-[transform,box-shadow] duration-400 fade-up"
       style={{ animationDelay: `${Math.min(index * 0.03, 0.4)}s` }}
     >
       {item.media_type === "video" ? (
@@ -30,6 +30,7 @@ export default function MediaCard({ item, index = 0 }) {
           className="w-full object-cover block min-h-[140px] bg-[#0B0B0D] transition-transform duration-[900ms] ease-out group-hover:scale-[1.06]" />
       )}
 
+      <div className="kv-topper" data-testid={`card-topper-${item.id}`} />
       <div data-testid={`card-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[2] rounded-2xl" style={{ boxShadow: "inset 0 0 60px 12px rgba(0,0,0,0.7)" }} />
       {/* permanent soft bottom scrim so titles are always legible */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 to-transparent opacity-80 group-hover:opacity-0 transition-opacity duration-300" />
