@@ -517,3 +517,8 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Mobile: photo stacks are a sliding track (no reload/flash, finger-follow); media sized to visible screen (.media-fit / .media-fit-detail); global overflow-x clip; detail grid min-w-0.
 - NOTE: R2_PUBLIC_BASE_URL secret currently holds https://kinkvault.online (apex = site); code auto-uses https://media.kinkvault.online after verification. Secret card wouldn't let the user update it.
 - Pending: production deploys reportedly not appearing in history (sent to deployer for debug); full regression test not run.
+
+## 2026-06 R2 migration fix + resource savings
+- Migration: missing (404) files are skipped, counted as "missing", flagged media.file_missing=true, listed in Admin; failed=0.
+- After confirmed R2 upload, the old-store copy is deleted automatically.
+- GZip API responses, media disk cache 4GB->1GB, extra Mongo indexes (author+created, comments, donations).

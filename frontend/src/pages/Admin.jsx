@@ -186,15 +186,10 @@ function Content() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
-  const [missing, setMissing] = useState(0);
-  const [backfilling, setBackfilling] = useState(false);
-  const [aiMissing, setAiMissing] = useState(0);
+  const [dataMissing, setDataMissing] = useState(0);
   const [aiTotal, setAiTotal] = useState(0);
   const [aiBackfilling, setAiBackfilling] = useState(false);
-  const [genericTitles, setGenericTitles] = useState(0);
-  const [titleBackfilling, setTitleBackfilling] = useState(false);
-  const [jobProgress, setJobProgress] = useState({ thumbs: null, ai: null, titles: null }); // {total, processed, failed}
-  const [overnight, setOvernight] = useState(false);
+  const [jobProgress, setJobProgress] = useState({ data: null }); // {total, processed, failed}
   const [skippedItems, setSkippedItems] = useState({}); // {kind: [{id,title,media_type}]}
   const [skipModal, setSkipModal] = useState(null); // kind whose skipped list is open
 
@@ -207,9 +202,7 @@ function Content() {
   }, [q, filter]);
 
   const loadMissing = useCallback(() => {
-    api.get("/admin/thumbnails-missing").then(({ data }) => setMissing(data.missing)).catch(() => {});
-    api.get("/admin/ai-missing").then(({ data }) => { setAiMissing(data.missing); setAiTotal(data.total || 0); }).catch(() => {});
-    api.get("/admin/generic-titles-count").then(({ data }) => setGenericTitles(data.missing)).catch(() => {});
+    api.get("/admin/data-config-missing").then(({ data }) => { setDataMissing(data.missing); setAiTotal(data.total || 0); }).catch(() => {});
   }, []);
 
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
@@ -252,9 +245,9 @@ function Content() {
     }, 4000);
   };
 
-  const SETTERS = { ai: setAiBackfilling, titles: setTitleBackfilling, thumbs: setBackfilling };
-  const KIND_MAP = { ai: "ai", "ai-retag": "ai", titles: "titles", thumbnails: "thumbs" };
-  const RESUME_LABELS = { ai: "AI tagging", titles: "AI names", thumbs: "Thumbnails" };
+  const SETTERS = { data: setAiBackfilling };
+  const KIND_MAP = { "data-config": "data", ai: "data", "ai-retag": "data", titles: "data", thumbnails: "data" };
+  const RESUME_LABELS = { data: "AI Data Config" };
   useEffect(() => {
     api.get("/admin/backfill-active").then(({ data }) => {
       data.forEach((j) => {
@@ -284,7 +277,6 @@ function Content() {
     setJobProgress((p) => ({ ...p, [kind]: { total: 0, processed: 0, failed: 0 } }));
     try {
       const params = new URLSearchParams();
-      if (overnight) params.set("pace", "1");
       Object.entries(extra).forEach(([k, v]) => params.set(k, v));
       const qs = params.toString();
       const url = qs ? `${endpoint}?${qs}` : endpoint;
@@ -295,7 +287,7 @@ function Content() {
         setJobProgress((p) => ({ ...p, [kind]: null }));
         return;
       }
-      toast.success(`${label}: processing ${data.queued} item(s) in the background${overnight ? " (overnight mode — slow & steady)" : ""}…`);
+      toast.success(`${label}: processing ${data.queued} item(s) in the background…`);
       setJobProgress((p) => ({ ...p, [kind]: { jobId: data.job_id, total: data.queued, processed: 0, failed: 0 } }));
       pollJob(data.job_id, kind, setActive, label);
     } catch (err) {
@@ -305,13 +297,11 @@ function Content() {
     }
   };
 
-  const backfill = () => startJob("/admin/backfill-thumbnails", "thumbs", setBackfilling, "Thumbnails", "All media already have thumbnails ✓");
-  const backfillAi = () => startJob("/admin/backfill-ai", "ai", setAiBackfilling, "AI tagging", "Everything's already AI-analyzed ✓");
-  const backfillAiAll = () => {
-    if (!window.confirm(`Re-run AI tagging & descriptions on ALL ${aiTotal || ""} media with the improved kink vocabulary? This is resource-intensive and may take a while — turn on Overnight mode for very large libraries.`)) return;
-    startJob("/admin/backfill-ai", "ai", setAiBackfilling, "AI re-tagging (all)", "No media to re-tag", { force: 1 });
+  const backfillDataConfig = () => startJob("/admin/backfill-data-config", "data", setAiBackfilling, "AI Data Config", "Everything's already filled in ✓");
+  const backfillDataConfigAll = () => {
+    if (!window.confirm(`Re-run AI Data Config on ALL ${aiTotal || ""} files (names, tags, descriptions, thumbnails)? Runs one file at a time and keeps going until done — safe to leave running.`)) return;
+    startJob("/admin/backfill-data-config", "data", setAiBackfilling, "AI Data Config (all)", "No media to process", { force: 1 });
   };
-  const backfillTitles = () => startJob("/admin/backfill-titles", "titles", setTitleBackfilling, "AI names", "No generic filenames found — all titled ✓");
 
   const act = async (id, fn) => {
     try { await fn(); } catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
@@ -345,15 +335,13 @@ function Content() {
   };
 
   const FILTERS = [["all", "All"], ["image", "Photos"], ["video", "Videos"], ["featured", "Featured"], ["hidden", "Hidden"]];
-  const KIND_LABELS = { ai: "AI tags", titles: "AI names", thumbs: "Thumbnails" };
+  const KIND_LABELS = { data: "AI Data Config" };
 
   return (
     <div>
       <BackfillProgress
         jobs={[
-          { key: "ai", active: aiBackfilling, prog: jobProgress.ai, label: "AI tagging", color: "#7c3aed" },
-          { key: "titles", active: titleBackfilling, prog: jobProgress.titles, label: "AI names", color: "#0ea5e9" },
-          { key: "thumbs", active: backfilling, prog: jobProgress.thumbs, label: "Thumbnails", color: "#0066FF" },
+          { key: "data", active: aiBackfilling, prog: jobProgress.data, label: "AI Data Config", color: "#7c3aed" },
         ].filter((j) => j.active)}
         onStop={stopJob}
       />
@@ -367,60 +355,31 @@ function Content() {
             <button key={f} data-testid={`admin-filter-${f}`} onClick={() => setFilter(f)} className={`px-3 py-2 font-mono text-[10px] uppercase tracking-wider border transition-colors ${filter === f ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>{l}</button>
           ))}
         </div>
-        <label
-          data-testid="overnight-toggle-label"
-          title="Process slowly, one file at a time with pacing, to completely avoid Cloudflare/rate-limit throttling. Best for very large batches (leave it running)."
-          className="flex items-center gap-2 px-3 py-2 border border-[#2A2A2E] text-[10px] font-mono uppercase tracking-wider text-[#A1A1AA] cursor-pointer select-none rounded-xl"
-        >
-          <Moon size={13} className={overnight ? "text-[#0ea5e9]" : "text-[#52525B]"} />
-          Overnight
-          <Switch data-testid="overnight-toggle" checked={overnight} onCheckedChange={setOvernight} />
-        </label>
         <button
-          data-testid="generate-thumbnails-btn"
-          onClick={backfill}
-          disabled={backfilling}
-          title="Generate thumbnails for media missing one (e.g. older videos)"
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0066FF] text-[#0066FF] hover:bg-[#0066FF] hover:text-white transition-colors disabled:opacity-50"
-        >
-          {backfilling ? <Loader2 size={13} className="animate-spin" /> : <ImageIcon size={13} />}
-          {backfilling ? `Processing…${jobProgress.thumbs ? ` (${jobProgress.thumbs.processed}/${jobProgress.thumbs.total})` : ""}` : `Generate Thumbnails${missing > 0 ? ` (${missing})` : ""}`}
-        </button>
-        <button
-          data-testid="generate-ai-btn"
-          onClick={backfillAi}
+          data-testid="ai-data-config-btn"
+          onClick={backfillDataConfig}
           disabled={aiBackfilling}
-          title="Run AI auto-tagging + categorization on media that hasn't been analyzed"
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50"
+          title="Fill names, thumbnails, descriptions & tags for every file that needs it — one file at a time, auto-retrying until the whole library is done."
+          className="flex items-center gap-2 px-4 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#7c3aed] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors disabled:opacity-50 rounded-lg"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-          {aiBackfilling ? `Analyzing…${jobProgress.ai ? ` (${jobProgress.ai.processed}/${jobProgress.ai.total})` : ""}` : `Generate AI Tags${aiMissing > 0 ? ` (${aiMissing})` : ""}`}
+          {aiBackfilling ? `Processing…${jobProgress.data ? ` (${jobProgress.data.processed}/${jobProgress.data.total})` : ""}` : `AI Data Config${dataMissing > 0 ? ` (${dataMissing})` : ""}`}
         </button>
         <button
-          data-testid="retag-all-ai-btn"
-          onClick={backfillAiAll}
+          data-testid="ai-data-config-all-btn"
+          onClick={backfillDataConfigAll}
           disabled={aiBackfilling}
-          title="RE-RUN AI tagging + descriptions on the ENTIRE library with the improved kink/fetish vocabulary. Resource-intensive — use Overnight mode for large libraries."
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#c026d3] text-[#e879f9] hover:bg-[#c026d3] hover:text-white transition-colors disabled:opacity-50"
+          title="RE-RUN AI Data Config on the ENTIRE library (names, tags, descriptions, thumbnails). One file at a time; leave it running."
+          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#c026d3] text-[#e879f9] hover:bg-[#c026d3] hover:text-white transition-colors disabled:opacity-50 rounded-lg"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-          Re-tag All{aiTotal > 0 ? ` (${aiTotal})` : ""}
-        </button>
-        <button
-          data-testid="generate-ai-names-btn"
-          onClick={backfillTitles}
-          disabled={titleBackfilling}
-          title="Generate AI titles for files with generic / system-given names (IMG_1234, VID_0001, DSC…, 'Imported media', etc.)"
-          className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#0ea5e9] text-[#7dd3fc] hover:bg-[#0ea5e9] hover:text-white transition-colors disabled:opacity-50"
-        >
-          {titleBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Type size={13} />}
-          {titleBackfilling ? `Naming…${jobProgress.titles ? ` (${jobProgress.titles.processed}/${jobProgress.titles.total})` : ""}` : `Generate AI Names${genericTitles > 0 ? ` (${genericTitles})` : ""}`}
+          Re-run All{aiTotal > 0 ? ` (${aiTotal})` : ""}
         </button>
       </div>
 
-      {["ai", "titles", "thumbs"].some((k) => skippedItems[k]?.length) && (
+      {["data"].some((k) => skippedItems[k]?.length) && (
         <div className="flex flex-wrap items-center gap-3 mb-5 -mt-1" data-testid="skipped-bar">
-          {["ai", "titles", "thumbs"].filter((k) => skippedItems[k]?.length).map((k) => (
+          {["data"].filter((k) => skippedItems[k]?.length).map((k) => (
             <button
               key={k}
               data-testid={`view-skipped-${k}`}
@@ -1281,7 +1240,7 @@ function R2MigrateCard() {
     try { await api.post("/admin/purge-old-store"); toast.success("Purging old-store copies…"); setTimeout(loadPurge, 800); }
     catch { toast.error("Couldn't start purge."); }
   };
-  const pct = st && st.total ? Math.round(((st.migrated + st.skipped + st.failed) / st.total) * 100) : 0;
+  const pct = st && st.total ? Math.round(((st.migrated + st.skipped + st.failed + (st.missing || 0)) / st.total) * 100) : 0;
 
   return (
     <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5 space-y-5" data-testid="r2-migrate-card">
@@ -1314,9 +1273,22 @@ function R2MigrateCard() {
             <div className="h-2 bg-[#141414] rounded-full overflow-hidden my-2"><div className="h-full bg-[#F1A817] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} /></div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-migrate-status">
               <span>{pct}%</span><span className="text-[#31A24C]">migrated {st.migrated}</span><span className="text-[#52525B]">skipped {st.skipped}</span>
-              {st.failed > 0 && <span className="text-[#FF2A5F]">failed {st.failed}</span>}<span className="text-[#52525B]">of {st.total}</span>
+              {st.failed > 0 && <span className="text-[#FF2A5F]">failed {st.failed}</span>}
+              {st.missing > 0 && <span className="text-[#F1A817]" data-testid="r2-migrate-missing">missing {st.missing}</span>}<span className="text-[#52525B]">of {st.total}</span>
               {st.done && !st.running && <span className="text-[#31A24C]">· done</span>}
             </div>
+            {st.missing_files?.length > 0 && (
+              <details className="mt-2" data-testid="r2-missing-list">
+                <summary className="cursor-pointer font-mono text-[11px] text-[#F1A817]">View missing files (re-upload or hide these posts)</summary>
+                <ul className="mt-2 max-h-48 overflow-auto space-y-1">
+                  {st.missing_files.map((m) => (
+                    <li key={m.key} className="font-mono text-[10px] text-[#A1A1AA] truncate">
+                      {m.id ? <a href={`/media/${m.id}`} className="text-white hover:underline">{m.title}</a> : <span>(avatar/thumb)</span>} · {m.key}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </>
         )}
       </div>

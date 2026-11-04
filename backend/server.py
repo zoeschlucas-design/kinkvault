@@ -70,6 +70,8 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 app = FastAPI()
+from starlette.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 api_router = APIRouter(prefix="/api")
 
 # ---------------------------------------------------------------------------
@@ -158,7 +160,7 @@ def object_exists(path: str) -> bool:
 # ---------------------------------------------------------------------------
 CACHE_DIR = Path("/tmp/kv_media_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
-CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB rolling cache
+CACHE_MAX_BYTES = 1 * 1024 * 1024 * 1024  # 1 GB rolling cache (media is served from R2 directly)
 
 # Media compression (aggressive): shrink stored originals in object storage.
 COMPRESS_ENABLED = os.environ.get("COMPRESS_MEDIA", "true").lower() == "true"
@@ -4016,6 +4018,37 @@ async def admin_bulk_delete(req: BulkIdsReq, staff: dict = Depends(require_staff
             await run_in_threadpool(delete_object, d["storage_path"])
     return {"ok": True, "deleted": res.modified_count}
 
+@api_router.post("/media/{media_id}/ai-data-config")
+async def ai_data_config_media(media_id: str, user: dict = Depends(get_current_user)):
+    """AI Data Config for a single item: regenerate the thumbnail and re-run AI
+    names/tags/category/description in the background. Owner or staff only."""
+    try:
+        m = await db.media.find_one({"_id": ObjectId(media_id)})
+    except Exception:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not m or m.get("is_deleted"):
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    if not own_gemini.enabled():
+        raise HTTPException(status_code=400, detail="GEMINI_API_KEY is not set")
+    sp = m["storage_path"]
+    ext = sp.rsplit(".", 1)[-1].lower()
+    mt = m.get("media_type", "image")
+    aid = m.get("author_id")
+
+    def _run():
+        try:
+            generate_and_store_thumb(media_id, aid, mt, sp, ext)
+        except Exception as e:
+            logger.warning(f"data-config thumb failed {media_id}: {e}")
+        try:
+            analyze_media_ai(media_id, sp, mt, ext)
+        except Exception as e:
+            logger.warning(f"data-config AI failed {media_id}: {e}")
+    threading.Thread(target=_run, daemon=True).start()
+    return {"ok": True}
+
 @api_router.post("/media/{media_id}/reanalyze")
 async def reanalyze_media(media_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
     """Re-run AI auto-tagging on a single media item. Owner or staff only."""
@@ -4770,7 +4803,7 @@ async def cron_weekly_digest(request: Request, background_tasks: BackgroundTasks
 # Storage ops state lives in Mongo so every server instance reports the same progress.
 _OPS_STALE_SECS = 900
 _OPS_DEFAULTS = {
-    "r2_migration": {"total": 0, "migrated": 0, "skipped": 0, "failed": 0, "error": None},
+    "r2_migration": {"total": 0, "migrated": 0, "skipped": 0, "failed": 0, "missing": 0, "missing_files": [], "error": None},
     "r2_scan": {"checked": 0, "total": 0, "missing": []},
     "r2_purge": {"deleted": 0, "kept": 0, "total": 0, "failed": 0, "error": None},
 }
@@ -4833,6 +4866,7 @@ def _run_r2_migration_blocking():
         client = init_storage()
         bucket = os.environ["R2_BUCKET_NAME"]
         sk = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30).json()["storage_key"]
+        missing = []
         for k in keys:
             try:
                 if _r2_has(client, bucket, k):
@@ -4840,12 +4874,18 @@ def _run_r2_migration_blocking():
                     continue
                 with requests.get(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=(30, 600), stream=True) as r:
                     if r.status_code == 404:
-                        _ops_inc(kind, "failed")
+                        d = sdb.media.find_one({"$or": [{"storage_path": k}, {"thumb_path": k}]}, {"title": 1})
+                        sdb.media.update_many({"storage_path": k}, {"$set": {"file_missing": True}})
+                        missing.append({"key": k, "id": str(d["_id"]) if d else None, "title": (d or {}).get("title") or "Untitled"})
+                        _ops_set(kind, missing_files=missing[:200])
+                        _ops_inc(kind, "missing")
                         continue
                     r.raise_for_status()
                     r.raw.decode_content = True
                     client.upload_fileobj(r.raw, bucket, k, ExtraArgs={"ContentType": r.headers.get("Content-Type", "application/octet-stream")})
                 _ops_inc(kind, "migrated")
+                if _r2_has(client, bucket, k):
+                    requests.delete(f"{STORAGE_URL}/objects/{k}", headers={"X-Storage-Key": sk}, timeout=120)
             except Exception as e:
                 _ops_inc(kind, "failed")
                 logger.warning(f"R2 migrate failed {k}: {e}")
@@ -6221,7 +6261,28 @@ def _ai_worker(m):
         return _PERM + "could not read a frame (unreadable or unsupported file)"
     return True
 
-_BACKFILL_PROJ = {"storage_path": 1, "title": 1, "media_type": 1, "author_id": 1}
+def _ai_data_worker(m):
+    """One file, everything: thumbnail (if missing) + AI tags/title/description/category
+    (if not yet analyzed or still generically titled). A thumbnail failure never blocks
+    the AI pass; the file only counts as failed if the AI pass fails."""
+    if not object_exists(m["storage_path"]):
+        return _PERM + "original file missing in storage"
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    if not m.get("thumb_path"):
+        try:
+            generate_and_store_thumb(m["id"], m.get("author_id"), m.get("media_type", "image"), m["storage_path"], ext)
+        except Exception as e:
+            logger.warning(f"thumb during data-config failed for {m['id']}: {e}")
+    need_ai = (not m.get("ai_analyzed")) or _is_generic_title(m.get("title", ""))
+    if need_ai:
+        if not own_gemini.enabled():
+            return "GEMINI_API_KEY is not set"
+        res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
+        if res is False:
+            return _PERM + "could not read a frame (unreadable or unsupported file)"
+    return True
+
+_BACKFILL_PROJ = {"storage_path": 1, "title": 1, "media_type": 1, "author_id": 1, "thumb_path": 1, "ai_analyzed": 1}
 
 def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: int, pace: float, auto_retry: bool = False):
     """Runs in the background: query with a lightweight projection, then process.
@@ -6231,6 +6292,7 @@ def _fetch_and_backfill(job_id: str, query: dict, worker, limit: int, workers: i
     docs = list(sync.media.find(query, _BACKFILL_PROJ).sort("_id", -1).limit(limit))
     payload = [{"id": str(m["_id"]), "author_id": m.get("author_id"),
                 "storage_path": m["storage_path"], "title": m.get("title"),
+                "thumb_path": m.get("thumb_path"), "ai_analyzed": m.get("ai_analyzed"),
                 "media_type": m.get("media_type", "image")} for m in docs]
     if not payload:
         sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "done", "total": 0}})
@@ -6261,6 +6323,30 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
         if isinstance(j.get(k), datetime):
             j[k] = j[k].isoformat()
     return j
+
+@api_router.get("/admin/data-config-missing")
+async def admin_data_config_missing(staff: dict = Depends(require_staff)):
+    q = {"is_deleted": {"$ne": True}, "$or": [{"thumb_path": {"$exists": False}}, {"ai_analyzed": {"$ne": True}}]}
+    total = await db.media.count_documents({"is_deleted": {"$ne": True}})
+    missing = await db.media.count_documents(q)
+    return {"missing": missing, "total": total}
+
+@api_router.post("/admin/backfill-data-config")
+async def admin_backfill_data_config(staff: dict = Depends(require_staff), limit: int = 100000, force: bool = False):
+    """AI Data Config: fill names, thumbnails, descriptions and tags for every file that
+    needs it — strictly ONE file at a time so the Gemini key is never overloaded, and it
+    keeps auto-retrying transient failures until the whole library is done (or you Stop it).
+    force=True re-processes the entire library."""
+    q = {"is_deleted": {"$ne": True}}
+    if not force:
+        q["$or"] = [{"thumb_path": {"$exists": False}}, {"ai_analyzed": {"$ne": True}}]
+    total = min(await db.media.count_documents(q), limit)
+    job_id = _create_backfill_job("data-config", total, "sequential")
+    if total:
+        # workers=1 + pacing = strictly sequential, one file at a time; auto_retry keeps
+        # going until everything that can be processed is done.
+        threading.Thread(target=_fetch_and_backfill, args=(job_id, q, _ai_data_worker, limit, 1, 2.0, True), daemon=True).start()
+    return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.post("/admin/backfill-thumbnails")
 async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500, pace: bool = False):
@@ -7119,6 +7205,11 @@ async def startup():
     await db.concept_follows.create_index([("user_id", 1), ("concept_key", 1)], unique=True)
     await db.media.create_index([("is_private", 1), ("publish_at", 1)])
     await db.password_resets.create_index("token_hash")
+    await db.media.create_index([("author_id", 1), ("created_at", -1)])
+    await db.media.create_index("file_missing", sparse=True)
+    await db.comments.create_index([("media_id", 1), ("created_at", -1)])
+    await db.donations.create_index("user_id")
+    await db.donations.create_index("session_id")
     await db.email_verifications.create_index("token_hash")
     await db.stories.create_index([("status", 1), ("created_at", -1)])
     await db.stories.create_index("tags")

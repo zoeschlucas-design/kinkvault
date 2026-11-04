@@ -29,7 +29,6 @@ export default function MediaDetail() {
   const [ePeople, setEPeople] = useState([]);
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
-  const [describing, setDescribing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
   const [related, setRelated] = useState([]);
 
@@ -93,43 +92,29 @@ export default function MediaDetail() {
     }
   };
 
-  const describe = async () => {
-    setDescribing(true);
-    try {
-      const { data } = await api.post(`/media/${id}/describe`);
-      setMedia((m) => ({ ...m, description: data.description }));
-      toast.success("AI wrote a fresh description");
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't generate a description");
-    } finally {
-      setDescribing(false);
-    }
-  };
-
-  const reanalyze = async () => {
+  const aiDataConfig = async () => {
     setReanalyzing(true);
     try {
-      await api.post(`/media/${id}/reanalyze`);
-      toast.success("Re-analyzing… new tags will appear shortly.");
-      const before = JSON.stringify(media.tags || []);
+      await api.post(`/media/${id}/ai-data-config`);
+      toast.success("AI Data Config running… name, tags, description & thumbnail will refresh shortly.");
+      const before = JSON.stringify([media.title, media.tags || [], media.description]);
       let tries = 0;
       const poll = setInterval(async () => {
         tries += 1;
         try {
           const { data } = await api.get(`/media/${id}`);
-          if (JSON.stringify(data.tags || []) !== before || tries >= 8) {
-            setMedia((m) => ({ ...m, title: data.title || m.title, tags: data.tags, category: data.category, ai_caption: data.ai_caption }));
+          if (JSON.stringify([data.title, data.tags || [], data.description]) !== before || tries >= 8) {
+            setMedia((m) => ({ ...m, title: data.title || m.title, tags: data.tags, category: data.category, ai_caption: data.ai_caption, description: data.description ?? m.description, thumb_url: data.thumb_url }));
             clearInterval(poll);
             setReanalyzing(false);
-            if (tries < 8) toast.success("AI tags updated");
-            else setReanalyzing(false);
+            if (tries < 8) toast.success("AI data updated ✓");
           }
         } catch {
           if (tries >= 8) { clearInterval(poll); setReanalyzing(false); }
         }
       }, 4000);
     } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || "Could not re-analyze");
+      toast.error(formatApiError(err.response?.data?.detail) || "Could not run AI Data Config");
       setReanalyzing(false);
     }
   };
@@ -273,13 +258,8 @@ export default function MediaDetail() {
                 <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="rounded-full border border-white/[0.06] bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-[#A1A1AA] hover:text-[#00E5FF] hover:border-[#00E5FF]/40 transition-colors uppercase tracking-wider">#{t}</Link>
               ))}
               {canEdit && (
-                <button data-testid="reanalyze-btn" onClick={reanalyze} disabled={reanalyzing} title="Re-run AI auto-tagging on this media" className="flex items-center gap-1.5 rounded-full border border-[#a78bfa]/40 px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
-                  {reanalyzing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {reanalyzing ? "Analyzing…" : "Re-run AI tags"}
-                </button>
-              )}
-              {canEdit && (
-                <button data-testid="describe-btn" onClick={describe} disabled={describing} title="Let AI write a rich description for this post" className="flex items-center gap-1.5 rounded-full border border-[#00E5FF]/40 px-3 py-1 font-mono text-[10px] text-[#00E5FF] hover:bg-[#00E5FF] hover:text-black transition-colors uppercase tracking-wider disabled:opacity-50">
-                  {describing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {describing ? "Writing…" : "AI describe"}
+                <button data-testid="ai-data-config-btn" onClick={aiDataConfig} disabled={reanalyzing} title="Run AI names, tags, description & thumbnail for this post" className="flex items-center gap-1.5 rounded-full border border-[#a78bfa]/40 px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
+                  {reanalyzing ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />} {reanalyzing ? "Processing…" : "AI Data Config"}
                 </button>
               )}
               {canEdit && media.media_type === "image" && (
