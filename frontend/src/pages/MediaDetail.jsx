@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched } from "../lib/api";
+import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched, takePrefetchedRelated } from "../lib/api";
+import { ScheduleControl } from "../components/ScheduleControl";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -38,7 +39,9 @@ export default function MediaDetail() {
       if (data) setMedia(data);
       else return api.get(`/media/${id}`).then((r) => setMedia(r.data));
     }).catch(() => nav("/"));
-    api.get(`/media/${id}/related`, { params: { limit: 12 } }).then(({ data }) => setRelated(data)).catch(() => setRelated([]));
+    const preRel = takePrefetchedRelated(id);
+    (preRel || Promise.resolve(null)).then((d) => d || api.get(`/media/${id}/related`, { params: { limit: 12 } }).then((r) => r.data))
+      .then((d) => setRelated(d || [])).catch(() => setRelated([]));
     window.scrollTo(0, 0);
   }, [id, nav]);
 
@@ -149,7 +152,7 @@ export default function MediaDetail() {
     setTogglingVis(true);
     try {
       await api.post(`/media/${id}/visibility`, { is_private: next });
-      setMedia((m) => ({ ...m, is_private: next }));
+      setMedia((m) => ({ ...m, is_private: next, publish_at: null }));
       toast.success(next ? "Moved back to private drafts" : "Published — it's now public");
     } catch (err) {
       toast.error(formatApiError(err.response?.data?.detail) || "Could not update visibility");
@@ -182,7 +185,7 @@ export default function MediaDetail() {
           <div className="pointer-events-none absolute inset-0 z-[5] opacity-70" style={{ boxShadow: "inset 0 0 120px 20px rgba(0,0,0,0.65)" }} />
           {media.is_private && canEdit && (
             <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#0066FF]/90 backdrop-blur-md text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
-              <Lock size={13} /> Private draft — only you can see this
+              <Lock size={13} /> {media.publish_at ? `Scheduled — goes live ${new Date(media.publish_at).toLocaleString()}` : "Private draft — only you can see this"}
             </div>
           )}
           {media.is_set && media.assets?.length > 1 ? (
@@ -292,6 +295,9 @@ export default function MediaDetail() {
             {!canEdit && <span className="ml-auto"><PostMenu item={media} testid="media-menu" /></span>}
           </div>
           <NotesModal mediaId={media.id} open={showNotes} onClose={() => setShowNotes(false)} />
+          {canEdit && media.is_private && (
+            <ScheduleControl mediaId={media.id} publishAt={media.publish_at} onChange={(publish_at) => setMedia((m) => ({ ...m, publish_at }))} />
+          )}
 
           <AdBanner zone="1121861" width={300} height={100} className="mb-6 border-y border-[#1C1C1F]" />
 
@@ -314,6 +320,13 @@ export default function MediaDetail() {
             {related.map((m) => (
               <div key={m.id} className="mb-3 break-inside-avoid" data-testid={`related-item-${m.id}`}>
                 <MediaCard item={m} />
+                {m.why_concepts?.length > 0 && (
+                  <div className="flex flex-wrap gap-1 -mt-1 mb-1 px-0.5" data-testid={`related-concepts-${m.id}`}>
+                    {m.why_concepts.map((c) => (
+                      <Link key={c.key} to={`/c/${c.key}`} className="text-[10px] text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full hover:bg-[#00E5FF]/20 transition-colors">{c.label}</Link>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

@@ -3956,7 +3956,7 @@ async def set_media_visibility(media_id: str, req: VisibilityReq, user: dict = D
         raise HTTPException(status_code=404, detail="Not found")
     if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
-    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": bool(req.is_private)}})
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": bool(req.is_private)}, "$unset": {"publish_at": ""}})
     if not req.is_private:
         m["is_private"] = False
         await _sync_post_people(m, user)
@@ -4385,11 +4385,12 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
     kstates = {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}
     src_cc = {cc["concept_key"]: cc.get("confidence", 0) for cc in
               await db.ksi_content_concept.find({"media_id": media_id, "state": kstates}, {"concept_key": 1, "confidence": 1}).to_list(100)}
-    concept_score = {}
+    concept_score, concept_hits = {}, {}
     if src_cc:
         async for cc in db.ksi_content_concept.find({"concept_key": {"$in": list(src_cc)}, "state": kstates, "media_id": {"$ne": media_id}},
                                                     {"media_id": 1, "concept_key": 1, "confidence": 1}).limit(1500):
             concept_score[cc["media_id"]] = concept_score.get(cc["media_id"], 0) + src_cc[cc["concept_key"]] * cc.get("confidence", 0)
+            concept_hits.setdefault(cc["media_id"], {})[cc["concept_key"]] = src_cc[cc["concept_key"]] * cc.get("confidence", 0)
     new_ids = [ObjectId(m) for m in {*sem, *sorted(concept_score, key=concept_score.get, reverse=True)[:60]}
                if m not in have and ObjectId.is_valid(m)]
     if new_ids:
@@ -4419,10 +4420,15 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
         s += min(m.get("likes_count", 0), 20) * 0.1 + min(m.get("views", 0), 100) * 0.01
         return s
     candidates.sort(key=score, reverse=True)
+    top = candidates[:limit]
+    want = {k for m in top for k in sorted(concept_hits.get(str(m["_id"]), {}), key=concept_hits.get(str(m["_id"]), {}).get, reverse=True)[:3]}
+    labels = {c["_id"]: c["label"] for c in await db.ksi_concepts.find({"_id": {"$in": list(want)}}, {"label": 1}).to_list(len(want) or 1)} if want else {}
     out = []
-    for m in candidates[:limit]:
+    for m in top:
         s = serialize_media(m)
         s["url"] = media_url(m["storage_path"])
+        hits = concept_hits.get(str(m["_id"]), {})
+        s["why_concepts"] = [{"key": k, "label": labels[k]} for k in sorted(hits, key=hits.get, reverse=True)[:3] if k in labels]
         out.append(s)
     return await _fill_authors(out)
 
@@ -4732,8 +4738,27 @@ async def schedule_media(media_id: str, req: ScheduleReq, user: dict = Depends(g
         raise HTTPException(status_code=404, detail="Not found")
     if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
         raise HTTPException(status_code=403, detail="Not allowed")
-    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": True, "publish_at": req.publish_at}})
-    return {"ok": True, "publish_at": req.publish_at}
+    try:
+        when = datetime.fromisoformat(req.publish_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date")
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    if when <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Pick a time in the future")
+    iso = when.astimezone(timezone.utc).isoformat()
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": True, "publish_at": iso}})
+    return {"ok": True, "publish_at": iso}
+
+@api_router.delete("/media/{media_id}/schedule")
+async def unschedule_media(media_id: str, user: dict = Depends(get_current_user)):
+    m = await db.media.find_one({"_id": ObjectId(media_id)}) if ObjectId.is_valid(media_id) else None
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.media.update_one({"_id": m["_id"]}, {"$unset": {"publish_at": ""}})
+    return {"ok": True}
 
 @api_router.post("/media/bulk")
 async def bulk_edit_media(req: BulkTagReq, user: dict = Depends(get_current_user)):

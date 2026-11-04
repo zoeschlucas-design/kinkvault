@@ -35,11 +35,22 @@ api.interceptors.request.use((config) => {
 export const mediaSrc = (url) => (url ? (url.startsWith("http") ? url : `${BACKEND_URL}${url}`) : "");
 
 const _prefetched = new Map();
+const _prefRelated = new Map();
 export const prefetchMedia = (id, imgUrl) => {
   if (!id || _prefetched.has(id)) return;
-  _prefetched.set(id, api.get(`/media/${id}`).then((r) => r.data).catch(() => { _prefetched.delete(id); return null; }));
+  _prefetched.set(id, api.get(`/media/${id}`).then((r) => {
+    const d = r.data;
+    if (d?.media_type === "image" && d.url) { const im = new Image(); im.src = mediaSrc(d.url); }
+    return d;
+  }).catch(() => { _prefetched.delete(id); return null; }));
+  _prefRelated.set(id, api.get(`/media/${id}/related`, { params: { limit: 12 } }).then((r) => r.data).catch(() => { _prefRelated.delete(id); return null; }));
   if (imgUrl) { const im = new Image(); im.src = mediaSrc(imgUrl); }
-  if (_prefetched.size > 200) _prefetched.delete(_prefetched.keys().next().value);
+  if (_prefetched.size > 200) { const k = _prefetched.keys().next().value; _prefetched.delete(k); _prefRelated.delete(k); }
+};
+export const takePrefetchedRelated = (id) => {
+  const p = _prefRelated.get(id);
+  _prefRelated.delete(id);
+  return p;
 };
 export const takePrefetched = (id) => {
   const p = _prefetched.get(id);

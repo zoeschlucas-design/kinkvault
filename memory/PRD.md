@@ -525,3 +525,6 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Upload queue shows live MB/s next to ETA (data-testid upload-speed).
 - For You: infinite scroll (GET /api/foryou?skip=&limit=, has_more), KSI recs (up to 600) then recent media fallback.
 - More like this (/api/media/{id}/related): KSI-primary ranking (shared concepts + vector similarity), tags as fallback.
+- Related cards show up to 3 shared KSI concept chips (why_concepts) linking to /c/{key}.
+- Preload: hover/touch/focus on a card prefetches post data, full image and related list.
+- Draft scheduling UI (ScheduleControl on private drafts): POST/DELETE /api/media/{id}/schedule, validated future UTC; cron publishes every 15 min.
