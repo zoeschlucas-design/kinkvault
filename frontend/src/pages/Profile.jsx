@@ -193,7 +193,6 @@ export default function Profile() {
               <span className="text-white font-semibold">{profile.media_count} <span className="text-[#6B7280] font-normal">POSTS</span></span>
               <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
               <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
-              <Link to={`/archive?user=${profile.username}`} data-testid="profile-archive-link" className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[rgb(var(--kv-glow)/0.6)] bg-[rgb(var(--kv-glow)/0.12)] text-white font-semibold shadow-[0_0_14px_-2px_rgb(var(--kv-glow)/0.6)] hover:bg-[rgb(var(--kv-glow)/0.25)] hover:shadow-[0_0_22px_rgb(var(--kv-glow)/0.8)] transition-[background-color,box-shadow]"><Archive size={13} /> BROWSE ARCHIVE</Link>
               <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
             </div>
           </div>
@@ -232,11 +231,11 @@ export default function Profile() {
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
-        <div className="flex gap-6 border-b border-white/[0.08] mb-6 overflow-x-auto whitespace-nowrap" data-testid="profile-tabs" role="tablist">
+        <div className="flex border-b border-white/[0.08] mb-6" data-testid="profile-tabs" role="tablist">
           {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark]] : [])].map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
-              className={`flex items-center gap-2 pb-3 -mb-px border-b-2 text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
-              <Ic size={16} /> {label}
+              className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
+              <Ic size={16} className="hidden sm:block shrink-0" /> <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
