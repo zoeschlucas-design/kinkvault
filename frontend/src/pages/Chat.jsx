@@ -4,6 +4,7 @@ import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { OnlineDot } from "../components/OnlineDot";
 import { ReadReceipt } from "../components/ActivityStatus";
+import { useFitHeight } from "../lib/useFitHeight";
 import NewChatModal from "../components/NewChatModal";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { Plus, Send, ImagePlus, Loader2, ArrowLeft, Users, MessageCircle, Search } from "lucide-react";
@@ -48,10 +49,11 @@ export default function Chat() {
   }, [loadList]);
 
   const shown = convos.filter((c) => !filter || (c.title || "").toLowerCase().includes(filter.toLowerCase()));
+  const [boxRef, boxH] = useFitHeight();
 
   return (
     <div className="max-w-[1200px] mx-auto px-0 sm:px-6 lg:px-8 sm:pt-4 sm:pb-6" data-testid="chat-page">
-      <div className="flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#111827] overflow-hidden">
+      <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#111827] overflow-hidden">
         <aside className={`w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#182132] ${id ? "hidden sm:flex" : "flex"}`}>
           <div className="flex items-center justify-between px-4 h-14 border-b border-white/10 shrink-0">
             <h1 className="font-heading text-lg text-white">Messages</h1>

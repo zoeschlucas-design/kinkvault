@@ -1083,6 +1083,10 @@ async def upload_cover(file: UploadFile = File(...), user: dict = Depends(get_cu
         raise HTTPException(status_code=400, detail="Cover must be under 12 MB")
     ext = (file.filename.split(".")[-1] if "." in file.filename else "jpg").lower()
     result = put_object(f"{APP_NAME}/covers/{str(user['_id'])}/{uuid.uuid4()}.{ext}", data, ct)
+    # Register the file so /api/files/{path} will serve it (it only serves known paths)
+    await db.avatars.insert_one({"storage_path": result["path"], "user_id": str(user["_id"]),
+                                 "content_type": ct, "is_deleted": False, "kind": "cover",
+                                 "created_at": datetime.now(timezone.utc).isoformat()})
     url = media_url(result["path"])
     await db.users.update_one({"_id": user["_id"]}, {"$set": {"cover_url": url}})
     return {"user": public_user(await db.users.find_one({"_id": user["_id"]})), "cover_url": url}
