@@ -2157,6 +2157,49 @@ def _drive_import_job(items, tags, user_id, username, private=False):
 
 
 
+async def _archive_query(request: Request, user: Optional[str]):
+    query = {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}}
+    cu = await optional_user(request)
+    if user:
+        query["author_username"] = user.lower()
+    own = bool(user and cu and user.lower() == (cu.get("username") or "").lower())
+    if not (own or (cu and cu.get("role") in ("admin", "moderator"))):
+        query["is_private"] = {"$ne": True}
+    return query, cu
+
+
+@api_router.get("/archive/months")
+async def archive_months(request: Request, user: Optional[str] = None):
+    query, _ = await _archive_query(request, user)
+    ckey = ("archive_months", user or "", "is_private" in query)
+    hit = _cache_get(ckey, 120)
+    if hit is not None:
+        return hit
+    rows = await db.media.aggregate([
+        {"$match": query},
+        {"$group": {"_id": {"$substrBytes": ["$created_at", 0, 7]}, "count": {"$sum": 1}}},
+        {"$sort": {"_id": -1}},
+    ]).to_list(1000)
+    out = [{"year": int(r["_id"][:4]), "month": int(r["_id"][5:7]), "count": r["count"]}
+           for r in rows if r["_id"] and len(r["_id"]) == 7]
+    return _cache_set(ckey, out)
+
+
+@api_router.get("/archive/items")
+async def archive_items(request: Request, user: Optional[str] = None, year: Optional[int] = None,
+                        month: Optional[int] = None, q: Optional[str] = None, sort: str = "desc",
+                        skip: int = 0, limit: int = 60):
+    query, cu = await _archive_query(request, user)
+    if year:
+        prefix = f"{year:04d}-{month:02d}" if month else f"{year:04d}"
+        query["created_at"] = {"$regex": f"^{prefix}"}
+    if q and q.strip():
+        rx = {"$regex": re.escape(q.strip()[:80]), "$options": "i"}
+        query["$or"] = [{"title": rx}, {"description": rx}, {"tags": q.strip().lower()}]
+    docs = await db.media.find(query).sort("created_at", 1 if sort == "asc" else -1).skip(max(skip, 0)).limit(max(1, min(limit, 100))).to_list(100)
+    return await _attach_liked(docs, cu)
+
+
 @api_router.get("/media")
 async def list_media(
     request: Request,
@@ -4619,6 +4662,18 @@ async def get_profile(username: str, request: Request):
     p.update({"media_count": media_count, "followers": followers,
               "following": following, "is_following": is_following})
     return p
+
+@api_router.get("/users/{user_id}/connections")
+async def user_connections(user_id: str, kind: str = "followers", limit: int = 200):
+    key, other = ("following_id", "follower_id") if kind == "followers" else ("follower_id", "following_id")
+    rows = await db.follows.find({key: user_id}, {other: 1}).sort("_id", -1).to_list(min(limit, 500))
+    ids = [ObjectId(r[other]) for r in rows if ObjectId.is_valid(r[other])]
+    users = {str(u["_id"]): u for u in await db.users.find({"_id": {"$in": ids}, "banned": {"$ne": True}},
+             {"username": 1, "display_name": 1, "avatar_url": 1, "verified": 1}).to_list(len(ids) or 1)}
+    return [{"id": i, "username": u["username"], "display_name": u.get("display_name") or u["username"],
+             "avatar_url": u.get("avatar_url"), "verified": u.get("verified", False)}
+            for i in (str(x) for x in ids) if (u := users.get(i))]
+
 
 @api_router.post("/users/{user_id}/follow")
 async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
@@ -7339,6 +7394,7 @@ async def startup():
     await db.media.create_index("storage_path")
     await db.media.create_index("assets.storage_path")
     await db.media.create_index([("is_deleted", 1), ("created_at", -1)])
+    await db.media.create_index([("author_username", 1), ("created_at", -1)])
     await db.thumbs.create_index("storage_path")
     await db.avatars.create_index("storage_path")
     threading.Thread(target=_ensure_bucket_cors, daemon=True).start()

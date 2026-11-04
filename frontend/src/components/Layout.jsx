@@ -119,6 +119,7 @@ function LeftSidebar({ onNavigate }) {
       <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
 
       <NavSection label="Archive" />
+      <SidebarItem to="/archive" icon={Hash} label="Archive" testid="sidebar-archive" accent="#00E5FF" onClick={onNavigate} />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" accent="#A855F7" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}

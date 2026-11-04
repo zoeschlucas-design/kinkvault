@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import api from "../lib/api";
 import { HOLIDAYS, holidayForDate, hexToRgb } from "../lib/holidays";
 
-const MAIN_PAGES = ["/", "/explore", "/foryou", "/concepts", "/stories", "/discover", "/donate"];
+const MAIN_PAGES = ["/archive", "/", "/explore", "/foryou", "/concepts", "/stories", "/discover", "/donate"];
 
 const COUNTS = { low: 12, normal: 26, high: 44 };
 

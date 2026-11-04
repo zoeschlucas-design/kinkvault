@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { OnlineDot } from "../components/OnlineDot";
+import { ConnectionsModal } from "../components/ConnectionsModal";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
@@ -18,6 +19,7 @@ export default function Profile() {
   const nav = useNavigate();
   const { user, setUser } = useAuth();
   const [profile, setProfile] = useState(null);
+  const [connKind, setConnKind] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
@@ -183,8 +185,10 @@ export default function Profile() {
             ) : null}
             <div className="flex items-center gap-6 mt-4 font-mono text-xs">
               <span className="text-white font-semibold">{profile.media_count} <span className="text-[#6B7280] font-normal">POSTS</span></span>
-              <span className="text-white font-semibold">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></span>
-              <span className="text-white font-semibold">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></span>
+              <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
+              <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
+              <Link to={`/archive?user=${profile.username}`} data-testid="profile-archive-link" className="text-white font-semibold hover:text-[#00E5FF] transition-colors">ARCHIVE</Link>
+              <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
             </div>
           </div>
 
