@@ -8,7 +8,7 @@ import AnnouncementBar from "./AnnouncementBar";
 import { SiteTheme } from "./SiteTheme";
 import InstallPrompt from "./InstallPrompt";
 import {
-  Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
+  Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
   Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -119,7 +119,7 @@ function LeftSidebar({ onNavigate }) {
       <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
 
       <NavSection label="Archive" />
-      <SidebarItem to="/archive" icon={Hash} label="Archive" testid="sidebar-archive" accent="#00E5FF" onClick={onNavigate} />
+      <SidebarItem to="/archive" icon={ArchiveIcon} label="Archive" testid="sidebar-archive" accent="#00E5FF" onClick={onNavigate} />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" accent="#A855F7" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
@@ -158,6 +158,7 @@ function LeftSidebar({ onNavigate }) {
 const BOTTOM = [
   { to: "/", icon: Home, label: "Home", key: "home" },
   { to: "/explore", icon: Compass, label: "Explore", key: "explore" },
+  { to: "/archive", icon: ArchiveIcon, label: "Archive", key: "archive" },
   { to: "/upload", icon: PlusSquare, label: "Upload", key: "upload", center: true, auth: true },
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
 ];
@@ -292,6 +293,7 @@ function Header({ unread }) {
       <nav className="hidden md:flex items-center gap-1 flex-1 justify-center max-w-[420px]">
         <HeaderIcon to="/" icon={Home} label="Home" active={p === "/"} />
         <HeaderIcon to="/explore" icon={Compass} label="Explore" active={p.startsWith("/explore")} />
+        <HeaderIcon to="/archive" icon={ArchiveIcon} label="Archive" active={p.startsWith("/archive")} />
         {user && <HeaderIcon to="/upload" icon={PlusSquare} label="Upload" active={p.startsWith("/upload")} />}
         {user && <HeaderIcon to="/chat" icon={MessageCircle} label="Messages" active={p.startsWith("/chat")} badge={unread} />}
       </nav>

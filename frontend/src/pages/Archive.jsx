@@ -73,7 +73,9 @@ export default function Archive() {
       <div className="mb-6">
         <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-[rgb(var(--kv-glow))]">{user ? `@${user}` : "KinkVault"} · Archive</p>
         <h1 className="font-heading text-4xl sm:text-5xl text-white tracking-tight mt-1">{periodLabel}</h1>
-        <p data-testid="archive-period-count" className="font-mono text-xs text-[#71717A] mt-2">{periodCount} items</p>
+        <p data-testid="archive-period-count" className="font-mono text-xs text-[#71717A] mt-2">{periodCount} items
+          {user && <button data-testid="archive-all-users" onClick={() => patch({ user: "" })} className="ml-3 text-[rgb(var(--kv-glow))] hover:underline">View the entire site archive →</button>}
+        </p>
       </div>
 
       <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 mb-5 py-2 bg-[#0A0A0A]/85 backdrop-blur-xl">
