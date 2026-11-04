@@ -522,3 +522,6 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Migration: missing (404) files are skipped, counted as "missing", flagged media.file_missing=true, listed in Admin; failed=0.
 - After confirmed R2 upload, the old-store copy is deleted automatically.
 - GZip API responses, media disk cache 4GB->1GB, extra Mongo indexes (author+created, comments, donations).
+- Upload queue shows live MB/s next to ETA (data-testid upload-speed).
+- For You: infinite scroll (GET /api/foryou?skip=&limit=, has_more), KSI recs (up to 600) then recent media fallback.
+- More like this (/api/media/{id}/related): KSI-primary ranking (shared concepts + vector similarity), tags as fallback.

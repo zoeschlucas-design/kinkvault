@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
@@ -23,6 +23,27 @@ export default function ForYou() {
       .finally(() => { setLoading(false); setRefreshing(false); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useFeedCache("foryou", data?.items || [], true, { data });
+
+  const [more, setMore] = useState(false);
+  const sentinel = useRef(null);
+  const loadMore = useCallback(() => {
+    if (more || !data || data.has_more === false) return;
+    setMore(true);
+    api.get(`/foryou?limit=30&skip=${data.items.length}`)
+      .then(({ data: next }) => setData((d) => {
+        const seen = new Set(d.items.map((x) => x.id));
+        return { ...d, items: [...d.items, ...next.items.filter((x) => !seen.has(x.id))], has_more: next.has_more && next.items.length > 0 };
+      }))
+      .catch(() => setData((d) => ({ ...d, has_more: false })))
+      .finally(() => setMore(false));
+  }, [more, data]);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && loadMore(), { rootMargin: "800px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [loadMore]);
 
   if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
 
@@ -49,6 +70,10 @@ export default function ForYou() {
             <MediaCard item={it} index={i} />
           </div>
         ))}
+      </div>
+      <div ref={sentinel} data-testid="foryou-sentinel" className="flex justify-center py-8">
+        {more && <Loader2 data-testid="foryou-loading-more" className="animate-spin text-[#00E5FF]" size={22} />}
+        {data.has_more === false && data.items.length > 0 && <span data-testid="foryou-end" className="font-mono text-[11px] text-[#52525B]">You've reached the end</span>}
       </div>
     </div>
   );

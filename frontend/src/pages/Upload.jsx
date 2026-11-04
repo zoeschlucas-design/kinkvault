@@ -311,11 +311,12 @@ export default function Upload() {
     const sentBytes = batch.reduce((a, i) => a + (i.file?.size || 0) * (i.status === "done" ? 1 : i.progress / 100), 0);
     const elapsed = startRef.current ? (now - startRef.current) / 1000 : 0;
     let eta = null;
+    let mbps = null;
     if (uploading && elapsed > 1.5 && sentBytes > 0 && sentBytes < totalBytes) {
       const speed = sentBytes / elapsed; // bytes/sec
-      if (speed > 0) eta = Math.round((totalBytes - sentBytes) / speed);
+      if (speed > 0) { eta = Math.round((totalBytes - sentBytes) / speed); mbps = speed / (1024 * 1024); }
     }
-    return { total, done, uploadingN, failed, queued, overall, eta };
+    return { total, done, uploadingN, failed, queued, overall, eta, mbps };
   }, [items, now, uploading]);
 
   return (
@@ -353,6 +354,9 @@ export default function Upload() {
               <div className="flex items-center justify-between mb-2">
                 <span className="font-heading uppercase tracking-widest text-xs text-white">{stats.total} in queue</span>
                 <span className="flex items-center gap-3">
+                  {stats.mbps != null && (
+                    <span data-testid="upload-speed" className="font-mono text-[11px] text-[#A1A1AA]">{stats.mbps.toFixed(stats.mbps < 10 ? 2 : 1)} MB/s</span>
+                  )}
                   {stats.eta != null && (
                     <span data-testid="upload-eta" className="font-mono text-[11px] text-[#00E5FF]">{fmtEta(stats.eta)}</span>
                   )}

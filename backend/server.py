@@ -3327,27 +3327,35 @@ async def _concept_counts() -> dict:
     return _cache_set("concept_counts", {r["_id"]: r["n"] for r in rows})
 
 @api_router.get("/foryou")
-async def for_you(request: Request, limit: int = 30, refresh: bool = False):
+async def for_you(request: Request, limit: int = 30, skip: int = 0, refresh: bool = False):
     user = await get_current_user(request)
     uid = str(user["_id"])
+    limit, skip = max(1, min(limit, 50)), max(0, skip)
     liked = [l["media_id"] for l in await db.likes.find({"user_id": uid}, {"media_id": 1}).to_list(500)]
     saved = [s["media_id"] for s in await db.saved.find({"user_id": uid}, {"media_id": 1}).to_list(500)]
-    ckey = ("foryou", uid, len(liked), len(saved), min(limit, 50))
-    cached = None if refresh else _cache_get(ckey, 900)
+    ckey = ("foryou", uid, len(liked), len(saved))
+    cached = None if (refresh and skip == 0) else _cache_get(ckey, 900)
     if cached is None:
-        cached = _cache_set(ckey, await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, [], min(limit, 50)))
+        cached = _cache_set(ckey, await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, [], 600))
     recs, interest = cached
     by_mid = {r["media_id"]: r for r in recs}
-    docs = await _media_by_ids([r["media_id"] for r in recs])
+    docs = await _media_by_ids([r["media_id"] for r in recs[skip:skip + limit]])
     reasons = {str(d["_id"]): by_mid[str(d["_id"])] for d in docs}
-    if not docs:  # cold start -> recent public media
-        docs = await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True}}
-                                   ).sort("created_at", -1).limit(min(limit, 50)).to_list(50)
+    if len(docs) < limit:  # recs exhausted -> continue with recent public media
+        rec_oids = []
+        for r in recs:
+            try:
+                rec_oids.append(ObjectId(r["media_id"]))
+            except Exception:
+                pass
+        offset = max(0, skip - len(recs))
+        docs += await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True},
+                                     "_id": {"$nin": rec_oids}}).sort("created_at", -1).skip(offset).limit(limit - len(docs)).to_list(limit)
     items = await _attach_liked(docs, user)
     for it in items:
         it["why"] = reasons.get(it["id"])
     return {"items": items, "interest": interest, "count": len(items),
-            "personalized": bool(reasons)}
+            "personalized": bool(reasons), "has_more": len(items) >= limit}
 
 
 @api_router.get("/concepts")
@@ -4362,6 +4370,30 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
     if cat:
         ors.append({"category": cat})
     candidates = await db.media.find({**base, "$or": ors}).limit(150).to_list(150) if ors else []
+    # semantic neighbours from the KSI vector index
+    sem = {}
+    try:
+        vec = await run_in_threadpool(ksi.VECTORS.vectors, sync_db(), [media_id])
+        if vec:
+            sims = await run_in_threadpool(ksi.VECTORS.similarities, sync_db(), vec[0].tolist())
+            sims.pop(media_id, None)
+            sem = dict(sorted(sims.items(), key=lambda x: -x[1])[:60])
+    except Exception as e:
+        logger.warning(f"related semantic lookup failed: {e}")
+    have = {str(c["_id"]) for c in candidates}
+    # shared KSI concepts (weighted by confidence on both sides)
+    kstates = {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}
+    src_cc = {cc["concept_key"]: cc.get("confidence", 0) for cc in
+              await db.ksi_content_concept.find({"media_id": media_id, "state": kstates}, {"concept_key": 1, "confidence": 1}).to_list(100)}
+    concept_score = {}
+    if src_cc:
+        async for cc in db.ksi_content_concept.find({"concept_key": {"$in": list(src_cc)}, "state": kstates, "media_id": {"$ne": media_id}},
+                                                    {"media_id": 1, "concept_key": 1, "confidence": 1}).limit(1500):
+            concept_score[cc["media_id"]] = concept_score.get(cc["media_id"], 0) + src_cc[cc["concept_key"]] * cc.get("confidence", 0)
+    new_ids = [ObjectId(m) for m in {*sem, *sorted(concept_score, key=concept_score.get, reverse=True)[:60]}
+               if m not in have and ObjectId.is_valid(m)]
+    if new_ids:
+        candidates += await db.media.find({**base, "_id": {"$in": new_ids}}).to_list(len(new_ids))
     if len(candidates) < limit:
         seen = {str(c["_id"]) for c in candidates}
         extra = await db.media.find(base).sort([("likes_count", -1), ("views", -1)]).limit(limit * 4).to_list(limit * 4)
@@ -4377,6 +4409,9 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
         if cat and m.get("category") == cat:
             s += 2
         s += len(_keywords(m).intersection(src_words))
+        # KSI is the primary signal: shared concepts + vector similarity
+        s += 6 * min(concept_score.get(str(m["_id"]), 0.0), 3)
+        s += 15 * max(0.0, sem.get(str(m["_id"]), 0.0))
         # personalization: match the viewer's taste (secondary)
         s += 1.5 * len(mtags.intersection(taste_tag_set))
         if m.get("category") in taste_cat_set:
