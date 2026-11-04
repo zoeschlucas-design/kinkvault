@@ -8,7 +8,7 @@ import { PushToggle } from "../components/PushControls";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -34,6 +34,7 @@ export default function Profile() {
   const [tab, setTab] = useState("posts");
   const [tagged, setTagged] = useState(null);
   const [reblogs, setReblogs] = useState(null);
+  const [bookmarks, setBookmarks] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,7 +53,7 @@ export default function Profile() {
     }
   }, [username]);
 
-  useEffect(() => { restored.current = false; setTab("posts"); setTagged(null); setReblogs(null); load(); }, [load]);
+  useEffect(() => { restored.current = false; setTab("posts"); setTagged(null); setReblogs(null); setBookmarks(null); load(); }, [load]);
   useEffect(() => {
     if (tab !== "tagged" || tagged) return;
     api.get("/media", { params: { tagged: username, limit: 60 } }).then(({ data }) => setTagged(data)).catch(() => setTagged([]));
@@ -61,9 +62,13 @@ export default function Profile() {
     if (tab !== "reblogs" || reblogs) return;
     api.get(`/users/${username}/reblogs`).then(({ data }) => setReblogs(data)).catch(() => setReblogs([]));
   }, [tab, reblogs, username]);
-  const extra = { tagged, reblogs };
+  useEffect(() => {
+    if (tab !== "bookmarks" || bookmarks) return;
+    api.get("/saved").then(({ data }) => setBookmarks(data)).catch(() => setBookmarks([]));
+  }, [tab, bookmarks]);
+  const extra = { tagged, reblogs, bookmarks };
   const shown = tab === "posts" ? items : (extra[tab] || []);
-  const EMPTY = { posts: "No posts yet", tagged: "No tagged posts yet", reblogs: "No reblogs yet" };
+  const EMPTY = { posts: "No posts yet", tagged: "No tagged posts yet", reblogs: "No reblogs yet", bookmarks: "Nothing bookmarked yet — tap the bookmark on any post" };
   useEffect(() => {
     if (!restored.current && !loading && items.length) {
       const c = readFeedCache(cacheKey);
@@ -227,9 +232,9 @@ export default function Profile() {
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
-        <div className="flex gap-6 border-b border-white/[0.08] mb-6" data-testid="profile-tabs" role="tablist">
-          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare]].map(([k, label, Ic]) => (
-            <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => setTab(k)}
+        <div className="flex gap-6 border-b border-white/[0.08] mb-6 overflow-x-auto whitespace-nowrap" data-testid="profile-tabs" role="tablist">
+          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark]] : [])].map(([k, label, Ic]) => (
+            <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
               className={`flex items-center gap-2 pb-3 -mb-px border-b-2 text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
               <Ic size={16} /> {label}
             </button>
