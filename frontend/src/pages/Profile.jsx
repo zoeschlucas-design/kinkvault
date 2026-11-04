@@ -7,7 +7,7 @@ import { ConnectionsModal } from "../components/ConnectionsModal";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2 } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -187,7 +187,7 @@ export default function Profile() {
               <span className="text-white font-semibold">{profile.media_count} <span className="text-[#6B7280] font-normal">POSTS</span></span>
               <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
               <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
-              <Link to={`/archive?user=${profile.username}`} data-testid="profile-archive-link" className="text-white font-semibold hover:text-[#00E5FF] transition-colors">ARCHIVE</Link>
+              <Link to={`/archive?user=${profile.username}`} data-testid="profile-archive-link" className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[rgb(var(--kv-glow)/0.6)] bg-[rgb(var(--kv-glow)/0.12)] text-white font-semibold shadow-[0_0_14px_-2px_rgb(var(--kv-glow)/0.6)] hover:bg-[rgb(var(--kv-glow)/0.25)] hover:shadow-[0_0_22px_rgb(var(--kv-glow)/0.8)] transition-[background-color,box-shadow]"><Archive size={13} /> BROWSE ARCHIVE</Link>
               <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
             </div>
           </div>
