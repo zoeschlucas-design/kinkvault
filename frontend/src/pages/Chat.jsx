@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { OnlineDot } from "../components/OnlineDot";
+import { ReadReceipt } from "../components/ActivityStatus";
 import NewChatModal from "../components/NewChatModal";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { Plus, Send, ImagePlus, Loader2, ArrowLeft, Users, MessageCircle, Search } from "lucide-react";
@@ -108,9 +110,12 @@ export default function Chat() {
 }
 
 function ConvAvatar({ c, size = "w-11 h-11" }) {
-  if (c.avatar_url) return <img src={avatarSrc(c.avatar_url)} alt={c.title} className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />;
-  if (c.type === "group") return <div className={`${size} rounded-full bg-[#0B101D] border border-white/10 flex items-center justify-center text-[#0066FF] shrink-0`}><Users size={18} /></div>;
-  return <div className={`${size} rounded-full bg-[#0066FF] flex items-center justify-center font-semibold text-white shrink-0`}>{c.title?.[0]?.toUpperCase()}</div>;
+  const { user: me } = useAuth();
+  const other = c.type !== "group" ? c.members?.find((m) => m.id !== me?.id)?.username : null;
+  const img = c.avatar_url ? <img src={avatarSrc(c.avatar_url)} alt={c.title} className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />
+    : c.type === "group" ? <div className={`${size} rounded-full bg-[#0B101D] border border-white/10 flex items-center justify-center text-[#0066FF] shrink-0`}><Users size={18} /></div>
+    : <div className={`${size} rounded-full bg-[#0066FF] flex items-center justify-center font-semibold text-white shrink-0`}>{c.title?.[0]?.toUpperCase()}</div>;
+  return <span className="relative shrink-0">{img}{other && <OnlineDot username={other} size={11} />}</span>;
 }
 
 function Thread({ convId, onActivity }) {
@@ -118,6 +123,8 @@ function Thread({ convId, onActivity }) {
   const { user: me } = useAuth();
   const [conv, setConv] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [reads, setReads] = useState([]);
+  const lastOwnIdx = messages.map((x) => x.sender_id).lastIndexOf(me?.id);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [uploadPct, setUploadPct] = useState(null);
@@ -143,6 +150,7 @@ function Thread({ convId, onActivity }) {
       scrollToBottom();
       markRead();
     }).catch(() => {});
+    api.get(`/conversations/${convId}/reads`).then((r) => { if (active) setReads(r.data); }).catch(() => {});
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convId, nav]);
@@ -152,6 +160,7 @@ function Thread({ convId, onActivity }) {
       if (!lastTs.current || document.hidden) return;
       try {
         const { data } = await api.get(`/conversations/${convId}/messages`, { params: { after: lastTs.current } });
+        api.get(`/conversations/${convId}/reads`).then((r) => setReads(r.data)).catch(() => {});
         if (data.length) {
           setMessages((prev) => {
             const seen = new Set(prev.map((m) => m.id));
@@ -258,6 +267,7 @@ function Thread({ convId, onActivity }) {
                   {(!messages[i + 1] || messages[i + 1].sender_id !== m.sender_id) && (
                     <span className="text-[10px] text-[#64748B] mt-1 px-1">{new Date(m.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
                   )}
+                  {own && i === lastOwnIdx && <ReadReceipt msg={m} reads={reads} group={conv.type === "group"} />}
                 </div>
               </div>
             </div>

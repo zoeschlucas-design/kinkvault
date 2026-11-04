@@ -832,11 +832,14 @@ def public_user(u: dict) -> dict:
         "verified": is_verified(u),
         "verified_manual": bool(u.get("verified")),
         "donor_tier": donor_tier_of(u),
+        "show_activity": u.get("show_activity", True),
         "donated_total": round(float(u.get("donated_total", 0)), 2),
         "banned": u.get("banned", False),
         "email_verified": u.get("email_verified", False),
         "created_at": u.get("created_at"),
     }
+
+_SEEN_AT: dict = {}
 
 async def get_current_user(request: Request) -> dict:
     token = request.cookies.get("access_token")
@@ -855,6 +858,10 @@ async def get_current_user(request: Request) -> dict:
             raise HTTPException(status_code=401, detail="User not found")
         if user.get("banned"):
             raise HTTPException(status_code=403, detail="This account has been banned")
+        uid = payload["sub"]
+        if time.time() - _SEEN_AT.get(uid, 0) > 60:
+            _SEEN_AT[uid] = time.time()
+            await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_active": datetime.now(timezone.utc).isoformat()}})
         return user
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
@@ -945,6 +952,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "hidden": m.get("hidden", False),
         "is_private": m.get("is_private", False),
         "comments_locked": m.get("comments_locked", False),
+        "allow_download": m.get("allow_download", True),
         "is_set": bool(m.get("is_set")) and len(m.get("assets") or []) > 1,
         "asset_count": len(m.get("assets") or []) or 1,
         "cover_index": m.get("cover_index", 0),
@@ -3919,6 +3927,63 @@ async def _sync_post_people(m: dict, actor: dict, usernames: Optional[List[str]]
 class PeopleReq(BaseModel):
     usernames: List[str] = Field(default_factory=list)
 
+@api_router.get("/presence")
+async def presence(u: str = ""):
+    names = [n for n in u.split(",") if n][:100]
+    if not names:
+        return {}
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+    out = {}
+    async for x in db.users.find({"username": {"$in": names}}, {"username": 1, "last_active": 1, "show_activity": 1}):
+        if x.get("show_activity", True) is False:
+            out[x["username"]] = None
+        else:
+            out[x["username"]] = {"online": (x.get("last_active") or "") > cutoff, "last_active": x.get("last_active")}
+    return out
+
+
+class ToggleReq(BaseModel):
+    value: bool
+
+
+@api_router.put("/me/activity-status")
+async def set_activity_status(req: ToggleReq, user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"show_activity": req.value}})
+    return {"ok": True, "show_activity": req.value}
+
+
+@api_router.put("/media/{media_id}/downloads")
+async def set_media_downloads(media_id: str, req: ToggleReq, user: dict = Depends(get_current_user)):
+    m = await db.media.find_one({"_id": ObjectId(media_id)}) if ObjectId.is_valid(media_id) else None
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m["author_id"] != str(user["_id"]) and user.get("role") not in ("admin", "moderator"):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    await db.media.update_one({"_id": m["_id"]}, {"$set": {"allow_download": req.value}})
+    return {"ok": True, "allow_download": req.value}
+
+
+@api_router.get("/media/{media_id}/download")
+async def download_media(media_id: str, asset: int = 0, user: dict = Depends(get_current_user)):
+    m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}) if ObjectId.is_valid(media_id) else None
+    if not m:
+        raise HTTPException(status_code=404, detail="Not found")
+    owner = m["author_id"] == str(user["_id"]) or user.get("role") in ("admin", "moderator")
+    if (m.get("is_private") or m.get("hidden")) and not owner:
+        raise HTTPException(status_code=404, detail="Not found")
+    if m.get("allow_download", True) is False and not owner:
+        raise HTTPException(status_code=403, detail="The creator has turned off downloads for this post")
+    assets = m.get("assets") or []
+    key = assets[asset]["storage_path"] if 0 <= asset < len(assets) else m["storage_path"]
+    ext = os.path.splitext(key)[1] or ""
+    base = re.sub(r"[^A-Za-z0-9 _-]+", "", m.get("title") or "kinkvault").strip()[:60] or "kinkvault"
+    fname = f"{base}{'-' + str(asset + 1) if len(assets) > 1 else ''}{ext}"
+    url = init_storage().generate_presigned_url("get_object", Params={
+        "Bucket": os.environ["R2_BUCKET_NAME"], "Key": key,
+        "ResponseContentDisposition": f'attachment; filename="{fname}"'}, ExpiresIn=600)
+    return {"url": url, "filename": fname}
+
+
 @api_router.put("/media/{media_id}/people")
 async def set_media_people(media_id: str, req: PeopleReq, user: dict = Depends(get_current_user)):
     if not ObjectId.is_valid(media_id):
@@ -6791,6 +6856,12 @@ async def send_attachment(conv_id: str, file: UploadFile = File(...),
         "attachment_path": result["path"], "attachment_type": ct,
         "attachment_name": file.filename or "image",
     })
+
+@api_router.get("/conversations/{conv_id}/reads")
+async def conversation_reads(conv_id: str, user: dict = Depends(get_current_user)):
+    await get_member_conv(conv_id, user)
+    rows = await db.conv_reads.find({"conversation_id": conv_id, "user_id": {"$ne": str(user["_id"])}}, {"_id": 0, "user_id": 1, "last_read_at": 1}).to_list(100)
+    return rows
 
 @api_router.post("/conversations/{conv_id}/read")
 async def mark_read(conv_id: str, user: dict = Depends(get_current_user)):

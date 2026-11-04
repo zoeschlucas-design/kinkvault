@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched, takePrefetchedRelated } from "../lib/api";
 import { ScheduleControl } from "../components/ScheduleControl";
+import { OnlineDot } from "../components/OnlineDot";
+import { DownloadButton } from "../components/DownloadButton";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -227,11 +229,14 @@ export default function MediaDetail() {
           )}
 
           <Link to={`/u/${media.author_username}`} className="flex items-center gap-3 mb-4 group bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-3">
+            <span className="relative shrink-0">
             {media.author_avatar ? (
               <img src={avatarSrc(media.author_avatar)} alt={media.author_username} className="w-11 h-11 rounded-full object-cover border border-white/10" />
             ) : (
               <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0066FF] to-[#0047B3] flex items-center justify-center font-heading text-white">{media.author_username?.[0]?.toUpperCase()}</div>
             )}
+            <OnlineDot username={media.author_username} />
+            </span>
             <div className="min-w-0">
               <p className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors flex items-center gap-1 min-w-0"><span className="truncate">{media.author_display_name || media.author_username}</span><VerifiedBadge show={media.author_verified} testId="media-author-verified" /><DonorBadge tier={media.author_donor_tier} testId="media-author-donor" /></p>
               <p className="font-mono text-[10px] text-[#52525B]">@{media.author_username}</p>
@@ -283,6 +288,7 @@ export default function MediaDetail() {
             <button data-testid="notes-btn" onClick={() => setShowNotes(true)} className="text-[#A1A1AA] hover:text-white font-mono text-xs">{(media.likes_count || 0) + (media.reblogs_count || 0)} notes</button>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><Eye size={14} /> {media.views}</span>
+            <DownloadButton media={media} canEdit={canEdit} onChange={(allow_download) => setMedia((m) => ({ ...m, allow_download }))} />
             {canEdit && (
               <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 rounded-full font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]" : "border-white/10 text-white hover:border-[#0066FF]"}`}>
                 {togglingVis ? <Loader2 size={14} className="animate-spin" /> : media.is_private ? <Globe size={14} /> : <EyeOff size={14} />}

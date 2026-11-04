@@ -6,6 +6,7 @@ import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight, Award } from "luci
 import { toast } from "sonner";
 import { VerifiedBadge } from "./VerifiedBadge";
 import { DonorBadge } from "./DonorBadge";
+import { OnlineDot } from "./OnlineDot";
 import { MentionInput } from "./MentionInput";
 import { MentionText } from "./MentionText";
 
@@ -19,9 +20,11 @@ function timeAgo(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-function Avatar({ src, name, size = 32 }) {
-  if (src) return <img src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#141414] shrink-0" />;
-  return <div style={{ width: size, height: size }} className="rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
+function Avatar({ src, name, size = 32, username }) {
+  const img = src
+    ? <img src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#141414] shrink-0" />
+    : <div style={{ width: size, height: size }} className="rounded-full bg-[#141414] flex items-center justify-center text-[#FFFFFF] text-sm font-semibold shrink-0">{name?.[0]?.toUpperCase() || "?"}</div>;
+  return <span className="relative shrink-0">{img}{username && <OnlineDot username={username} size={9} />}</span>;
 }
 
 const renderText = (text) => <MentionText text={text} />;
@@ -29,7 +32,7 @@ const renderText = (text) => <MentionText text={text} />;
 function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop }) {
   return (
     <div className={`flex items-start gap-2 group ${isReply ? "mt-2" : ""}`} data-testid={`comment-${c.id}`}>
-      <Avatar src={c.avatar_url} name={c.display_name || c.username} size={isReply ? 28 : 32} />
+      <Avatar src={c.avatar_url} name={c.display_name || c.username} size={isReply ? 28 : 32} username={c.username} />
       <div className="flex-1 min-w-0">
         {isTop && (
           <div data-testid={`comment-top-badge-${c.id}`} className="inline-flex items-center gap-1 mb-1 px-2 py-0.5 rounded-full bg-[#E60023]/15 text-[#FF5C7A] text-[10px] font-bold uppercase tracking-wider">

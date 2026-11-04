@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import CommentThread from "./CommentThread";
 import { VerifiedBadge } from "./VerifiedBadge";
 import { DonorBadge } from "./DonorBadge";
+import { OnlineDot } from "./OnlineDot";
 import { MentionText } from "./MentionText";
 import { TaggedPeople } from "./TaggedPeople";
 import { NotesModal, PostMenu, ReblogButton } from "./PostExtras";
@@ -88,11 +89,14 @@ export default function PostCard({ item: initial }) {
       {/* header */}
       <div className="flex items-center justify-between p-3 sm:p-4">
         <Link to={`/u/${name}`} data-testid={`post-author-${item.id}`} className="flex items-center gap-3 group min-w-0">
+          <span className="relative shrink-0">
           {item.author_avatar ? (
             <img data-testid={`post-avatar-${item.id}`} src={avatarSrc(item.author_avatar)} alt={name} className="w-11 h-11 rounded-full object-cover bg-[#141414] shrink-0" />
           ) : (
             <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
           )}
+          <OnlineDot username={name} />
+          </span>
           <div className="min-w-0">
             <p data-testid={`post-author-name-${item.id}`} className="text-[#FFFFFF] font-semibold text-[15px] leading-tight flex items-center gap-1 min-w-0"><span className="truncate group-hover:underline">{item.author_display_name || name}</span><VerifiedBadge show={item.author_verified} testId={`post-verified-${item.id}`} /><DonorBadge tier={item.author_donor_tier} testId={`post-donor-${item.id}`} /></p>
             <p data-testid={`post-author-username-${item.id}`} className="text-[#8A8D91] text-[13px] leading-tight truncate">@{name}</p>

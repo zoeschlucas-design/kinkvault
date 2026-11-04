@@ -2,6 +2,8 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { OnlineDot } from "../components/OnlineDot";
+import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2 } from "lucide-react";
@@ -148,6 +150,7 @@ export default function Profile() {
             ) : (
               <div data-testid="profile-avatar" className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl ring-4 ring-[#08090C] bg-[#0066FF] flex items-center justify-center font-heading text-white text-5xl">{profile.username[0].toUpperCase()}</div>
             )}
+            <OnlineDot username={profile.username} size={20} className="-bottom-1 -right-1 ring-4 ring-[#08090C]" />
             {isMe && editing && (
               <>
                 <button data-testid="avatar-upload-btn" onClick={() => avatarRef.current?.click()} disabled={uploadingAvatar} className="absolute inset-0 rounded-2xl bg-black/70 flex items-center justify-center text-white hover:bg-black/85 transition-colors">
@@ -170,7 +173,7 @@ export default function Profile() {
             ) : (
               <>
                 <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none flex items-center gap-2">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={24} testId="profile-donor-badge" /></h1>
-                <p className="font-mono text-xs text-[#0066FF] mt-1.5">@{profile.username}</p>
+                <p className="font-mono text-xs text-[#0066FF] mt-1.5">@{profile.username}<ActiveText username={profile.username} /></p>
               </>
             )}
             {editing ? (
@@ -197,6 +200,7 @@ export default function Profile() {
                   <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-5 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><Pencil size={14} /> Edit</button>
                   <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
                   {!profile.verified && <VerificationRequest />}
+                  <ActivityToggle user={user} setUser={setUser} />
                   {(user.role === "admin" || user.role === "moderator") && (
                     <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
                   )}
