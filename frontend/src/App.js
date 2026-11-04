@@ -19,7 +19,6 @@ import Chat from "@/pages/Chat";
 import Donate from "@/pages/Donate";
 import DonateSuccess from "@/pages/DonateSuccess";
 import AiSearch from "@/pages/AiSearch";
-import AiCreate from "@/pages/AiCreate";
 import Stories from "@/pages/Stories";
 import StoryUpload from "@/pages/StoryUpload";
 import StoryReader from "@/pages/StoryReader";
@@ -41,7 +40,6 @@ function Shell() {
         <Route path="/c/:key" element={<ConceptPage />} />
         <Route path="/about" element={<About />} />
         <Route path="/discover" element={<AiSearch />} />
-        <Route path="/create" element={<ProtectedRoute><AiCreate /></ProtectedRoute>} />
         <Route path="/stories" element={<Stories />} />
         <Route path="/stories/upload" element={<ProtectedRoute><StoryUpload /></ProtectedRoute>} />
         <Route path="/stories/:id" element={<StoryReader />} />

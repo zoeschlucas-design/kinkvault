@@ -1140,7 +1140,6 @@ function SystemPanel() {
         <StatCard label="Private Drafts" value={(s.db.private_drafts || 0).toLocaleString()} icon={Lock} explain="Unpublished, owner-only media." sub="not public" />
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard label="AI Generated" value={(s.db.ai_generated || 0).toLocaleString()} icon={Wand2} explain="Images made with Nano Banana." sub="in library" />
         <StatCard label="Import Jobs" value={(s.db.import_jobs_total || 0).toLocaleString()} icon={RefreshCw} explain="All URL/HTML import jobs ever run." sub={`${s.db.import_jobs_running} running now`} />
         {s.mongo && <StatCard label="Database Size" value={fmtBytes((s.mongo.data_mb || 0) * 1048576)} icon={Server} explain="Space your records take (not media files)." sub={`${s.mongo.objects.toLocaleString()} records · ${s.mongo.collections} collections`} />}
         {s.mongo && <StatCard label="DB On Disk" value={fmtBytes((s.mongo.storage_mb || 0) * 1048576)} icon={HardDrive} explain="Actual disk the database occupies (incl. indexes)." sub={`${fmtBytes((s.mongo.index_mb || 0) * 1048576)} indexes`} />}

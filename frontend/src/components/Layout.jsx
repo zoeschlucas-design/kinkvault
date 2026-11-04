@@ -8,7 +8,7 @@ import AnnouncementBar from "./AnnouncementBar";
 import InstallPrompt from "./InstallPrompt";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network, Heart,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -126,7 +126,6 @@ function LeftSidebar({ onNavigate }) {
 
       {user && <NavSection label="Create" />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
-      {user && <SidebarItem to="/create" icon={ImagePlus} label="Create with AI" testid="sidebar-create" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
       {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}

@@ -3604,41 +3604,6 @@ async def ai_describe_media(media_id: str, user: dict = Depends(get_current_user
                               {"$set": {"description": desc, "ai_description": desc}})
     return {"ok": True, "description": desc}
 
-class AiImageReq(BaseModel):
-    prompt: str
-    private: bool = True
-
-@api_router.post("/ai/generate-image")
-async def ai_generate_image(req: AiImageReq, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
-    """Nano Banana text-to-image. Stores the result as a media post owned by the user."""
-    if not (req.prompt or "").strip():
-        raise HTTPException(status_code=400, detail="Describe the image you want")
-    try:
-        data = await gemini_features.generate_image(req.prompt)
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e) or "Image generation failed")
-    ext = "png" if data[:8].startswith(b"\x89PNG") else "jpg"
-    ct = "image/png" if ext == "png" else "image/jpeg"
-    storage_path = f"{APP_NAME}/uploads/{user['_id']}/{uuid.uuid4()}.{ext}"
-    result = await run_in_threadpool(put_object, storage_path, data, ct)
-    now = datetime.now(timezone.utc).isoformat()
-    title = req.prompt.strip()[:80]
-    doc = {
-        "title": title, "description": req.prompt.strip()[:500], "media_type": "image",
-        "storage_path": result["path"], "content_type": ct, "tags": ["ai-generated"],
-        "category": None, "author_id": str(user["_id"]), "author_username": user["username"],
-        "likes_count": 0, "comments_count": 0, "views": 0, "is_deleted": False,
-        "is_private": bool(req.private), "source": "ai_generated",
-        "ai_prompt": req.prompt.strip()[:1000], "created_at": now,
-    }
-    res = await db.media.insert_one(doc)
-    mid = str(res.inserted_id)
-    background_tasks.add_task(process_image_media, mid, str(user["_id"]), result["path"], ext)
-    m = await db.media.find_one({"_id": res.inserted_id})
-    out = serialize_media(m)
-    out["url"] = media_url(result["path"])
-    return {"ok": True, "media": out}
-
 async def _foryou_rank(cu, base_query, skip, limit):
     """Personalized ranking from the user's liked tags/categories."""
     likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
@@ -5271,7 +5236,6 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
         "verified_users": await db.users.count_documents({"email_verified": True}),
         "comments": await db.comments.count_documents({}),
         "private_drafts": await db.media.count_documents({"is_private": True, "is_deleted": {"$ne": True}}),
-        "ai_generated": await db.media.count_documents({"source": "ai_generated", "is_deleted": {"$ne": True}}),
         "import_jobs_running": await db.import_jobs.count_documents({"status": "running"}),
         "import_jobs_total": await db.import_jobs.count_documents({}),
     }
@@ -7229,7 +7193,6 @@ _RATE_RULES = [
     ("/api/auth/login", (10, 300)),
     ("/api/auth/register", (5, 3600)),
     ("/api/auth/forgot-password", (5, 3600)),
-    ("/api/ai/generate-image", (30, 3600)),
     ("/api/ai/search", (60, 600)),
     ("/api/scrape/", (60, 600)),
 ]
