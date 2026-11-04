@@ -133,11 +133,13 @@ export default function PostCard({ item: initial }) {
 
       {/* media */}
       {item.is_set && item.assets?.length > 1 ? (
-        <div className="relative bg-black" data-testid={`post-set-${item.id}`}>
+        <div className="relative bg-black overflow-hidden ring-1 ring-[#00E5FF]/35 shadow-[0_0_16px_-2px_rgba(0,229,255,0.4)] hover:ring-[#00E5FF]/80 hover:shadow-[0_0_26px_2px_rgba(0,229,255,0.55)] transition-shadow rounded-xl" data-testid={`post-set-${item.id}`}>
+          <div data-testid={`post-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[3] rounded-xl" style={{ boxShadow: "inset 0 0 70px 14px rgba(0,0,0,0.7)" }} />
           <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="media-fit" onImageClick={() => nav(`/media/${item.id}`)} />
         </div>
       ) : (
-      <Link to={`/media/${item.id}`} ref={containerRef} onMouseEnter={() => prefetchMedia(item.id)} onTouchStart={() => prefetchMedia(item.id)} className="block relative bg-black media-fit overflow-hidden" data-testid={`post-media-${item.id}`}>
+      <Link to={`/media/${item.id}`} ref={containerRef} onMouseEnter={() => prefetchMedia(item.id)} onTouchStart={() => prefetchMedia(item.id)} className="block relative bg-black media-fit overflow-hidden ring-1 ring-[#00E5FF]/35 shadow-[0_0_16px_-2px_rgba(0,229,255,0.4)] hover:ring-[#00E5FF]/80 hover:shadow-[0_0_26px_2px_rgba(0,229,255,0.55)] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
+        <div data-testid={`post-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[3] rounded-xl" style={{ boxShadow: "inset 0 0 70px 14px rgba(0,0,0,0.7)" }} />
         {isVideo && item.processing && (
           <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[#00E5FF] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
             <Loader2 size={11} className="animate-spin" /> Compressing…
