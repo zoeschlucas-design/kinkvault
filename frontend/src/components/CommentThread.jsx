@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { Heart, Send, Trash2, Loader2, Lock, CornerDownRight, Award } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { DonorBadge } from "./DonorBadge";
 import { MentionInput } from "./MentionInput";
 import { MentionText } from "./MentionText";
 
@@ -40,6 +41,7 @@ function CommentRow({ c, canDelete, onLike, onReply, onDelete, isReply, isTop })
             <span className="flex items-center gap-1 min-w-0">
               <span data-testid={`comment-author-name-${c.id}`} className="text-[13px] font-semibold text-[#FFFFFF] group-hover/author:underline truncate">{c.display_name || c.username}</span>
               <VerifiedBadge show={c.verified} size={13} testId={`comment-verified-${c.id}`} />
+              <DonorBadge tier={c.donor_tier} size={12} testId={`comment-donor-${c.id}`} />
             </span>
             <span data-testid={`comment-author-username-${c.id}`} className="text-[11px] text-[#8A8D91] truncate">@{c.username}</span>
           </Link>

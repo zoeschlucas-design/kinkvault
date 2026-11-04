@@ -7,6 +7,7 @@ import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCach
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2 } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
+import { DonorBadge } from "../components/DonorBadge";
 import { VerificationRequest } from "../components/VerificationRequest";
 
 export default function Profile() {
@@ -168,7 +169,7 @@ export default function Profile() {
               </div>
             ) : (
               <>
-                <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none flex items-center gap-2">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /></h1>
+                <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none flex items-center gap-2">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={24} testId="profile-donor-badge" /></h1>
                 <p className="font-mono text-xs text-[#0066FF] mt-1.5">@{profile.username}</p>
               </>
             )}

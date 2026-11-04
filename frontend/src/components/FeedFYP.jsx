@@ -211,7 +211,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
             data-testid={`fyp-video-${index}`}
           />
         ) : (
-          <img src={mediaSrc(item.url)} alt={item.ai_caption || item.title} onDoubleClick={(e) => doLike(e)} className="h-full w-full object-contain" />
+          <img src={mediaSrc(item.thumb_url || item.url)} alt={item.ai_caption || item.title} loading="lazy" decoding="async" onDoubleClick={(e) => doLike(e)} className="h-full w-full object-contain" />
         )}
 
         {/* double-tap heart bursts */}

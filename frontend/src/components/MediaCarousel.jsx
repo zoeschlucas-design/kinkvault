@@ -91,7 +91,7 @@ export default function MediaCarousel({
                   ) : a.thumb_url ? <img src={mediaSrc(a.thumb_url)} alt="" className="w-full h-full object-contain" draggable={false} /> : null
                 ) : (
                   <img
-                    src={mediaSrc(a.url)}
+                    src={mediaSrc(compact ? (a.thumb_url || a.url) : a.url)}
                     alt={`${idx + 1} of ${n}`}
                     loading={near ? "eager" : "lazy"}
                     decoding="async"

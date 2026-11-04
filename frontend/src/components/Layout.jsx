@@ -8,7 +8,7 @@ import AnnouncementBar from "./AnnouncementBar";
 import InstallPrompt from "./InstallPrompt";
 import {
   Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network,
+  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, ImagePlus, BookOpen, Sparkles, Network, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -122,6 +122,7 @@ function LeftSidebar({ onNavigate }) {
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
+      <SidebarItem to="/donate" icon={Heart} label="Support KinkVault" testid="sidebar-donate" accent="#FF2A5F" onClick={onNavigate} />
 
       {user && <NavSection label="Create" />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
@@ -295,6 +296,9 @@ function Header({ unread }) {
       </nav>
 
       <div className="flex items-center gap-2 flex-1 justify-end min-w-0">
+        <Link to="/donate" data-testid="header-donate" className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FF2A5F] hover:bg-[#e01e50] text-white font-semibold transition-colors text-sm shadow-[0_4px_16px_rgba(255,42,95,0.4)]">
+          <Heart size={15} fill="white" /> Support
+        </Link>
         {user ? (
           <>
           <NotificationBell />

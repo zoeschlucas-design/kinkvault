@@ -16,6 +16,8 @@ import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
 import Chat from "@/pages/Chat";
+import Donate from "@/pages/Donate";
+import DonateSuccess from "@/pages/DonateSuccess";
 import AiSearch from "@/pages/AiSearch";
 import AiCreate from "@/pages/AiCreate";
 import Stories from "@/pages/Stories";
@@ -44,13 +46,14 @@ function Shell() {
         <Route path="/stories/upload" element={<ProtectedRoute><StoryUpload /></ProtectedRoute>} />
         <Route path="/stories/:id" element={<StoryReader />} />
         <Route path="/admin/stories" element={<ProtectedRoute staffOnly><StoryReview /></ProtectedRoute>} />
-        <Route path="/media/:id" element={<MediaDetail />} />
-        <Route path="/u/:username" element={<Profile />} />
+        <Route path="/media/:id" element={<MediaDetail />} />        <Route path="/u/:username" element={<Profile />} />
         <Route path="/upload" element={<ProtectedRoute><Upload /></ProtectedRoute>} />
         <Route path="/saved" element={<ProtectedRoute><Saved /></ProtectedRoute>} />
         <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
+        <Route path="/donate" element={<Donate />} />
+        <Route path="/donate/success" element={<DonateSuccess />} />
         <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
       </Routes>

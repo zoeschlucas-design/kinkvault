@@ -797,6 +797,27 @@ def set_auth_cookie(response: Response, token: str):
 def is_verified(u: Optional[dict]) -> bool:
     return bool(u) and (bool(u.get("verified")) or u.get("role") in ("admin", "moderator"))
 
+# Donator badge tiers by lifetime total donated (USD). Highest reached tier wins.
+DONOR_TIERS = [
+    {"key": "legend", "label": "Legend", "min": 500, "color": "#FFB020"},
+    {"key": "champion", "label": "Champion", "min": 100, "color": "#C084FC"},
+    {"key": "patron", "label": "Patron", "min": 25, "color": "#00E5FF"},
+    {"key": "supporter", "label": "Supporter", "min": 5, "color": "#FF2A5F"},
+]
+
+def donor_tier_for(total) -> Optional[str]:
+    total = float(total or 0)
+    for t in DONOR_TIERS:
+        if total >= t["min"]:
+            return t["key"]
+    return None
+
+def donor_tier_of(u: Optional[dict]) -> Optional[str]:
+    return (u or {}).get("donor_tier") or donor_tier_for((u or {}).get("donated_total", 0))
+
+async def _noop():
+    return None
+
 def public_user(u: dict) -> dict:
     return {
         "id": str(u["_id"]),
@@ -808,6 +829,8 @@ def public_user(u: dict) -> dict:
         "role": u.get("role", "user"),
         "verified": is_verified(u),
         "verified_manual": bool(u.get("verified")),
+        "donor_tier": donor_tier_of(u),
+        "donated_total": round(float(u.get("donated_total", 0)), 2),
         "banned": u.get("banned", False),
         "email_verified": u.get("email_verified", False),
         "created_at": u.get("created_at"),
@@ -907,6 +930,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "author_avatar": (author or {}).get("avatar_url") if author else None,
         "author_display_name": ((author or {}).get("display_name") or (author or {}).get("username")) if author else None,
         "author_verified": is_verified(author),
+        "author_donor_tier": donor_tier_of(author),
         "reblogs_count": m.get("reblogs_count", 0),
         "reblogged": False,
         "publish_at": m.get("publish_at"),
@@ -2197,7 +2221,7 @@ async def _fill_authors(out: list) -> list:
     if not ids:
         return out
     users = await db.users.find({"_id": {"$in": [ObjectId(i) for i in ids]}},
-                                {"username": 1, "display_name": 1, "avatar_url": 1, "role": 1, "verified": 1}).to_list(len(ids))
+                                {"username": 1, "display_name": 1, "avatar_url": 1, "role": 1, "verified": 1, "donor_tier": 1, "donated_total": 1}).to_list(len(ids))
     by_id = {str(u["_id"]): u for u in users}
     for o in out:
         u = by_id.get(o.get("author_id"))
@@ -2206,6 +2230,7 @@ async def _fill_authors(out: list) -> list:
             o["author_avatar"] = u.get("avatar_url")
             o["author_display_name"] = u.get("display_name") or u.get("username")
             o["author_verified"] = is_verified(u)
+            o["author_donor_tier"] = donor_tier_of(u)
     return out
 
 async def _blocked_pair_ids(uid: str) -> set:
@@ -3835,16 +3860,23 @@ async def get_media(media_id: str, request: Request):
         is_staff = cu and cu.get("role") in ("admin", "moderator")
         if not (is_owner or is_staff):
             raise HTTPException(status_code=404, detail="Not found")
+    import asyncio
+    if cu:
+        uid = str(cu["_id"])
+        author, liked_doc, saved_doc, reblog_doc = await asyncio.gather(
+            db.users.find_one({"_id": ObjectId(m["author_id"])}),
+            db.likes.find_one({"user_id": uid, "media_id": media_id}),
+            db.saved.find_one({"user_id": uid, "media_id": media_id}),
+            db.reblogs.find_one({"user_id": uid, "media_id": media_id}),
+        )
+    else:
+        author = await db.users.find_one({"_id": ObjectId(m["author_id"])})
+        liked_doc = saved_doc = reblog_doc = None
     await db.media.update_one({"_id": m["_id"]}, {"$inc": {"views": 1}})
-    author = await db.users.find_one({"_id": ObjectId(m["author_id"])})
-    liked = False
-    saved = False
-    if cu:
-        liked = bool(await db.likes.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
-        saved = bool(await db.saved.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
+    liked = bool(liked_doc)
+    saved = bool(saved_doc)
     s = serialize_media(m, author=author, liked=liked, saved=saved)
-    if cu:
-        s["reblogged"] = bool(await db.reblogs.find_one({"user_id": str(cu["_id"]), "media_id": media_id}))
+    s["reblogged"] = bool(reblog_doc)
     s["views"] = m.get("views", 0) + 1
     s["url"] = media_url(m["storage_path"])
     if author:
@@ -4156,6 +4188,7 @@ async def get_comments(media_id: str, request: Request):
         o["avatar_url"] = o.pop("author_avatar", o["avatar_url"])
         o["display_name"] = o.pop("author_display_name", None) or o["username"]
         o["verified"] = o.pop("author_verified", False)
+        o["donor_tier"] = o.pop("author_donor_tier", None)
     return out
 
 @api_router.post("/media/{media_id}/comments")
@@ -4200,7 +4233,7 @@ async def add_comment(media_id: str, req: CommentReq, user: dict = Depends(get_c
                                       comment_id=str(res.inserted_id), text="mentioned you in a comment")
     return {"id": str(res.inserted_id), "text": doc["text"], "user_id": doc["user_id"],
             "username": doc["username"], "avatar_url": doc["avatar_url"],
-            "display_name": user.get("display_name") or user["username"], "verified": is_verified(user),
+            "display_name": user.get("display_name") or user["username"], "verified": is_verified(user), "donor_tier": donor_tier_of(user),
             "parent_id": parent_id, "likes_count": 0, "liked": False, "created_at": doc["created_at"]}
 
 @api_router.post("/comments/{comment_id}/like")
@@ -4521,7 +4554,7 @@ class ScheduleReq(BaseModel):
 def _mini_user(u: dict) -> dict:
     return {"id": str(u["_id"]), "username": u.get("username"),
             "display_name": u.get("display_name") or u.get("username"),
-            "avatar_url": u.get("avatar_url"), "verified": is_verified(u)}
+            "avatar_url": u.get("avatar_url"), "verified": is_verified(u), "donor_tier": donor_tier_of(u)}
 
 @api_router.post("/media/{media_id}/reblog")
 async def toggle_reblog(media_id: str, req: Optional[ReblogReq] = None, user: dict = Depends(get_current_user)):
@@ -7230,6 +7263,10 @@ async def security_middleware(request: Request, call_next):
     return response
 
 app.include_router(api_router)
+
+import donations as donations_module
+donations_module.init(db, get_current_user=get_current_user)
+app.include_router(donations_module.router)
 
 # CORS: when credentials are allowed, the spec forbids the "*" wildcard —
 # the browser blocks credentialed cross-origin requests unless the response
