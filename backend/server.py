@@ -834,6 +834,7 @@ def public_user(u: dict) -> dict:
         "verified_manual": bool(u.get("verified")),
         "donor_tier": donor_tier_of(u),
         "show_activity": u.get("show_activity", True),
+        "cover_url": u.get("cover_url"),
         "donated_total": round(float(u.get("donated_total", 0)), 2),
         "banned": u.get("banned", False),
         "email_verified": u.get("email_verified", False),
@@ -1069,6 +1070,27 @@ async def upload_avatar(file: UploadFile = File(...), user: dict = Depends(get_c
     await db.comments.update_many({"user_id": str(user["_id"])}, {"$set": {"avatar_url": url}})
     fresh = await db.users.find_one({"_id": user["_id"]})
     return {"user": public_user(fresh), "avatar_url": url}
+
+
+@api_router.post("/auth/cover")
+async def upload_cover(file: UploadFile = File(...), user: dict = Depends(get_current_user)):
+    ct = file.content_type or ""
+    if not ct.startswith("image"):
+        raise HTTPException(status_code=400, detail="Cover must be an image")
+    data = await file.read()
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Cover must be under 12 MB")
+    ext = (file.filename.split(".")[-1] if "." in file.filename else "jpg").lower()
+    result = put_object(f"{APP_NAME}/covers/{str(user['_id'])}/{uuid.uuid4()}.{ext}", data, ct)
+    url = media_url(result["path"])
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"cover_url": url}})
+    return {"user": public_user(await db.users.find_one({"_id": user["_id"]})), "cover_url": url}
+
+
+@api_router.delete("/auth/cover")
+async def remove_cover(user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$unset": {"cover_url": ""}})
+    return {"ok": True}
 
 # ---------------------------------------------------------------------------
 # OAuth login (Google + Discord)

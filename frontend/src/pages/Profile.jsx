@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { OnlineDot } from "../components/OnlineDot";
 import { ConnectionsModal } from "../components/ConnectionsModal";
 import { PushToggle } from "../components/PushControls";
+import { CoverControls } from "../components/CoverControls";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
@@ -142,12 +143,15 @@ export default function Profile() {
     <div>
       {/* cinematic banner */}
       <div className="relative h-44 sm:h-60 overflow-hidden" data-testid="profile-banner">
-        {bannerSrc ? (
+        {profile.cover_url ? (
+          <img data-testid="profile-cover-img" src={avatarSrc(profile.cover_url)} alt="" className="absolute inset-0 w-full h-full object-cover" />
+        ) : bannerSrc ? (
           <img src={bannerSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-[2px] opacity-60" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-[#0066FF]/40 via-[#0F1117] to-[#00E5FF]/20" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08090C] via-[#08090C]/55 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#08090C] via-[#08090C]/40 to-transparent" />
+        {isMe && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 relative -mt-16 sm:-mt-20 z-10">
