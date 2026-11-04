@@ -5,7 +5,7 @@
    - /api/files/ media: cache-first with a capped "recently viewed" cache (200-only; skips 206 range)
    - all other /api/ and POST: untouched (always network)
 */
-const VERSION = "kv-v3";
+const VERSION = "kv-v4";
 const SHELL_CACHE = `kv-shell-${VERSION}`;
 const MEDIA_CACHE = `kv-media-${VERSION}`;
 const MEDIA_MAX = 140;
@@ -93,4 +93,30 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") { e.respondWith(networkFirst(req, SHELL_CACHE)); return; }
   if (req.destination === "image" || req.destination === "font") { e.respondWith(cacheFirst(req, SHELL_CACHE)); return; }
   e.respondWith(networkFirst(req, SHELL_CACHE));
+});
+
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (_) { /* text payload */ }
+  event.waitUntil(self.registration.showNotification(d.title || "KinkVault", {
+    body: d.body || "You have a new update",
+    icon: "/icon-192.png",
+    badge: "/favicon-32.png",
+    tag: d.tag || "kv-update",
+    renotify: true,
+    timestamp: d.ts ? Date.parse(d.ts) : Date.now(),
+    data: { url: d.url || "/" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of all) {
+      if (c.url.startsWith(self.location.origin) && "focus" in c) { await c.focus(); if ("navigate" in c) c.navigate(target); return; }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(target);
+  })());
 });

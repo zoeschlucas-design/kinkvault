@@ -6,6 +6,7 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import AnnouncementBar from "./AnnouncementBar";
 import { SiteTheme } from "./SiteTheme";
+import { PushPrompt } from "./PushControls";
 import InstallPrompt from "./InstallPrompt";
 import {
   Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
@@ -398,6 +399,7 @@ export default function Layout({ children }) {
     <div className="min-h-screen">
       <AnnouncementBar />
       <SiteTheme />
+      <PushPrompt />
       <Header unread={unread} />
       <VerifyBanner />
       <div className="flex">

@@ -1,5 +1,6 @@
 import os
 import asyncio
+import push
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -1229,6 +1230,7 @@ async def upload_media(
     }
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
+    asyncio.create_task(notify_new_post(doc))
     if media_type == "video":
         background_tasks.add_task(process_video_media, str(res.inserted_id),
                                  str(user["_id"]), result["path"], ext)
@@ -1335,6 +1337,7 @@ async def upload_media_set(
     }
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
+    asyncio.create_task(notify_new_post(doc))
     background_tasks.add_task(process_set_media, str(res.inserted_id), str(user["_id"]), assets)
     out = serialize_media(doc, author=user)
     out["url"] = media_url(doc["storage_path"])
@@ -1443,6 +1446,7 @@ async def _create_uploaded_media(session: dict, storage_path: str, media_type: s
     }
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
+    asyncio.create_task(notify_new_post(doc))
     logger.info(f"upload OK user={session['user_id']} media={res.inserted_id} type={media_type} ext={ext} bytes={size}")
     proc = process_video_media if media_type == "video" else process_image_media
     background_tasks.add_task(proc, str(res.inserted_id), session["user_id"], storage_path, ext)
@@ -4400,6 +4404,58 @@ async def create_notification(recipient_id, ntype: str, actor: dict, media_id=No
         "read": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     })
+    asyncio.create_task(push.push_to_users(db, [recipient_id], push.payload_for(ntype, actor.get("username") or "someone", text, media_id)))
+
+
+async def notify_new_post(doc: dict):
+    """Tell followers (in-app + push) that someone they follow posted something public."""
+    if doc.get("is_private") or doc.get("hidden"):
+        return
+    author = await db.users.find_one({"_id": ObjectId(doc["author_id"])}) if ObjectId.is_valid(doc.get("author_id", "")) else None
+    if not author:
+        return
+    fids = [f["follower_id"] async for f in db.follows.find({"following_id": doc["author_id"]}, {"follower_id": 1}).limit(5000)]
+    if not fids:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    await db.notifications.insert_many([{"user_id": f, "type": "new_post", "actor_id": doc["author_id"], "actor_username": author.get("username"),
+                                         "actor_avatar": author.get("avatar_url"), "media_id": str(doc["_id"]), "comment_id": None,
+                                         "text": "shared a new post", "read": False, "created_at": now} for f in fids])
+    await push.push_to_users(db, fids, push.payload_for("new_post", author.get("username"), "shared a new post", str(doc["_id"])))
+
+
+class PushSubReq(BaseModel):
+    endpoint: str
+    keys: dict
+
+
+@api_router.get("/push/public-key")
+async def push_public_key():
+    return {"key": os.environ["VAPID_PUBLIC_KEY"]}
+
+
+@api_router.put("/push/subscriptions")
+async def push_subscribe(req: PushSubReq, user: dict = Depends(get_current_user)):
+    if not req.endpoint.startswith("https://") or not req.keys.get("p256dh") or not req.keys.get("auth"):
+        raise HTTPException(status_code=400, detail="Invalid subscription")
+    await db.push_subscriptions.update_one({"endpoint": req.endpoint}, {"$set": {
+        "user_id": str(user["_id"]), "endpoint": req.endpoint,
+        "keys": {"p256dh": req.keys["p256dh"][:256], "auth": req.keys["auth"][:256]},
+        "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"ok": True}
+
+
+@api_router.post("/push/unsubscribe")
+async def push_unsubscribe(req: PushSubReq, user: dict = Depends(get_current_user)):
+    await db.push_subscriptions.delete_one({"endpoint": req.endpoint, "user_id": str(user["_id"])})
+    return {"ok": True}
+
+
+@api_router.post("/push/test")
+async def push_test(user: dict = Depends(get_current_user)):
+    n = await db.push_subscriptions.count_documents({"user_id": str(user["_id"])})
+    await push.push_to_users(db, [str(user["_id"])], {"title": "KinkVault", "body": "Notifications are working", "url": "/", "tag": "test"})
+    return {"devices": n}
 
 def _serialize_notification(r: dict) -> dict:
     return {
@@ -4934,6 +4990,7 @@ async def _publish_due_drafts():
         author = await db.users.find_one({"_id": ObjectId(m["author_id"])}) if ObjectId.is_valid(m.get("author_id", "")) else None
         if author:
             await _sync_post_people(fresh, author)
+        await notify_new_post(fresh)
 
 async def _send_weekly_digest():
     if not RESEND_API_KEY:
