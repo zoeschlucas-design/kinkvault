@@ -158,3 +158,22 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .safe-above-nav-lg { bottom: calc(4.75rem + env(safe-area-inset-bottom)); }
 }
 .safe-hub-top { top: calc(1rem + env(safe-area-inset-top)); }
+
+/* site-wide glowing screen border */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483000;
+  border: 1px solid rgba(0, 229, 255, 0.45);
+  box-shadow: inset 0 0 18px 2px rgba(0, 229, 255, 0.35), inset 0 0 60px 6px rgba(0, 102, 255, 0.18);
+  animation: kv-screen-glow 4s ease-in-out infinite alternate;
+}
+@keyframes kv-screen-glow {
+  from { opacity: 0.75; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::after { animation: none; }
+}
