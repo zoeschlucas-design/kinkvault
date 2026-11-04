@@ -28,6 +28,7 @@ import Concepts from "@/pages/Concepts";
 import ConceptPage from "@/pages/ConceptPage";
 import About from "@/pages/About";
 import Archive from "@/pages/Archive";
+import Members from "@/pages/Members";
 import OAuthCallback from "@/pages/OAuthCallback";
 
 function Shell() {
@@ -37,6 +38,7 @@ function Shell() {
         <Route path="/" element={<Feed />} />
         <Route path="/explore" element={<Explore />} />
         <Route path="/archive" element={<Archive />} />
+        <Route path="/members" element={<Members />} />
         <Route path="/foryou" element={<ProtectedRoute><ForYou /></ProtectedRoute>} />
         <Route path="/concepts" element={<Concepts />} />
         <Route path="/c/:key" element={<ConceptPage />} />

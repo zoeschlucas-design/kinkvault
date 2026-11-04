@@ -4765,6 +4765,51 @@ async def suggested_users(request: Request, limit: int = 5):
     return out[:limit]
 
 # ---------------------------------------------------------------------------
+# Members directory
+# ---------------------------------------------------------------------------
+@api_router.get("/members")
+async def members_directory(request: Request, q: Optional[str] = None, sort: str = "active", skip: int = 0, limit: int = 40):
+    cu = await optional_user(request)
+    limit, skip = max(1, min(limit, 60)), max(0, skip)
+    query = {"banned": {"$ne": True}}
+    if q and q.strip():
+        rx = {"$regex": re.escape(q.strip()[:40]), "$options": "i"}
+        query["$or"] = [{"username": rx}, {"display_name": rx}]
+    proj = {"username": 1, "display_name": 1, "avatar_url": 1, "verified": 1, "role": 1, "bio": 1, "cover_url": 1,
+            "created_at": 1, "last_active": 1, "show_activity": 1, "donor_tier": 1, "donated_total": 1, "donor_total": 1}
+    fcount = _cache_get(("member_fcounts",), 60)
+    if fcount is None:
+        fcount = _cache_set(("member_fcounts",), {r["_id"]: r["n"] for r in await db.follows.aggregate(
+            [{"$group": {"_id": "$following_id", "n": {"$sum": 1}}}]).to_list(100000)})
+    if sort == "popular":
+        users = await db.users.find(query, proj).to_list(20000)
+        users.sort(key=lambda u: fcount.get(str(u["_id"]), 0), reverse=True)
+        page = users[skip:skip + limit]
+    else:
+        key = [("created_at", -1)] if sort == "newest" else [("last_active", -1), ("created_at", -1)]
+        page = await db.users.find(query, proj).sort(key).skip(skip).limit(limit).to_list(limit)
+    ids = [str(u["_id"]) for u in page]
+    posts = {r["_id"]: r["n"] for r in await db.media.aggregate([
+        {"$match": {"author_id": {"$in": ids}, "is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}}},
+        {"$group": {"_id": "$author_id", "n": {"$sum": 1}}}]).to_list(len(ids) or 1)}
+    following = set()
+    if cu:
+        following = {f["following_id"] for f in await db.follows.find({"follower_id": str(cu["_id"]), "following_id": {"$in": ids}}, {"following_id": 1}).to_list(len(ids) or 1)}
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+    out = []
+    for u in page:
+        uid = str(u["_id"])
+        vis = u.get("show_activity", True) is not False
+        out.append({"id": uid, "username": u["username"], "display_name": u.get("display_name") or u["username"],
+                    "avatar_url": u.get("avatar_url"), "cover_url": u.get("cover_url"), "bio": (u.get("bio") or "")[:140],
+                    "verified": bool(u.get("verified")) or u.get("role") in ("admin", "moderator"), "donor_tier": donor_tier_of(u),
+                    "followers": fcount.get(uid, 0), "posts": posts.get(uid, 0), "is_following": uid in following,
+                    "is_me": bool(cu and uid == str(cu["_id"])), "joined": u.get("created_at"),
+                    "online": vis and (u.get("last_active") or "") > cutoff})
+    return {"items": out, "has_more": len(page) == limit}
+
+
+# ---------------------------------------------------------------------------
 # Profiles & follow
 # ---------------------------------------------------------------------------
 @api_router.get("/users/{username}")
