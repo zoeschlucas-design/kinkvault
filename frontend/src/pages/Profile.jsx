@@ -6,6 +6,7 @@ import { OnlineDot } from "../components/OnlineDot";
 import { ConnectionsModal } from "../components/ConnectionsModal";
 import { PushToggle } from "../components/PushControls";
 import { CoverControls } from "../components/CoverControls";
+import { ProfileSongPlayer, ProfileSongEditor } from "../components/ProfileSong";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
@@ -152,6 +153,7 @@ export default function Profile() {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-[#08090C] via-[#08090C]/40 to-transparent" />
         {isMe && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
+        {profile.profile_song && <ProfileSongPlayer key={profile.profile_song.url} song={profile.profile_song} />}
       </div>
 
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 relative -mt-16 sm:-mt-20 z-10">
@@ -215,6 +217,7 @@ export default function Profile() {
                   {!profile.verified && <VerificationRequest />}
                   <ActivityToggle user={user} setUser={setUser} />
                   <PushToggle />
+                  <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
                   {(user.role === "admin" || user.role === "moderator") && (
                     <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
                   )}

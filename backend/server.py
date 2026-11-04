@@ -835,6 +835,7 @@ def public_user(u: dict) -> dict:
         "donor_tier": donor_tier_of(u),
         "show_activity": u.get("show_activity", True),
         "cover_url": u.get("cover_url"),
+        "profile_song": u.get("profile_song"),
         "donated_total": round(float(u.get("donated_total", 0)), 2),
         "banned": u.get("banned", False),
         "email_verified": u.get("email_verified", False),
@@ -1090,6 +1091,48 @@ async def upload_cover(file: UploadFile = File(...), user: dict = Depends(get_cu
 @api_router.delete("/auth/cover")
 async def remove_cover(user: dict = Depends(get_current_user)):
     await db.users.update_one({"_id": user["_id"]}, {"$unset": {"cover_url": ""}})
+    return {"ok": True}
+
+
+def _parse_song(url: str) -> Optional[dict]:
+    from urllib.parse import urlparse, parse_qs
+    u = urlparse(url.strip())
+    host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    if host in ("youtu.be",):
+        vid = u.path.strip("/").split("/")[0]
+    elif host.endswith("youtube.com"):
+        vid = parse_qs(u.query).get("v", [None])[0] or (u.path.split("/")[2] if u.path.startswith(("/shorts/", "/embed/", "/live/")) else None)
+    else:
+        vid = None
+    if vid and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", vid):
+        return {"provider": "youtube", "id": vid, "url": url}
+    if host == "open.spotify.com":
+        m = re.search(r"/(track|album|playlist|episode)/([A-Za-z0-9]{10,40})", u.path)
+        if m:
+            return {"provider": "spotify", "id": f"{m.group(1)}/{m.group(2)}", "url": url}
+    if host in ("soundcloud.com", "on.soundcloud.com") and len(u.path) > 1:
+        return {"provider": "soundcloud", "id": None, "url": f"https://{host}{u.path}"}
+    return None
+
+
+class SongReq(BaseModel):
+    url: str
+    title: Optional[str] = None
+
+
+@api_router.put("/auth/profile-song")
+async def set_profile_song(req: SongReq, user: dict = Depends(get_current_user)):
+    song = _parse_song(req.url[:500])
+    if not song:
+        raise HTTPException(status_code=400, detail="Paste a Spotify, YouTube or SoundCloud link")
+    song["title"] = (req.title or "").strip()[:100] or None
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"profile_song": song}})
+    return {"profile_song": song}
+
+
+@api_router.delete("/auth/profile-song")
+async def remove_profile_song(user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$unset": {"profile_song": ""}})
     return {"ok": True}
 
 # ---------------------------------------------------------------------------
