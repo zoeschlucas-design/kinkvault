@@ -6,6 +6,7 @@ recurses into subfolders, and streams file bytes to disk for object storage."""
 import os
 import re
 import logging
+import time
 
 import requests
 
@@ -120,8 +121,9 @@ def list_media_files(folder_url: str, api_key: str, recursive: bool = True, cap:
     return {"status": "ok", "count": len(items), "source": folder_id, "items": items}
 
 
-def download_file(item: dict, api_key: str, dest_dir: str) -> dict:
-    """Stream a Drive file to disk. Returns {path, ext, media_type, title}."""
+def download_file(item: dict, api_key: str, dest_dir: str, progress=None) -> dict:
+    """Stream a Drive file to disk. Returns {path, ext, media_type, title}.
+    `progress(downloaded, total)` is called periodically if provided."""
     file_id = item["file_id"]
     name = item.get("name") or "Drive media"
     mime = item.get("mime_type", "")
@@ -131,10 +133,22 @@ def download_file(item: dict, api_key: str, dest_dir: str) -> dict:
     with requests.get(f"{DRIVE_FILES}/{file_id}", params=params, stream=True, timeout=1800) as r:
         if r.status_code != 200:
             raise RuntimeError(f"download {r.status_code}: {r.text[:200]}")
+        total = int(r.headers.get("Content-Length") or 0) or int(item.get("size") or 0)
+        done = 0
+        last = 0.0
         with open(path, "wb") as fp:
             for chunk in r.iter_content(1024 * 1024):
                 if chunk:
                     fp.write(chunk)
+                    done += len(chunk)
+                    if progress:
+                        now = time.time()
+                        if now - last > 0.7:
+                            last = now
+                            try:
+                                progress(done, total)
+                            except Exception:
+                                pass
     if os.path.getsize(path) == 0:
         raise RuntimeError("Downloaded 0 bytes")
     title = name.rsplit(".", 1)[0] if "." in name else name

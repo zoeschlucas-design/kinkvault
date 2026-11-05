@@ -239,7 +239,7 @@ export default function ImportUrl() {
         ({ data } = await api.post("/drive/import", { items: chosen, tags, private: privateImport }));
       }
       toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
-      if ((mode === "url" || mode === "html") && data.job_id) {
+      if (data.job_id) {
         // keep the user here to watch live progress
         setJob(null);
         setJobId(data.job_id);
@@ -422,9 +422,16 @@ export default function ImportUrl() {
               <div key={i} className="flex items-center gap-2 text-xs" data-testid={`import-progress-item-${i}`}>
                 {it.status === "done" ? <CheckCircle2 size={14} className="text-[#3fb950] shrink-0" />
                   : it.status === "failed" ? <XCircle size={14} className="text-[#0066FF] shrink-0" />
-                  : it.status === "downloading" ? <Loader2 size={14} className="animate-spin text-[#f0a020] shrink-0" />
+                  : it.status === "downloading" || it.status === "processing" ? <Loader2 size={14} className="animate-spin text-[#f0a020] shrink-0" />
                   : <Clock size={14} className="text-[#52525B] shrink-0" />}
-                <span className={`truncate ${it.status === "done" ? "text-[#FFFFFF]" : it.status === "failed" ? "text-[#e57373]" : it.status === "downloading" ? "text-white" : "text-[#52525B]"}`}>{it.title}</span>
+                <span className={`truncate ${it.status === "done" ? "text-[#FFFFFF]" : it.status === "failed" ? "text-[#e57373]" : it.status === "downloading" || it.status === "processing" ? "text-white" : "text-[#52525B]"}`}>{it.title}</span>
+                {it.status === "downloading" && typeof it.pct === "number" && (
+                  <span className="ml-auto shrink-0 flex items-center gap-1.5" data-testid={`import-progress-pct-${i}`}>
+                    <span className="w-16 h-1 bg-[#1C1C1F] rounded-full overflow-hidden hidden sm:block"><span className="block h-full bg-[#f0a020] transition-all" style={{ width: `${it.pct}%` }} /></span>
+                    <span className="font-mono text-[9px] text-[#f0a020] tabular-nums">{it.pct}%</span>
+                  </span>
+                )}
+                {it.status === "processing" && <span className="ml-auto shrink-0 font-mono text-[9px] text-[#f0a020]">processing…</span>}
                 {it.status === "failed" && it.error && <span className="text-[#e57373]/60 font-mono text-[9px] truncate ml-auto shrink-0 max-w-[40%]" title={it.error}>{it.error}</span>}
               </div>
             ))}

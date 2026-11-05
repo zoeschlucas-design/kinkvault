@@ -422,7 +422,10 @@ def generate_and_store_thumb(media_id: str, user_id: str, media_type: str, stora
         local = ensure_cached(storage_path)
         with open(local, "rb") as f:
             raw = f.read()
-        src = raw if media_type == "image" else make_video_poster(raw, ext)
+        if media_type == "image":
+            src = raw
+        else:
+            src = pick_video_poster_bytes(storage_path, ext) or make_video_poster(raw, ext)
         if not src:
             return None
         try:
@@ -475,6 +478,47 @@ def _frame_at(path: str, ts: float) -> Optional[Image.Image]:
         except OSError:
             pass
     return None
+
+def _frame_score(img: "Image.Image") -> float:
+    """Heuristic 'is this a real content frame' score. Title cards / black frames score low."""
+    try:
+        from PIL import ImageStat
+        small = img.convert("RGB").resize((160, 90))
+        gray = small.convert("L")
+        detail = ImageStat.Stat(gray).stddev[0]                 # texture/contrast
+        rs, gs, bs = ImageStat.Stat(small).stddev               # colour spread
+        color = (rs + gs + bs) / 3.0
+        mean = ImageStat.Stat(gray).mean[0]
+        score = detail + color
+        if mean < 22 or mean > 240:        # near-black or blown-out
+            score *= 0.25
+        if detail < 18:                    # flat solid background (typical title slide)
+            score *= 0.4
+        return score
+    except Exception:
+        return 0.0
+
+def pick_video_poster_bytes(storage_path: str, ext: str) -> Optional[bytes]:
+    """Choose a representative content frame instead of the opening (often a title slide)."""
+    try:
+        local = str(ensure_cached(storage_path))
+    except Exception:
+        return None
+    dur = _video_duration(local)
+    if not dur or dur < 2:
+        best = _frame_at(local, min(1.0, (dur or 2) / 2))
+    else:
+        # skip the first ~12% (intro/title) and sample across the rest
+        start, end = max(dur * 0.12, 1.0), dur * 0.9
+        stamps = [start + (end - start) * i / 6 for i in range(7)]
+        frames = [(ts, _frame_at(local, ts)) for ts in stamps]
+        scored = [(_frame_score(f), f) for _, f in frames if f is not None]
+        best = max(scored, key=lambda x: x[0])[1] if scored else None
+    if best is None:
+        return None
+    buf = io.BytesIO()
+    best.convert("RGB").save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
 
 def _video_frames(storage_path: str, ext: str, n: int = 4) -> list:
     """Sample up to n frames evenly across a video for richer AI tagging."""
@@ -2175,23 +2219,76 @@ async def drive_import(req: DriveImportReq, background_tasks: BackgroundTasks, u
     items = [i.model_dump() for i in req.items][:500]
     if not items:
         raise HTTPException(status_code=400, detail="No items selected")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "user_id": str(user["_id"]),
+        "source": "gdrive_import",
+        "playlist_title": (req.tags or "").strip()[:120],
+        "total": len(items),
+        "done": 0,
+        "failed": 0,
+        "status": "running",
+        "private": bool(req.private),
+        "items": [{"title": (it.get("name") or "Drive media")[:200], "status": "queued",
+                   "media_id": None, "error": None, "pct": 0} for it in items],
+        "created_at": now,
+        "updated_at": now,
+    }
+    res = await db.import_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
     background_tasks.add_task(_drive_import_job, items, req.tags or "",
-                              str(user["_id"]), user["username"], bool(req.private))
-    return {"ok": True, "queued": len(items)}
+                              str(user["_id"]), user["username"], bool(req.private), job_id)
+    return {"ok": True, "queued": len(items), "job_id": job_id}
 
-def _drive_import_job(items, tags, user_id, username, private=False):
+def _drive_import_job(items, tags, user_id, username, private=False, job_id=None):
     import shutil
     sync = sync_db()
+    job_oid = ObjectId(job_id) if job_id else None
     tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
-    for it in items:
+
+    def _job_set(fields):
+        if job_oid:
+            fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+            sync.import_jobs.update_one({"_id": job_oid}, {"$set": fields})
+
+    def _job_item(i, status, media_id=None, error=None, pct=None, inc=None):
+        if not job_oid:
+            return
+        upd = {"$set": {f"items.{i}.status": status, "updated_at": datetime.now(timezone.utc).isoformat()}}
+        if media_id is not None:
+            upd["$set"][f"items.{i}.media_id"] = media_id
+        if error is not None:
+            upd["$set"][f"items.{i}.error"] = error[:300]
+        if pct is not None:
+            upd["$set"][f"items.{i}.pct"] = pct
+        if inc:
+            upd["$inc"] = inc
+        sync.import_jobs.update_one({"_id": job_oid}, upd)
+
+    def _cancelled():
+        if not job_oid:
+            return False
+        j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})
+        return bool(j and j.get("cancel_requested"))
+
+    for i, it in enumerate(items):
+        if _cancelled():
+            _job_set({"status": "cancelled"})
+            return
         tmpdir = tempfile.mkdtemp(prefix="gdrive_")
         try:
-            dl = gdrive.download_file(it, GDRIVE_API_KEY, tmpdir)
+            _job_item(i, "downloading", pct=0)
+
+            def _prog(done, total):
+                _job_item(i, "downloading", pct=int(done * 100 / total) if total else 0)
+
+            dl = gdrive.download_file(it, GDRIVE_API_KEY, tmpdir, progress=_prog)
             local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
             size = os.path.getsize(local_path)
             default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
             content_type = MIME.get(ext, it.get("mime_type") or default_ct)
             storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+            _job_item(i, "processing", pct=100)
             with open(local_path, "rb") as fobj:
                 result = put_object_stream(storage_path, fobj, content_type, size)
             doc = {
@@ -2221,11 +2318,15 @@ def _drive_import_job(items, tags, user_id, username, private=False):
                     process_image_media(mid, user_id, result["path"], ext)
             except Exception as e:
                 logger.error(f"Drive import processing failed for {mid}: {e}")
+            _job_item(i, "done", media_id=mid, pct=100, inc={"done": 1})
             logger.info(f"Drive import OK: {mid} ({mtype}) from {it.get('file_id')}")
         except Exception as e:
             logger.error(f"Drive import failed for {it.get('file_id')}: {e}")
+            _job_item(i, "failed", error=str(e), inc={"failed": 1})
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+
+    _job_set({"status": "cancelled" if _cancelled() else "completed"})
 
 
 
