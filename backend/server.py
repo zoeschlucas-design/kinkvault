@@ -612,7 +612,7 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
     Returns False when no frame could be read; raises on errors when raise_errors=True."""
     try:
         if media_type == "video":
-            frames = _video_frames(storage_path, ext, n=4)
+            frames = _video_frames(storage_path, ext, n=2)
         else:
             img = _pil_for_media(storage_path, media_type, ext)
             frames = [img] if img is not None else []
@@ -3827,7 +3827,7 @@ async def ai_describe_media(media_id: str, user: dict = Depends(get_current_user
     ext = m["storage_path"].rsplit(".", 1)[-1].lower()
     def _grab():
         if m.get("media_type") == "video":
-            return _video_frames(m["storage_path"], ext, 3)
+            return _video_frames(m["storage_path"], ext, 2)
         img = _pil_for_media(m["storage_path"], "image", ext)
         return [img] if img is not None else []
     frames = await run_in_threadpool(_grab)

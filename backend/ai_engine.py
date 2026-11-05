@@ -148,19 +148,31 @@ def _pil_to_b64(pil_image) -> str:
 
 
 async def analyze_image_async(pil_image) -> dict:
-    """Call the owner's own Gemini vision model and return {tags, category, caption, title}.
-    Returns empty fields on a genuine refusal (non-JSON reply); RAISES on a hard call
-    failure so the caller can mark the item as failed/retryable."""
+    """Call the owner's own vision model (OpenAI GPT-5 Mini preferred, Gemini fallback)
+    and return {tags, category, caption, title}. Returns empty fields on a genuine
+    refusal (non-JSON reply); RAISES on a hard call failure so the caller can mark the
+    item as failed/retryable."""
     import asyncio as _a
+    import own_openai
     import own_gemini
-    if not own_gemini.enabled():
-        logger.warning("GEMINI_API_KEY not set; skipping AI analysis.")
+    if not (own_openai.enabled() or own_gemini.enabled()):
+        logger.warning("No AI key set (OPENAI_API_KEY / GEMINI_API_KEY); skipping AI analysis.")
         return {"tags": [], "category": None, "caption": "", "title": ""}
-    try:
-        raw = await _a.to_thread(own_gemini.generate_vision, _SYSTEM, _build_prompt(), [pil_image], True, "tagging")
-    except Exception as e:
-        logger.error(f"Cloud AI vision call failed: {e}")
-        raise
+    raw = None
+    if own_openai.enabled():
+        try:
+            raw = await own_openai.generate_vision_async(_SYSTEM, _build_prompt(), [pil_image])
+        except Exception as e:
+            logger.error(f"OpenAI vision call failed: {e}")
+            if not own_gemini.enabled():
+                raise
+            logger.warning("Falling back to Gemini for this frame.")
+    if raw is None:
+        try:
+            raw = await _a.to_thread(own_gemini.generate_vision, _SYSTEM, _build_prompt(), [pil_image], True, "tagging")
+        except Exception as e:
+            logger.error(f"Cloud AI vision call failed: {e}")
+            raise
     try:
         parsed = json.loads(_strip_json(raw))
         return _normalize(parsed)
