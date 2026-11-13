@@ -10,7 +10,7 @@ import { PushPrompt } from "./PushControls";
 import InstallPrompt from "./InstallPrompt";
 import {
   Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
+  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -131,6 +131,7 @@ function LeftSidebar({ onNavigate }) {
       {user && <NavSection label="Create" />}
       {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
       {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
+      {user && <SidebarItem to="/import/seedr" icon={Cloud} label="Seedr import" testid="sidebar-seedr" accent="#00E5FF" onClick={onNavigate} />}
       {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
       {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}
 
@@ -320,6 +321,7 @@ function Header({ unread }) {
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-white/[0.06]"><Link2 size={16} className="mr-2" /> Import</Link>
+                <Link to="/import/seedr" data-testid="menu-seedr" className="cursor-pointer focus:bg-white/[0.06]"><Cloud size={16} className="mr-2" /> Seedr import</Link>
               </DropdownMenuItem>
               {(user.role === "admin" || user.role === "moderator") && (
                 <DropdownMenuItem asChild>

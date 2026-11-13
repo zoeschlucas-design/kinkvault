@@ -534,3 +534,9 @@ All verified via curl + screenshots in preview. Everything goes live on REDEPLOY
 - Video AI frames reduced 4->2 (and 3->2 on single-item) to roughly halve per-video vision cost.
 - Video thumbnails: pick_video_poster_bytes samples 7 frames after the first ~12% and scores detail+colour to skip title slides/black frames; generate_and_store_thumb uses it for videos.
 - Google Drive import now creates an import_jobs record (source gdrive_import) and reports live per-file progress (downloading pct%, processing, done/failed) reusing the ImportUrl job UI; gdrive.download_file accepts a progress callback.
+
+## 2026-11 Cloudflare/R2 bandwidth optimization
+- ROOT CAUSE of low cache savings: public media URLs pointed at the ORIGIN (/api/files/* on kinkvault.online) which did a DB lookup + 302 redirect per asset (302s are not edge-cached), so nearly every media byte round-tripped the origin. R2 objects also had NO Cache-Control (only Cloudflare default edge TTL 14400s).
+- FIX (app-level, done): serialize_media/full_media_url now return direct https://media.kinkvault.online/<key> for PUBLIC media, thumbnails and set assets (private/hidden still use the authenticated /api/files proxy). Verified MISS->HIT on the CDN domain, accept-ranges preserved.
+- FIX: uploads now set CacheControl=public, max-age=31536000, immutable (put_object, put_object_stream, _copy_forward_to_r2). New admin endpoint POST /admin/r2-cache-backfill (+status) copies existing objects onto themselves with REPLACE metadata to stamp the immutable header on the back-catalogue (verified: object header changed 14400 -> 31536000 immutable). UI: CDN Cache Headers control in R2MigrateCard.
+- REMAINING (dashboard, user): add a Cloudflare Cache Rule on media.kinkvault.online -> Eligible for cache + Edge TTL = respect origin (or 1yr) so edge TTL matches the immutable header; confirm media hostname is in the same zone the analytics report.

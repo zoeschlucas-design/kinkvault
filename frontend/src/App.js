@@ -12,6 +12,7 @@ import MediaDetail from "@/pages/MediaDetail";
 import Upload from "@/pages/Upload";
 import Saved from "@/pages/Saved";
 import ImportUrl from "@/pages/ImportUrl";
+import SeedrImport from "@/pages/SeedrImport";
 import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
@@ -53,6 +54,7 @@ function Shell() {
         <Route path="/saved" element={<ProtectedRoute><Saved /></ProtectedRoute>} />
         <Route path="/import" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
+        <Route path="/import/seedr" element={<ProtectedRoute><SeedrImport /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/donate" element={<Donate />} />
         <Route path="/donate/success" element={<DonateSuccess />} />

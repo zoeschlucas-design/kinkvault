@@ -300,8 +300,8 @@ function Content() {
 
   const backfillDataConfig = () => startJob("/admin/backfill-data-config", "data", setAiBackfilling, "AI Data Config", "Everything's already filled in ✓");
   const backfillDataConfigAll = () => {
-    if (!window.confirm(`Re-run AI Data Config on ALL ${aiTotal || ""} files (names, tags, descriptions, thumbnails)? Runs one file at a time and keeps going until done — safe to leave running.`)) return;
-    startJob("/admin/backfill-data-config", "data", setAiBackfilling, "AI Data Config (all)", "No media to process", { force: 1 });
+    if (!window.confirm(`Re-tag ALL ${aiTotal || ""} files with the current AI model AND rebuild every video cover from a real content frame (skipping title slides)? Runs one file at a time and keeps going until done — safe to leave running.`)) return;
+    startJob("/admin/backfill-retag", "data", setAiBackfilling, "Batch Backfill (re-tag + covers)", "No media to process");
   };
 
   const act = async (id, fn) => {
@@ -370,12 +370,13 @@ function Content() {
           data-testid="ai-data-config-all-btn"
           onClick={backfillDataConfigAll}
           disabled={aiBackfilling}
-          title="RE-RUN AI Data Config on the ENTIRE library (names, tags, descriptions, thumbnails). One file at a time; leave it running."
+          title="BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running."
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#c026d3] text-[#e879f9] hover:bg-[#c026d3] hover:text-white transition-colors disabled:opacity-50 rounded-lg"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-          Re-run All{aiTotal > 0 ? ` (${aiTotal})` : ""}
+          Batch Backfill{aiTotal > 0 ? ` (${aiTotal})` : ""}
         </button>
+        <AiCostReadout />
       </div>
 
       {["data"].some((k) => skippedItems[k]?.length) && (
@@ -855,6 +856,24 @@ function StatCard({ label, value, sub, icon: Icon, explain }) {
   );
 }
 
+function AiCostReadout() {
+  const [u, setU] = useState(null);
+  useEffect(() => { api.get("/admin/ai-usage").then(({ data }) => setU(data)).catch(() => {}); }, []);
+  if (!u) return null;
+  const f = (n) => `$${(n || 0).toFixed(2)}`;
+  return (
+    <div data-testid="ai-cost-readout" title={`Active model: ${u.active_model} · estimated spend (vision APIs don't report exact image tokens)`}
+      className="flex items-center gap-3 px-3 py-2 border border-[#1C1C1F] rounded-lg font-mono text-[10px] text-[#A1A1AA]">
+      <span className="uppercase tracking-wider text-[#52525B]">AI spend (est)</span>
+      <span className="text-white" data-testid="ai-cost-today">Today {f(u.today?.est_cost_usd)}</span>
+      <span>30d {f(u.last_30_days?.est_cost_usd)}</span>
+      <span>All {f(u.all_time?.est_cost_usd)}</span>
+      <span className="text-[#52525B]">· {u.active_model}</span>
+    </div>
+  );
+}
+
+
 function AnnouncementEditor() {
   const [cfg, setCfg] = useState({ enabled: false, text: "", speed: 30, color: "#0066FF" });
   const [saving, setSaving] = useState(false);
@@ -920,6 +939,15 @@ function SystemPanel() {
   const netRef = useRef(null);
   const ioRef = useRef(null);
   const hostRef = useRef(null);
+  const [r2, setR2] = useState(null);
+
+  useEffect(() => {
+    let stop = false;
+    const loadR2 = () => api.get("/admin/r2-stats").then(({ data }) => { if (!stop) setR2(data); }).catch(() => {});
+    loadR2();
+    const iv = setInterval(loadR2, 600000); // refresh every 10 min (server caches too)
+    return () => { stop = true; clearInterval(iv); };
+  }, []);
 
   const clearCache = async () => {
     setClearing(true);
@@ -982,12 +1010,15 @@ function SystemPanel() {
   if (err && !s) return <div className="space-y-4" data-testid="admin-system-panel"><AnnouncementEditor /><p className="text-[#ff3b5c] text-sm" data-testid="sys-error">Couldn't load system stats.</p></div>;
   if (!s) return <div className="space-y-4" data-testid="admin-system-panel"><AnnouncementEditor /><div className="flex items-center gap-2 text-[#52525B] text-sm py-10"><Loader2 className="animate-spin" size={16} /> Reading VM resources…</div></div>;
 
-  const overall = Math.max(s.cpu.percent || 0, s.memory.percent || 0, s.disk.percent || 0);
+  // App-level: media cache fill against its hard cap drives the overall status
+  const cacheMax = s.app_cache_max_mb || 0;
+  const cachePct = cacheMax > 0 ? Math.min(100, ((s.app_cache_mb || 0) / cacheMax) * 100) : 0;
+  const overall = cachePct;
   const ost = healthStatus(overall);
-  const verdict = overall >= 90 ? "Resources are nearly maxed out — the app may slow down. Consider scaling up or freeing space."
-    : overall >= 75 ? "Running hot but stable. Keep an eye on the metric shown below in amber/red."
-    : overall >= 50 ? "Working steadily with comfortable headroom."
-    : "All systems healthy — plenty of headroom.";
+  const verdict = overall >= 90 ? "Media cache is nearly full — it auto-evicts oldest files, so this is normal under heavy traffic."
+    : overall >= 75 ? "Media cache filling up. It trims itself automatically when it hits the cap."
+    : overall >= 50 ? "Media cache working steadily with comfortable headroom."
+    : "All systems healthy — plenty of cache headroom.";
 
   return (
     <div className="space-y-4" data-testid="admin-system-panel">
@@ -999,7 +1030,7 @@ function SystemPanel() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-heading uppercase tracking-widest text-sm" style={{ color: ost.color }}>{ost.word === "Healthy" ? "All Systems Healthy" : `System ${ost.word}`}</span>
-            <span className="text-[#52525B] text-[11px] font-mono">· busiest resource at {overall.toFixed(0)}%</span>
+            <span className="text-[#52525B] text-[11px] font-mono">· media cache at {overall.toFixed(0)}%</span>
           </div>
           <p className="text-[#A1A1AA] text-sm mt-1">{verdict}</p>
           <p className="text-[#52525B] text-[11px] font-mono mt-1.5 flex items-center gap-1.5">
@@ -1015,14 +1046,14 @@ function SystemPanel() {
       <SectionHead title="Live Health" hint="what your server is doing right this second" />
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Gauge label="CPU" percent={s.cpu.percent} icon={Cpu}
-          explain="How hard the processor is working. High for long spells means jobs are queuing."
-          sub={`${s.cpu.cores} vCPU${s.cpu.freq_mhz ? ` @ ${(s.cpu.freq_mhz/1000).toFixed(1)}GHz` : ""} · load ${s.cpu.load.join(" / ")}`} />
+          explain="Host-level: how hard the shared server's processor is working. High for long spells means jobs are queuing."
+          sub={`host-level · ${s.cpu.cores} vCPU${s.cpu.freq_mhz ? ` @ ${(s.cpu.freq_mhz/1000).toFixed(1)}GHz` : ""} · load ${s.cpu.load.join(" / ")}`} />
         <Gauge label="Memory" percent={s.memory.percent} icon={Server}
-          explain="RAM in use. If this stays near 100%, the app can crash or slow down."
-          sub={`${s.memory.used_gb} / ${s.memory.total_gb} GB · ${s.memory.available_gb} free${s.memory.cached_gb ? ` · ${s.memory.cached_gb} cached` : ""}`} />
-        <Gauge label="Disk" percent={s.disk.percent} icon={HardDrive}
-          explain="Storage used by all media & data. Free space up by compressing your library."
-          sub={`${s.disk.used_gb} / ${s.disk.total_gb} GB used · ${s.disk.free_gb} GB free`} />
+          explain="Host-level: RAM in use on the shared server. If this stays near 100%, the app can slow down."
+          sub={`host-level · ${s.memory.used_gb} / ${s.memory.total_gb} GB · ${s.memory.available_gb} free${s.memory.cached_gb ? ` · ${s.memory.cached_gb} cached` : ""}`} />
+        <Gauge label="Media Cache" percent={cachePct} icon={HardDrive}
+          explain="App-level: local media cache used against its hard cap. It auto-evicts the oldest files when full."
+          sub={`${s.app_cache_mb ?? 0} MB / ${cacheMax} MB cap${r2 ? ` · R2 library ${r2.bytes != null ? fmtBytes(r2.bytes) : "—"}${r2.objects != null ? ` · ${r2.objects.toLocaleString()} objects` : ""}` : ""}`} />
       </div>
 
       {/* Per-core CPU */}
@@ -1218,14 +1249,24 @@ function R2MigrateCard() {
   const [health, setHealth] = useState(null);
   const [scan, setScan] = useState(null);
   const [purge, setPurge] = useState(null);
+  const [cache, setCache] = useState(null);
   const load = useCallback(() => { api.get("/admin/migrate-r2/status").then(({ data }) => setSt(data)).catch(() => {}); }, []);
   const loadHealth = useCallback(() => { api.get("/admin/r2-stats").then(({ data }) => setHealth(data)).catch(() => {}); }, []);
   const loadScan = useCallback(() => { api.get("/admin/broken-file-scan/status").then(({ data }) => setScan(data)).catch(() => {}); }, []);
   const loadPurge = useCallback(() => { api.get("/admin/purge-old-store/status").then(({ data }) => setPurge(data)).catch(() => {}); }, []);
-  useEffect(() => { load(); loadHealth(); loadScan(); loadPurge(); }, [load, loadHealth, loadScan, loadPurge]);
+  const loadCache = useCallback(() => { api.get("/admin/r2-cache-backfill/status").then(({ data }) => setCache(data)).catch(() => {}); }, []);
+  useEffect(() => { load(); loadHealth(); loadScan(); loadPurge(); loadCache(); }, [load, loadHealth, loadScan, loadPurge, loadCache]);
   useEffect(() => { if (!st?.running) { loadHealth(); return; } const iv = setInterval(load, 3000); return () => clearInterval(iv); }, [st?.running, load, loadHealth]);
   useEffect(() => { if (!scan?.running) return; const iv = setInterval(loadScan, 2000); return () => clearInterval(iv); }, [scan?.running, loadScan]);
   useEffect(() => { if (!purge?.running) return; const iv = setInterval(loadPurge, 2000); return () => clearInterval(iv); }, [purge?.running, loadPurge]);
+  useEffect(() => { if (!cache?.running) return; const iv = setInterval(loadCache, 2000); return () => clearInterval(iv); }, [cache?.running, loadCache]);
+
+  const startCache = async () => {
+    if (!window.confirm("Stamp long-lived cache headers on every existing media file so Cloudflare and browsers cache them hard? Safe — it never changes the files themselves.")) return;
+    try { await api.post("/admin/r2-cache-backfill"); toast.success("Applying cache headers…"); setTimeout(loadCache, 800); }
+    catch { toast.error("Couldn't start cache backfill."); }
+  };
+  const cpct = cache && cache.total ? Math.round(((cache.updated + cache.failed) / cache.total) * 100) : 0;
 
   const start = async () => {
     if (!window.confirm("Copy all stored files from the old Emergent store into Cloudflare R2? Safe to re-run — it skips files already copied.")) return;
@@ -1258,6 +1299,29 @@ function R2MigrateCard() {
             <p className="font-heading text-2xl text-white">{health?.bytes != null ? fmtBytes(health.bytes) : "—"}</p>
           </div>
         </div>
+      </div>
+
+      <div className="hairline" />
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><HardDrive size={14} className="text-[#00E5FF]" /> CDN Cache Headers</span>
+          <button data-testid="r2-cache-btn" onClick={startCache} disabled={cache?.running}
+            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#00E5FF] text-[#00E5FF] hover:bg-[#00E5FF] hover:text-black transition-colors disabled:opacity-50 rounded-lg">
+            {cache?.running ? <Loader2 size={13} className="animate-spin" /> : <HardDrive size={13} />}{cache?.running ? "Applying…" : "Apply Cache Headers"}
+          </button>
+        </div>
+        <p className="font-mono text-[10px] text-[#52525B] mb-1">Stamps a 1-year immutable cache header on existing files so Cloudflare serves repeat views from the edge. Run once.</p>
+        {cache && (cache.total > 0 || cache.running || cache.done) && (
+          <>
+            <div className="h-2 bg-[#141414] rounded-full overflow-hidden my-2"><div className="h-full bg-[#00E5FF] rounded-full transition-all duration-500" style={{ width: `${cpct}%` }} /></div>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-cache-status">
+              <span>{cpct}%</span><span className="text-[#31A24C]">updated {cache.updated}</span>
+              {cache.failed > 0 && <span className="text-[#FF2A5F]">failed {cache.failed}</span>}<span className="text-[#52525B]">of {cache.total}</span>
+              {cache.done && !cache.running && <span className="text-[#31A24C]">· done</span>}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="hairline" />

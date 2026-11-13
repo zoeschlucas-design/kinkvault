@@ -126,16 +126,20 @@ def init_storage():
     )
     return _r2_client
 
+IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+
 def put_object(path: str, data: bytes, content_type: str) -> dict:
     client = init_storage()
-    client.put_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path, Body=data, ContentType=content_type)
+    client.put_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path, Body=data,
+                      ContentType=content_type, CacheControl=IMMUTABLE_CACHE)
     return {"path": path}
 
 def put_object_stream(path: str, fileobj, content_type: str, size: int) -> dict:
     """Stream a file-like object to R2 without loading it fully into memory."""
     client = init_storage()
     fileobj.seek(0)
-    client.upload_fileobj(fileobj, os.environ["R2_BUCKET_NAME"], path, ExtraArgs={"ContentType": content_type})
+    client.upload_fileobj(fileobj, os.environ["R2_BUCKET_NAME"], path,
+                          ExtraArgs={"ContentType": content_type, "CacheControl": IMMUTABLE_CACHE})
     return {"path": path}
 
 def get_object(path: str):
@@ -161,7 +165,7 @@ def object_exists(path: str) -> bool:
 # ---------------------------------------------------------------------------
 CACHE_DIR = Path("/tmp/kv_media_cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
-CACHE_MAX_BYTES = 1 * 1024 * 1024 * 1024  # 1 GB rolling cache (media is served from R2 directly)
+CACHE_MAX_BYTES = 500 * 1024 * 1024  # Hard 500 MB media cache cap
 
 # Media compression (aggressive): shrink stored originals in object storage.
 COMPRESS_ENABLED = os.environ.get("COMPRESS_MEDIA", "true").lower() == "true"
@@ -179,13 +183,9 @@ def _cache_name(storage_path: str) -> str:
     return storage_path.replace("/", "__")
 
 def _cache_budget() -> int:
-    try:
-        du = shutil.disk_usage(str(CACHE_DIR))
-    except OSError:
-        return CACHE_MAX_BYTES
-    if du.used / du.total > 0.8:
-        return 512 * 1024 * 1024
-    return min(CACHE_MAX_BYTES, int(du.total * 0.1))
+    # Keep this independent of host/container disk usage; the cache has a
+    # predictable hard ceiling regardless of the backing filesystem.
+    return CACHE_MAX_BYTES
 
 def _evict_cache(budget: Optional[int] = None):
     budget = _cache_budget() if budget is None else budget
@@ -204,7 +204,7 @@ def _evict_cache(budget: Optional[int] = None):
         except OSError:
             pass
 
-_TMP_PREFIXES = ("pageimp_", "urlimp_", "gdrive_", "tmp")
+_TMP_PREFIXES = ("pageimp_", "urlimp_", "gdrive_", "seedr_", "tmp")
 _TMP_EXTS = (".mp4", ".mov", ".webm", ".mkv", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".part", ".m4v", ".avi")
 
 def _rm(p: Path) -> int:
@@ -219,7 +219,7 @@ def _rm(p: Path) -> int:
     except OSError:
         return 0
 
-def _disk_janitor(max_age: int = 6 * 3600) -> int:
+def _disk_janitor(max_age: int = 30 * 60) -> int:
     """Remove stale temp/partial files our jobs leave behind; returns bytes freed."""
     now = time.time()
     freed = 0
@@ -234,7 +234,7 @@ def _disk_janitor(max_age: int = 6 * 3600) -> int:
     for f in Path(tempfile.gettempdir()).iterdir():
         try:
             name = f.name
-            ours = (f.is_dir() and name.startswith(_TMP_PREFIXES[:3])) or (f.is_file() and name.lower().endswith(_TMP_EXTS))
+            ours = (f.is_dir() and name.startswith(_TMP_PREFIXES)) or (f.is_file() and name.lower().endswith(_TMP_EXTS))
             if ours and now - f.stat().st_mtime > max_age:
                 freed += _rm(f)
         except OSError:
@@ -276,7 +276,7 @@ def _fetch_from_emergent(storage_path: str, dest: Path) -> str:
 def _copy_forward_to_r2(storage_path: str, local: Path, content_type: str):
     try:
         with open(local, "rb") as f:
-            init_storage().upload_fileobj(f, os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), ExtraArgs={"ContentType": content_type})
+            init_storage().upload_fileobj(f, os.environ["R2_BUCKET_NAME"], _norm_key(storage_path), ExtraArgs={"ContentType": content_type, "CacheControl": IMMUTABLE_CACHE})
         _R2_PRESENT[_norm_key(storage_path)] = (time.time(), True)
         logger.info(f"Copied legacy object into R2: {storage_path}")
     except Exception as e:
@@ -353,6 +353,7 @@ import ai_engine
 import gemini_features
 import story_ai
 import own_gemini
+import own_openai
 import ksi
 import scraper
 import crawler
@@ -368,6 +369,14 @@ def _ffmpeg_bin() -> str:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
         return "ffmpeg"
+
+# Bound all FFmpeg subprocesses (probes, thumbnails, transcodes and upscales)
+# so background media work cannot starve lightweight endpoints such as /health.
+_FFMPEG_SEMAPHORE = threading.BoundedSemaphore(2)
+
+def _run_ffmpeg(*args, **kwargs):
+    with _FFMPEG_SEMAPHORE:
+        return subprocess.run(*args, **kwargs)
 
 def make_image_thumb(data: bytes, webp: bool = False) -> bytes:
     img = Image.open(io.BytesIO(data))
@@ -389,7 +398,7 @@ def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
     out_path = src_path + ".jpg"
     ff = _ffmpeg_bin()
     try:
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-ss", "00:00:01", "-i", src_path,
              "-frames:v", "1", "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
@@ -398,7 +407,7 @@ def make_video_poster(data: bytes, ext: str) -> Optional[bytes]:
             with open(out_path, "rb") as f:
                 return f.read()
         # retry at t=0 for very short clips
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-i", src_path, "-frames:v", "1",
              "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out_path],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
@@ -447,7 +456,7 @@ def _video_duration(path: str) -> Optional[float]:
     """Parse duration (seconds) from ffmpeg stderr."""
     ff = _ffmpeg_bin()
     try:
-        r = subprocess.run([ff, "-i", path], stderr=subprocess.PIPE,
+        r = _run_ffmpeg([ff, "-i", path], stderr=subprocess.PIPE,
                            stdout=subprocess.DEVNULL, timeout=30)
         err = r.stderr.decode("utf-8", "ignore")
         m = _re.search(r"Duration:\s*(\d+):(\d+):(\d+\.?\d*)", err)
@@ -462,7 +471,7 @@ def _frame_at(path: str, ts: float) -> Optional[Image.Image]:
     ff = _ffmpeg_bin()
     out = f"{path}.{int(ts*1000)}.jpg"
     try:
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-ss", f"{ts:.2f}", "-i", path, "-frames:v", "1",
              "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", out],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
@@ -520,10 +529,22 @@ def pick_video_poster_bytes(storage_path: str, ext: str) -> Optional[bytes]:
     best.convert("RGB").save(buf, format="JPEG", quality=85)
     return buf.getvalue()
 
-def _video_frames(storage_path: str, ext: str, n: int = 4) -> list:
-    """Sample up to n frames evenly across a video for richer AI tagging."""
+def _smart_frame_count(dur: Optional[float]) -> int:
+    """Pick how many frames to sample based on video length — fewer for short clips
+    (cheaper), more for long ones (better coverage)."""
+    if not dur or dur < 30:
+        return 2
+    if dur < 180:
+        return 3
+    return 4
+
+def _video_frames(storage_path: str, ext: str, n=4) -> list:
+    """Sample up to n frames evenly across a video for richer AI tagging.
+    Pass n=None (or 'auto') to choose the count from the clip's duration."""
     local = str(ensure_cached(storage_path))
     dur = _video_duration(local)
+    if n in (None, "auto"):
+        n = _smart_frame_count(dur)
     if not dur or dur < 2:
         f = _frame_at(local, 1.0)
         return [f] if f else []
@@ -607,18 +628,67 @@ def _is_generic_title(title: str) -> bool:
             return True
     return False
 
+def _ai_ready() -> bool:
+    return own_openai.enabled() or own_gemini.enabled()
+
+# Per-call token estimates (one vision call = text prompt + one 768px frame + JSON out)
+_AI_EST_IN = 1115
+_AI_EST_OUT = 200
+# USD per 1M tokens (list prices, own key)
+_AI_PRICES = {
+    "gpt-5-mini": (0.25, 2.00),
+    "gemini-3-flash-preview": (0.50, 3.00),
+    "gemini": (0.50, 3.00),
+}
+
+def _ai_active_model() -> str:
+    if own_openai.enabled():
+        return getattr(own_openai, "VISION_MODEL", "gpt-5-mini")
+    return os.environ.get("AI_MODEL", "gemini-3-flash-preview")
+
+def _price_for(model: str):
+    if model in _AI_PRICES:
+        return _AI_PRICES[model]
+    for k, v in _AI_PRICES.items():
+        if model.startswith(k) or k in model:
+            return v
+    return (0.50, 3.00)
+
+def record_ai_usage(calls: int):
+    """Best-effort, synchronous: log estimated AI vision spend by day + model.
+    Token counts are estimates (the model APIs don't return exact image-token usage)."""
+    try:
+        if calls <= 0:
+            return
+        model = _ai_active_model()
+        pin, pout = _price_for(model)
+        est_in = calls * _AI_EST_IN
+        est_out = calls * _AI_EST_OUT
+        cost = est_in / 1_000_000 * pin + est_out / 1_000_000 * pout
+        day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        sync_db().ai_usage.update_one(
+            {"day": day, "model": model},
+            {"$inc": {"calls": calls, "est_input_tokens": est_in,
+                      "est_output_tokens": est_out, "est_cost_usd": round(cost, 6)}},
+            upsert=True)
+    except Exception as e:
+        logger.warning(f"record_ai_usage failed: {e}")
+
 def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str, raise_errors: bool = False):
+    """Blocking: cloud vision auto-tagging + category + caption + AI title for generic names.
+    Returns False when no frame could be read; raises on errors when raise_errors=True."""
     """Blocking: cloud vision auto-tagging + category + caption + AI title for generic names.
     Returns False when no frame could be read; raises on errors when raise_errors=True."""
     try:
         if media_type == "video":
-            frames = _video_frames(storage_path, ext, n=2)
+            frames = _video_frames(storage_path, ext, n=None)
         else:
             img = _pil_for_media(storage_path, media_type, ext)
             frames = [img] if img is not None else []
         if not frames:
             return False
         result = ai_engine.analyze_media(frames)
+        record_ai_usage(len(frames))
         sync = sync_db()
         doc = sync.media.find_one({"_id": ObjectId(media_id)})
         if not doc:
@@ -648,11 +718,12 @@ def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str
 def transcode_to_mp4(media_id: str, user_id: str, storage_path: str, ext: str):
     """Blocking: transcode a non-web video (wmv/avi/flv/…) to H.264/AAC mp4, store it and
     repoint the media doc so it plays in an HTML5 <video> tag. Returns (path, ext)."""
+    out_path = None
     try:
         local = ensure_cached(storage_path)
         out_path = f"{tempfile.gettempdir()}/{uuid.uuid4().hex}.mp4"
         ff = _ffmpeg_bin()
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-i", str(local), "-c:v", "libx264", "-preset", "veryfast",
              "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
              "-movflags", "+faststart", out_path],
@@ -680,6 +751,12 @@ def transcode_to_mp4(media_id: str, user_id: str, storage_path: str, ext: str):
     except Exception as e:
         logger.error(f"Transcode failed for {media_id} ({ext}): {e}")
         return storage_path, ext
+    finally:
+        if out_path:
+            try:
+                os.remove(out_path)
+            except OSError:
+                pass
 
 def process_video_media(media_id: str, user_id: str, storage_path: str, ext: str):
     """Background: compress/transcode the video (in place) to mp4, then thumbnail + AI on the final file."""
@@ -721,7 +798,7 @@ def _probe_video(path: str):
     ff = _ffmpeg_bin()
     codec = height = bitrate = None
     try:
-        r = subprocess.run([ff, "-i", path], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, timeout=60)
+        r = _run_ffmpeg([ff, "-i", path], stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, timeout=60)
         err = r.stderr.decode("utf-8", "ignore")
         mv = _re.search(r"Video:\s*(\w+)[^\n]*?(\d{2,5})x(\d{2,5})", err)
         if mv:
@@ -737,6 +814,7 @@ def _probe_video(path: str):
 def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
     """Re-encode/downscale to H.264 720p CRF28 and overwrite in place. Skips
     already-efficient web-playable H.264 <=720p clips. Returns (path, ext)."""
+    out_path = None
     try:
         local = ensure_cached(storage_path)
         orig_size = os.path.getsize(local)
@@ -749,7 +827,7 @@ def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
         out_path = f"{tempfile.gettempdir()}/{uuid.uuid4().hex}.mp4"
         ff = _ffmpeg_bin()
         vf = f"scale=-2:'min({VIDEO_MAX_H},ih)'"
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-i", str(local), "-vf", vf, "-c:v", "libx264", "-preset", "veryfast",
              "-crf", VIDEO_CRF, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
              "-movflags", "+faststart", out_path],
@@ -779,6 +857,12 @@ def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
     except Exception as e:
         logger.error(f"compress_video failed for {media_id}: {e}")
         return storage_path, ext
+    finally:
+        if out_path:
+            try:
+                os.remove(out_path)
+            except OSError:
+                pass
 
 def compress_image(media_id: str, user_id: str, storage_path: str, ext: str):
     """Re-encode to JPEG q72 capped at 1600px and overwrite in place. GIFs kept
@@ -969,6 +1053,8 @@ class BoolReq(BaseModel):
 # Media serialization
 # ---------------------------------------------------------------------------
 def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False, saved: bool = False) -> dict:
+    pub = not (m.get("is_private") or m.get("hidden"))
+    murl = public_media_url if pub else media_url
     return {
         "id": str(m["_id"]),
         "saved": saved,
@@ -977,7 +1063,7 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "media_type": m.get("media_type"),
         "storage_path": m.get("storage_path"),
         "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path")),
-        "thumb_url": (media_url(m["thumb_path"]) if m.get("thumb_path") else None),
+        "thumb_url": (murl(m["thumb_path"]) if m.get("thumb_path") else None),
         "tags": m.get("tags", []),
         "category": m.get("category"),
         "ai_caption": m.get("ai_caption", ""),
@@ -1004,8 +1090,8 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
         "asset_count": len(m.get("assets") or []) or 1,
         "cover_index": m.get("cover_index", 0),
         "assets": [
-            {"url": media_url(a["storage_path"]),
-             "thumb_url": media_url(a["thumb_path"]) if a.get("thumb_path") else None,
+            {"url": murl(a["storage_path"]),
+             "thumb_url": murl(a["thumb_path"]) if a.get("thumb_path") else None,
              "media_type": a.get("media_type", "image")}
             for a in (m.get("assets") or [])
         ],
@@ -1014,6 +1100,24 @@ def serialize_media(m: dict, author: Optional[dict] = None, liked: bool = False,
 
 def media_url(path: str) -> str:
     return f"/api/files/{path}"
+
+def public_media_url(path: str) -> str:
+    """For PUBLIC assets: serve straight from the Cloudflare-fronted R2 custom domain
+    (when verified) so the edge caches the bytes and the origin isn't hit per asset.
+    Falls back to the authenticated proxy path if no public domain is configured."""
+    try:
+        base = _public_base()
+        if base:
+            return f"{base}/{_norm_key(path)}"
+    except Exception:
+        pass
+    return f"/api/files/{path}"
+
+def full_media_url(doc: dict) -> str:
+    """Top-level full-res URL: direct CDN for public media, authenticated proxy otherwise."""
+    if doc.get("is_private") or doc.get("hidden"):
+        return media_url(doc["storage_path"])
+    return public_media_url(doc["storage_path"])
 
 # ---------------------------------------------------------------------------
 # Auth endpoints
@@ -1351,7 +1455,7 @@ async def upload_media(
         background_tasks.add_task(process_image_media, str(res.inserted_id),
                                  str(user["_id"]), result["path"], ext)
     out = serialize_media(doc, author=user)
-    out["url"] = media_url(doc["storage_path"])
+    out["url"] = full_media_url(doc)
     return out
 
 def _make_asset_thumb(user_id: str, storage_path: str, media_type: str, ext: str):
@@ -1453,7 +1557,7 @@ async def upload_media_set(
     asyncio.create_task(notify_new_post(doc))
     background_tasks.add_task(process_set_media, str(res.inserted_id), str(user["_id"]), assets)
     out = serialize_media(doc, author=user)
-    out["url"] = media_url(doc["storage_path"])
+    out["url"] = full_media_url(doc)
     return out
 
 class ChunkInitReq(BaseModel):
@@ -1564,7 +1668,7 @@ async def _create_uploaded_media(session: dict, storage_path: str, media_type: s
     proc = process_video_media if media_type == "video" else process_image_media
     background_tasks.add_task(proc, str(res.inserted_id), session["user_id"], storage_path, ext)
     out = serialize_media(doc)
-    out["url"] = media_url(doc["storage_path"])
+    out["url"] = full_media_url(doc)
     return out
 
 DIRECT_PART_SIZE = 16 * 1024 * 1024
@@ -2329,6 +2433,165 @@ def _drive_import_job(items, tags, user_id, username, private=False, job_id=None
     _job_set({"status": "cancelled" if _cancelled() else "completed"})
 
 
+# ---------------------------------------------------------------------------
+# Seedr.cc import (owner's torrent cloud -> archive)
+# ---------------------------------------------------------------------------
+import seedr as seedr_mod
+
+class SeedrImportItem(BaseModel):
+    file_id: Optional[str] = None
+    folder_id: Optional[str] = None
+    type: str = "file"
+    name: Optional[str] = ""
+    media_type: str = "image"
+    size: Optional[int] = None
+
+    @field_validator("file_id", "folder_id", mode="before")
+    @classmethod
+    def _coerce_id(cls, v):
+        return str(v) if v is not None else None
+
+class SeedrImportReq(BaseModel):
+    items: List[SeedrImportItem]
+    tags: Optional[str] = ""
+    private: bool = True
+
+@api_router.get("/seedr/status")
+async def seedr_status(staff: dict = Depends(require_staff)):
+    return {"configured": seedr_mod.enabled()}
+
+@api_router.get("/seedr/browse")
+async def seedr_browse(folder_id: Optional[str] = None, staff: dict = Depends(require_staff)):
+    if not seedr_mod.enabled():
+        raise HTTPException(status_code=503, detail="Seedr isn't connected yet. Add your Seedr login in Settings.")
+    try:
+        return await run_in_threadpool(seedr_mod.list_folder, folder_id)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+@api_router.post("/seedr/import")
+async def seedr_import(req: SeedrImportReq, background_tasks: BackgroundTasks, staff: dict = Depends(require_staff)):
+    if not seedr_mod.enabled():
+        raise HTTPException(status_code=503, detail="Seedr isn't connected yet. Add your Seedr login in Settings.")
+    raw_items = [i.model_dump() for i in req.items]
+    # expand any whole folders (recursively) into their media files
+    items = []
+    try:
+        for it in raw_items:
+            if it.get("type") == "folder" and it.get("folder_id"):
+                items += await run_in_threadpool(seedr_mod.collect_folder_media, it["folder_id"])
+            elif it.get("file_id"):
+                items.append(it)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    items = items[:1000]
+    if not items:
+        raise HTTPException(status_code=400, detail="No photos or videos found to import")
+    now = datetime.now(timezone.utc).isoformat()
+    job = {
+        "user_id": str(staff["_id"]),
+        "source": "seedr_import",
+        "playlist_title": (req.tags or "").strip()[:120],
+        "total": len(items),
+        "done": 0,
+        "failed": 0,
+        "status": "running",
+        "private": bool(req.private),
+        "items": [{"title": (it.get("name") or "Seedr file")[:200], "status": "queued",
+                   "media_id": None, "error": None, "pct": 0} for it in items],
+        "created_at": now,
+        "updated_at": now,
+    }
+    res = await db.import_jobs.insert_one(job)
+    job_id = str(res.inserted_id)
+    background_tasks.add_task(_seedr_import_job, items, req.tags or "",
+                             str(staff["_id"]), staff["username"], bool(req.private), job_id)
+    return {"ok": True, "queued": len(items), "job_id": job_id}
+
+def _seedr_import_job(items, tags, user_id, username, private, job_id):
+    import shutil
+    sync = sync_db()
+    job_oid = ObjectId(job_id)
+    tag_list = [t.strip().lower() for t in (tags or "").split(",") if t.strip()]
+
+    def _job_set(fields):
+        fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+        sync.import_jobs.update_one({"_id": job_oid}, {"$set": fields})
+
+    def _job_item(i, status, media_id=None, error=None, pct=None, inc=None):
+        upd = {"$set": {f"items.{i}.status": status, "updated_at": datetime.now(timezone.utc).isoformat()}}
+        if media_id is not None:
+            upd["$set"][f"items.{i}.media_id"] = media_id
+        if error is not None:
+            upd["$set"][f"items.{i}.error"] = error[:300]
+        if pct is not None:
+            upd["$set"][f"items.{i}.pct"] = pct
+        if inc:
+            upd["$inc"] = inc
+        sync.import_jobs.update_one({"_id": job_oid}, upd)
+
+    def _cancelled():
+        j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})
+        return bool(j and j.get("cancel_requested"))
+
+    for i, it in enumerate(items):
+        if _cancelled():
+            _job_set({"status": "cancelled"})
+            return
+        tmpdir = tempfile.mkdtemp(prefix="seedr_")
+        try:
+            _job_item(i, "downloading", pct=0)
+
+            def _prog(done, total):
+                _job_item(i, "downloading", pct=int(done * 100 / total) if total else 0)
+
+            dl = seedr_mod.download_file(it, tmpdir, progress=_prog)
+            local_path, ext, mtype = dl["path"], dl["ext"], dl["media_type"]
+            size = os.path.getsize(local_path)
+            default_ct = "video/mp4" if mtype == "video" else "image/jpeg"
+            content_type = MIME.get(ext, default_ct)
+            storage_path = f"{APP_NAME}/uploads/{user_id}/{uuid.uuid4()}.{ext}"
+            _job_item(i, "processing", pct=100)
+            with open(local_path, "rb") as fobj:
+                result = put_object_stream(storage_path, fobj, content_type, size)
+            doc = {
+                "title": (dl.get("title") or it.get("name") or "Seedr file").strip()[:200],
+                "description": "",
+                "media_type": mtype,
+                "storage_path": result["path"],
+                "content_type": content_type,
+                "tags": list(tag_list),
+                "author_id": user_id,
+                "author_username": username,
+                "likes_count": 0,
+                "comments_count": 0,
+                "views": 0,
+                "is_deleted": False,
+                "is_private": bool(private),
+                "source": "seedr_import",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            res = sync.media.insert_one(doc)
+            mid = str(res.inserted_id)
+            try:
+                if mtype == "video":
+                    process_video_media(mid, user_id, result["path"], ext)
+                else:
+                    process_image_media(mid, user_id, result["path"], ext)
+            except Exception as e:
+                logger.error(f"Seedr import processing failed for {mid}: {e}")
+            _job_item(i, "done", media_id=mid, pct=100, inc={"done": 1})
+            logger.info(f"Seedr import OK: {mid} ({mtype}) from {it.get('file_id')}")
+        except Exception as e:
+            logger.error(f"Seedr import failed for {it.get('file_id')}: {e}")
+            _job_item(i, "failed", error=str(e), inc={"failed": 1})
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    _job_set({"status": "cancelled" if _cancelled() else "completed"})
+
+
+
 
 
 async def _archive_query(request: Request, user: Optional[str]):
@@ -2491,7 +2754,7 @@ async def _attach_liked(items, cu):
         if m.get("author_id") in blocked:
             continue
         s = serialize_media(m, liked=str(m["_id"]) in liked_ids, saved=str(m["_id"]) in saved_ids)
-        s["url"] = media_url(m["storage_path"])
+        s["url"] = full_media_url(m)
         s["author_followed"] = m.get("author_id") in followed_ids
         s["reblogged"] = str(m["_id"]) in reblogged_ids
         out.append(s)
@@ -4078,7 +4341,7 @@ async def get_media(media_id: str, request: Request):
     s = serialize_media(m, author=author, liked=liked, saved=saved)
     s["reblogged"] = bool(reblog_doc)
     s["views"] = m.get("views", 0) + 1
-    s["url"] = media_url(m["storage_path"])
+    s["url"] = full_media_url(m)
     if author:
         s["author_display_name"] = author.get("display_name")
         s["author_verified"] = is_verified(author)
@@ -4106,7 +4369,7 @@ async def edit_media(media_id: str, req: MediaEditReq, user: dict = Depends(get_
     fresh = await db.media.find_one({"_id": m["_id"]})
     await _sync_post_people(fresh, user)
     s = serialize_media(fresh)
-    s["url"] = media_url(fresh["storage_path"])
+    s["url"] = full_media_url(fresh)
     return s
 
 MENTION_RX = re.compile(r"@([a-zA-Z0-9_]{3,24})")
@@ -4760,7 +5023,7 @@ async def related_media(media_id: str, request: Request, limit: int = 12):
     out = []
     for m in top:
         s = serialize_media(m)
-        s["url"] = media_url(m["storage_path"])
+        s["url"] = full_media_url(m)
         hits = concept_hits.get(str(m["_id"]), {})
         s["why_concepts"] = [{"key": k, "label": labels[k]} for k in sorted(hits, key=hits.get, reverse=True)[:3] if k in labels]
         out.append(s)
@@ -4827,7 +5090,7 @@ async def recommendations(request: Request, limit: int = 10):
             continue
         seen.add(mid)
         s = serialize_media(m, liked=mid in liked_ids, saved=mid in saved_ids)
-        s["url"] = media_url(m["storage_path"])
+        s["url"] = full_media_url(m)
         out.append(s)
         if len(out) >= limit:
             break
@@ -5258,6 +5521,7 @@ _OPS_DEFAULTS = {
     "r2_migration": {"total": 0, "migrated": 0, "skipped": 0, "failed": 0, "missing": 0, "missing_files": [], "error": None},
     "r2_scan": {"checked": 0, "total": 0, "missing": []},
     "r2_purge": {"deleted": 0, "kept": 0, "total": 0, "failed": 0, "error": None},
+    "r2_cache": {"updated": 0, "failed": 0, "total": 0, "error": None},
 }
 
 def _ops_set(kind: str, **fields):
@@ -5307,6 +5571,38 @@ def _r2_has(client, bucket, key) -> bool:
         if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
             return False
         raise
+
+def _run_r2_cache_backfill_blocking():
+    """Stamp long-lived immutable Cache-Control onto existing R2 objects by copying each
+    key onto itself with REPLACE metadata (same bytes, same content-type). Lets Cloudflare
+    and browsers cache the back-catalogue hard without re-uploading anything."""
+    kind = "r2_cache"
+    try:
+        sdb = sync_db()
+        client = init_storage()
+        bucket = os.environ["R2_BUCKET_NAME"]
+        keys = _all_storage_keys(sdb)
+        _ops_set(kind, total=len(keys))
+        for k in keys:
+            try:
+                nk = _norm_key(k)
+                try:
+                    head = client.head_object(Bucket=bucket, Key=nk)
+                except Exception:
+                    _ops_inc(kind, "failed")
+                    continue
+                ct = head.get("ContentType") or MIME.get(nk.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+                client.copy_object(Bucket=bucket, Key=nk, CopySource={"Bucket": bucket, "Key": nk},
+                                   MetadataDirective="REPLACE", ContentType=ct, CacheControl=IMMUTABLE_CACHE)
+                _ops_inc(kind, "updated")
+            except Exception as e:
+                logger.warning(f"cache backfill failed for {k}: {e}")
+                _ops_inc(kind, "failed")
+        _ops_set(kind, running=False, done=True)
+    except Exception as e:
+        logger.error(f"r2 cache backfill crashed: {e}")
+        _ops_set(kind, running=False, done=True, error=str(e))
+
 
 def _run_r2_migration_blocking():
     """Stream every object from the old Emergent store into R2 (resumable, already-copied keys skipped)."""
@@ -5358,6 +5654,18 @@ async def admin_migrate_r2(staff: dict = Depends(require_admin)):
 async def admin_migrate_r2_status(staff: dict = Depends(require_staff)):
     return await _ops_status("r2_migration")
 
+@api_router.post("/admin/r2-cache-backfill")
+async def admin_r2_cache_backfill(staff: dict = Depends(require_admin)):
+    if not await run_in_threadpool(_ops_start, "r2_cache"):
+        return {"ok": False, "reason": "already running", "status": await _ops_status("r2_cache")}
+    threading.Thread(target=_run_r2_cache_backfill_blocking, daemon=True).start()
+    return {"ok": True}
+
+@api_router.get("/admin/r2-cache-backfill/status")
+async def admin_r2_cache_backfill_status(staff: dict = Depends(require_staff)):
+    return await _ops_status("r2_cache")
+
+
 def _r2_stats_blocking():
     client = init_storage()
     bucket = os.environ["R2_BUCKET_NAME"]
@@ -5378,8 +5686,11 @@ def _r2_stats_blocking():
 
 @api_router.get("/admin/r2-stats")
 async def admin_r2_stats(staff: dict = Depends(require_staff)):
+    hit = _cache_get("r2_stats", 600)
+    if hit is not None:
+        return hit
     try:
-        return await run_in_threadpool(_r2_stats_blocking)
+        return _cache_set("r2_stats", await run_in_threadpool(_r2_stats_blocking))
     except Exception as e:
         return {"objects": None, "bytes": None, "error": str(e)}
 
@@ -5715,6 +6026,7 @@ async def admin_system_stats(staff: dict = Depends(require_staff)):
             "top_processes": top_processes,
             "host": socket.gethostname(),
             "app_cache_mb": round(sum(f.stat().st_size for f in CACHE_DIR.glob("*") if f.is_file()) / 1048576, 1),
+            "app_cache_max_mb": round(CACHE_MAX_BYTES / 1048576, 1),
             "sysinfo": sysinfo,
             "logged_users": logged_users,
         }
@@ -5821,7 +6133,7 @@ async def admin_list_media(staff: dict = Depends(require_staff), q: Optional[str
     out = []
     for m in items:
         s = serialize_media(m)
-        s["url"] = media_url(m["storage_path"])
+        s["url"] = full_media_url(m)
         s["size_bytes"] = m.get("size_bytes") or m.get("size_after") or 0
         s["ai_tags"] = m.get("ai_tags", [])
         s["ai_analyzed"] = bool(m.get("ai_analyzed"))
@@ -5955,16 +6267,20 @@ def _upscale_worker(job_id: str, media_id: str, source_path: str, ext: str, auth
         jset({"status": "upscaling"})
         ff = _ffmpeg_bin()
         vf = f"scale=-2:{target_h}:flags=lanczos,unsharp=5:5:0.8:3:3:0.4"
-        proc = subprocess.Popen(
-            [ff, "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
-             "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-             "-movflags", "+faststart", str(out)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        while proc.poll() is None:
-            if cancelled():
-                proc.kill()
-                jset({"status": "cancelled"}); return
-            time.sleep(2)
+        _FFMPEG_SEMAPHORE.acquire()
+        try:
+            proc = subprocess.Popen(
+                [ff, "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
+                 "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                 "-movflags", "+faststart", str(out)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while proc.poll() is None:
+                if cancelled():
+                    proc.kill()
+                    jset({"status": "cancelled"}); return
+                time.sleep(2)
+        finally:
+            _FFMPEG_SEMAPHORE.release()
         if proc.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             jset({"status": "failed", "error": "ffmpeg upscale failed"}); return
         if cancelled():
@@ -6209,7 +6525,7 @@ async def media_upscale(media_id: str, user: dict = Depends(get_current_user)):
     doc = await db.media.find_one({"_id": ObjectId(media_id)})
     author = await db.users.find_one({"_id": ObjectId(doc["author_id"])}) if doc.get("author_id") else None
     out = serialize_media(doc, author=author)
-    out["url"] = media_url(doc["storage_path"])
+    out["url"] = full_media_url(doc)
     out["upscale_result"] = res
     return out
 
@@ -6289,7 +6605,7 @@ def _upscale_video_in_place(sync, media_id: str, target_h: int):
             return {"changed": False, "reason": f"already {height}p"}
         ff = _ffmpeg_bin()
         vf = f"scale=-2:{target_h}:flags=lanczos,unsharp=5:5:0.8:3:3:0.4"
-        subprocess.run(
+        _run_ffmpeg(
             [ff, "-y", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "medium",
              "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
              "-movflags", "+faststart", str(out)],
@@ -6736,8 +7052,26 @@ def _ai_worker(m):
     if not object_exists(m["storage_path"]):
         return "original file missing in storage"
     ext = m["storage_path"].rsplit(".", 1)[-1].lower()
-    if not own_gemini.enabled():
-        return "GEMINI_API_KEY is not set"
+    if not _ai_ready():
+        return "No AI key set (OPENAI_API_KEY / GEMINI_API_KEY)"
+    res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
+    if res is False:
+        return _PERM + "could not read a frame (unreadable or unsupported file)"
+    return True
+
+def _ai_retag_worker(m):
+    """Batch Backfill: for videos always rebuild the thumbnail with the content-frame
+    picker (so title-slide covers are replaced), then re-run AI tagging for every file."""
+    if not object_exists(m["storage_path"]):
+        return _PERM + "original file missing in storage"
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    if m.get("media_type") == "video":
+        try:
+            generate_and_store_thumb(m["id"], m.get("author_id"), "video", m["storage_path"], ext)
+        except Exception as e:
+            logger.warning(f"retag thumb rebuild failed for {m['id']}: {e}")
+    if not _ai_ready():
+        return "No AI key set (OPENAI_API_KEY / GEMINI_API_KEY)"
     res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
     if res is False:
         return _PERM + "could not read a frame (unreadable or unsupported file)"
@@ -6757,8 +7091,8 @@ def _ai_data_worker(m):
             logger.warning(f"thumb during data-config failed for {m['id']}: {e}")
     need_ai = (not m.get("ai_analyzed")) or _is_generic_title(m.get("title", ""))
     if need_ai:
-        if not own_gemini.enabled():
-            return "GEMINI_API_KEY is not set"
+        if not _ai_ready():
+            return "No AI key set (OPENAI_API_KEY / GEMINI_API_KEY)"
         res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
         if res is False:
             return _PERM + "could not read a frame (unreadable or unsupported file)"
@@ -6829,6 +7163,42 @@ async def admin_backfill_data_config(staff: dict = Depends(require_staff), limit
         # going until everything that can be processed is done.
         threading.Thread(target=_fetch_and_backfill, args=(job_id, q, _ai_data_worker, limit, 1, 2.0, True), daemon=True).start()
     return {"ok": True, "queued": total, "job_id": job_id}
+
+@api_router.post("/admin/backfill-retag")
+async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000):
+    """Batch Backfill: re-run AI tagging on the ENTIRE library AND rebuild every video
+    cover from a real content frame. One file at a time, auto-retries, safe to leave running."""
+    q = {"is_deleted": {"$ne": True}}
+    total = min(await db.media.count_documents(q), limit)
+    job_id = _create_backfill_job("ai-retag", total, "sequential")
+    if total:
+        threading.Thread(target=_fetch_and_backfill,
+                         args=(job_id, q, _ai_retag_worker, limit, 1, 2.0, True), daemon=True).start()
+    return {"ok": True, "queued": total, "job_id": job_id}
+
+@api_router.get("/admin/ai-usage")
+async def admin_ai_usage(staff: dict = Depends(require_staff)):
+    """Estimated AI spend readout. Token counts are estimates (vision APIs don't return
+    exact image-token usage), so treat the dollar figures as close approximations."""
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    rows = await db.ai_usage.find({}, {"_id": 0}).to_list(5000)
+    def agg(sel):
+        c = sum(r.get("calls", 0) for r in sel)
+        cost = sum(r.get("est_cost_usd", 0) for r in sel)
+        return {"calls": c, "est_cost_usd": round(cost, 4)}
+    by_model = {}
+    for r in rows:
+        m = by_model.setdefault(r["model"], {"calls": 0, "est_cost_usd": 0.0})
+        m["calls"] += r.get("calls", 0)
+        m["est_cost_usd"] = round(m["est_cost_usd"] + r.get("est_cost_usd", 0), 4)
+    return {
+        "active_model": _ai_active_model(),
+        "all_time": agg(rows),
+        "today": agg([r for r in rows if r.get("day") == today]),
+        "last_30_days": agg([r for r in rows if r.get("day", "") >= since]),
+        "by_model": by_model,
+    }
 
 @api_router.post("/admin/backfill-thumbnails")
 async def admin_backfill_thumbs(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff), limit: int = 500, pace: bool = False):
