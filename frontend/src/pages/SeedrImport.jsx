@@ -186,7 +186,7 @@ export default function SeedrImport() {
           <label className="flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer">
             <input type="checkbox" checked={privateImport} onChange={(e) => setPrivateImport(e.target.checked)} className="accent-[#00E5FF]" data-testid="seedr-private" /> Import as private drafts
           </label>
-          <button onClick={doImport} disabled={submitting || selected.size === 0} data-testid="seedr-import-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-black font-semibold disabled:opacity-40">
+          <button onClick={() => doImport()} disabled={submitting || selected.size === 0} data-testid="seedr-import-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-black font-semibold disabled:opacity-40">
             {submitting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}
           </button>
         </div>

@@ -354,6 +354,7 @@ import gemini_features
 import story_ai
 import own_gemini
 import own_openai
+import own_cloudflare
 import ksi
 import scraper
 import crawler
@@ -629,19 +630,23 @@ def _is_generic_title(title: str) -> bool:
     return False
 
 def _ai_ready() -> bool:
-    return own_openai.enabled() or own_gemini.enabled()
+    return own_cloudflare.enabled() or own_openai.enabled() or own_gemini.enabled()
 
 # Per-call token estimates (one vision call = text prompt + one 768px frame + JSON out)
 _AI_EST_IN = 1115
 _AI_EST_OUT = 200
 # USD per 1M tokens (list prices, own key)
 _AI_PRICES = {
+    "@cf/meta/llama-3.2-11b-vision-instruct": (0.049, 0.676),
+    "cloudflare": (0.049, 0.676),
     "gpt-5-mini": (0.25, 2.00),
     "gemini-3-flash-preview": (0.50, 3.00),
     "gemini": (0.50, 3.00),
 }
 
 def _ai_active_model() -> str:
+    if own_cloudflare.enabled():
+        return getattr(own_cloudflare, "VISION_MODEL", "@cf/meta/llama-3.2-11b-vision-instruct")
     if own_openai.enabled():
         return getattr(own_openai, "VISION_MODEL", "gpt-5-mini")
     return os.environ.get("AI_MODEL", "gemini-3-flash-preview")
