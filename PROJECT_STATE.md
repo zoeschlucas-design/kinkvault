@@ -3,6 +3,29 @@
 Updated: 2026-12-05.
 
 ## Current focus
+Public `/api/files` bytes from the R2 binding, for files an indexed lookup can prove are public. Branch: cursor/public-r2-media-dd91, based on cloudflare-performance. Do not merge until Lucas has a D1 Time Travel bookmark and has applied `migrations/d1/003_recovered_file_lookup.sql` and `004_preview_file_lookup.sql`. Until those indexes exist the Worker keeps sending `/api/files` to the container. This change does not run migrations and does not deploy. Merging into cloudflare-performance deploys kinkvault-cloud-preview.
+
+## Public media from R2 (not yet deployed)
+Anonymous image and video requests were proxied through the container, and the Worker then replaced Cache-Control with `private, no-store`. A container restart (image pull plus boot) made every thumb, avatar, cover, and original fail.
+
+`servePublicFile` handles GET and HEAD `/api/files/...` after the preview gate:
+- Recovered and preview rows are merged. A tombstone or a newer preview payload wins.
+- The lookup runs only when `EXPLAIN QUERY PLAN` is an index search. A scan, a set-asset path, an unknown type, or more than one live row falls through to the container.
+- Private, hidden, deleted, or blocked media is not served and is not written to `caches.default`. Owner and staff access stays on the container.
+- A thumb is served only when its parent media row is public. Avatars and covers follow the avatar record, same as `download_file`.
+- Content-Type comes from the record, limited to image, video, and audio types the backend already maps. ETag and `If-None-Match` return 304. `Range` returns 206 for video. Invalid ranges return 416 and are not cached.
+- UUID paths use `public, max-age=3000` (the backend's public redirect lifetime). A 64- or 128-character hex filename uses `public, max-age=31536000, immutable`. Live uploads are UUIDs, so they are not immutable.
+- Feed tiles already request `/thumbs/` objects. Those stored thumbs are served as-is. `?w=` resizes other images only when the `IMAGES` binding exists (`KV_IMAGE_RESIZE=1` at build time). That binding is off by default because transformations are a separate Images charge. If it is missing or the transform fails, the original bytes are served.
+- The browser lazy-loads images that sit below the fold and retries a failed `/api/files` image once. No skeleton loader.
+
+Files: `cloudflare/public-media.mjs`, `frontend/src/lib/mediaImages.mjs`, `migrations/d1/003_recovered_file_lookup.sql`, `004_preview_file_lookup.sql`. Rollback of the indexes is `migrations/d1/rollback_public_file_indexes.sql` (`DROP INDEX` only).
+
+### Tests for this change
+`node tests/public-media.test.mjs` passed. `python3 -m unittest tests.test_public_file_index` passed (3 tests). The node tests cover a public file, a private file (including with Authorization), hidden, blocked, deleted, an unknown path, a missing R2 object, an unindexed plan, a preview row that turns a file private, range, 304, and resize fallback. The python test checks `EXPLAIN QUERY PLAN` uses `recovery_file_storage_path` and scans when that index is absent, and that `config()` does not add an Images binding unless `KV_IMAGE_RESIZE=1`. `python3 cloudflare_build.py --prepare-only` passed, then `node --check` on `worker.mjs`, `warm-worker.mjs`, `public-media.mjs`, `bridge.mjs`, and `public-cache.mjs`. `node tests/public-cache.test.mjs` passed.
+
+Not run: a remote D1 execute, a production deploy, or a live image timing pass. Expected gain once the indexes exist: public media no longer waits on the container. Repeat views within 50 minutes come from the browser cache. Private media is unchanged.
+
+## Previous focus
 Index-friendly reads for the Mongo-to-D1 adapter, plus a 60s anonymous edge cache for five public GETs. Production: https://kinkvault.online. Branch: cursor/public-list-indexes-a43f, based on cloudflare-performance. Do not merge until Lucas has a D1 Time Travel bookmark and has applied the index files. Merging into cloudflare-performance deploys kinkvault-cloud-preview. This change does not run migrations and does not deploy.
 
 ## Indexed reads (not yet deployed)

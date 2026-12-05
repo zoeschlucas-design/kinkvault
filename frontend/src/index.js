@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import App from "@/App";
+import { installMediaImages } from "@/lib/mediaImages.mjs";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -37,3 +38,4 @@ document.addEventListener(
   (e) => { if (e.touches.length > 1) e.preventDefault(); },
   { passive: false },
 );
+installMediaImages();

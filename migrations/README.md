@@ -41,7 +41,17 @@ The container creates the same expression indexes on its disposable SQLite
 snapshot at startup (`CREATE INDEX IF NOT EXISTS`). Public reads stay correct
 if a D1 index is missing; they just read more rows until the index exists.
 
-Rollback is dropping the named indexes. Do not drop tables.
+Public file lookups are a separate pair of indexes, also not applied by the
+build. The Worker serves `/api/files` from R2 only when those lookups are
+index searches. Until Lucas runs them, file requests stay on the container.
+
+```sh
+npx wrangler d1 execute kinkvault-recovery-dec02 --remote --file=migrations/d1/003_recovered_file_lookup.sql
+npx wrangler d1 execute kinkvault-preview-edits-dec04 --remote --file=migrations/d1/004_preview_file_lookup.sql
+```
+
+Rollback is dropping the named indexes. Do not drop tables. The file-lookup
+rollback is `migrations/d1/rollback_public_file_indexes.sql`.
 
 ```sh
 # example, after an explicit decision to roll back:

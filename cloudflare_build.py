@@ -409,7 +409,28 @@ class RemoteCollection(Collection):
             logger.info(f"Installing Playwright browser '{target}' into {_BROWSERS_PATH} …")
             subprocess.run([sys.executable, "-m", "playwright", "install", target],
 """)
+    # Below-the-fold images lazy-load, and a failed media image retries once.
+    replace_once(out / "frontend/src/index.js",
+        'import App from "@/App";\n',
+        'import App from "@/App";\nimport { installMediaImages } from "@/lib/mediaImages.mjs";\n')
+    replace_once(out / "frontend/src/index.js",
+        """document.addEventListener(
+  "touchmove",
+  (e) => { if (e.touches.length > 1) e.preventDefault(); },
+  { passive: false },
+);
+""",
+        """document.addEventListener(
+  "touchmove",
+  (e) => { if (e.touches.length > 1) e.preventDefault(); },
+  { passive: false },
+);
+installMediaImages();
+""")
     # Readiness is the real /api/health route. It does not require a session.
+    replace_once(out / "worker.mjs",
+        "import {Container,getContainer} from '@cloudflare/containers';\n",
+        "import {Container,getContainer} from '@cloudflare/containers';\nimport {servePublicFile} from './public-media.mjs';\n")
     replace_once(out / "worker.mjs",
         " defaultPort=8080;\n sleepAfter='30m';\n",
         " defaultPort=8080;\n sleepAfter='30m';\n pingEndpoint='127.0.0.1/api/health';\n")
@@ -445,11 +466,14 @@ export async function proxyBackend(env,request,budgetMs=BOOT_BUDGET_MS){
  console.warn('Backend boot window exhausted:',lastError);
  throw new Error('backend boot exhausted');
 }
-export default {async fetch(req,env){""")
+export default {async fetch(req,env,ctx){""")
     replace_once(out / "worker.mjs",
         """   const r=await getContainer(env.BACKEND,'owner-preview').fetch(new Request(req,{headers:h}));
 """,
-        """   const r=await proxyBackend(env,new Request(req,{headers:h}));
+        """   if((req.method==='GET'||req.method==='HEAD')&&path.startsWith('/api/files/')){
+    try{const media=await servePublicFile(req,env,ctx?{waitUntil:(p)=>ctx.waitUntil(p),cache:caches.default}:null);if(media)return media;}catch{console.warn('public media fallback');}
+   }
+   const r=await proxyBackend(env,new Request(req,{headers:h}));
 """)
 
 def prepare():
@@ -542,6 +566,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
     for name in ("indexed_read.py", "hot_sql.py"):
         shutil.copy(ROOT / "cloudflare" / name, OUT / "backend" / name)
     shutil.copy(ROOT / "cloudflare" / "public-cache.mjs", OUT / "public-cache.mjs")
+    shutil.copy(ROOT / "cloudflare" / "public-media.mjs", OUT / "public-media.mjs")
+    shutil.copy(ROOT / "frontend" / "src" / "lib" / "mediaImages.mjs", OUT / "frontend" / "src" / "lib" / "mediaImages.mjs")
     verify(OUT)
 
 def revision():
@@ -568,9 +594,13 @@ def verify(out):
     if "install-deps" not in browser:
         raise RuntimeError("Live browser runtime installer was not updated")
     worker=(out/"worker.mjs").read_text(encoding="utf-8")
-    for needle in ("pingEndpoint='127.0.0.1/api/health'","export async function proxyBackend","startAndWaitForPorts","Backend is starting or unavailable","/api/cron/"):
+    for needle in ("pingEndpoint='127.0.0.1/api/health'","export async function proxyBackend","startAndWaitForPorts","Backend is starting or unavailable","/api/cron/","servePublicFile","/api/files/"):
         if needle not in worker:
             raise RuntimeError(f"Worker patch missing: {needle}")
+    if "import {servePublicFile} from './public-media.mjs';" not in worker:
+        raise RuntimeError("Worker does not import public media serving")
+    if "private, no-store" not in worker:
+        raise RuntimeError("Worker lost private no-store")
     gate=(out/"frontend/src/components/StartupGate.jsx").read_text(encoding="utf-8")
     for needle in ("BOOT_WINDOW_MS = 90000","timeout: 20000","Loader2","Backend temporarily unavailable"):
         if needle not in gate:
@@ -581,8 +611,6 @@ def verify(out):
     for needle in ("proxyBackend","X-KinkVault-Revision","original.scheduled","SELECT 1 AS warm","publicListKey","storeCachedList"):
         if needle not in warm:
             raise RuntimeError(f"Warm worker missing: {needle}")
-    if "private, no-store" not in worker:
-        raise RuntimeError("Worker lost private no-store")
     bridge=(out/"bridge.mjs").read_text(encoding="utf-8")
     if "? IS NULL OR document_id" in bridge:
         raise RuntimeError("D1 paging still uses the OR predicate")
@@ -592,8 +620,11 @@ def verify(out):
     for needle in ("legacy=True","try_sql_read","try_sql_count","try_sql_aggregate","try_sql_window"):
         if needle not in adapter:
             raise RuntimeError(f"Adapter read path missing: {needle}")
-    if not (out/"backend/indexed_read.py").is_file() or not (out/"public-cache.mjs").is_file():
+    if not (out/"backend/indexed_read.py").is_file() or not (out/"public-cache.mjs").is_file() or not (out/"public-media.mjs").is_file():
         raise RuntimeError("Indexed read helpers were not copied into the build")
+    index=(out/"frontend/src/index.js").read_text(encoding="utf-8")
+    if "installMediaImages" not in index or not (out/"frontend/src/lib/mediaImages.mjs").is_file():
+        raise RuntimeError("Media image loader was not added to the frontend")
     deploy=(out/"deploy.sh").read_text(encoding="utf-8")
     if "--message" not in deploy or "WORKERS_CI_COMMIT_SHA" not in deploy:
         raise RuntimeError("Deploy script does not stamp the git SHA")
@@ -602,7 +633,11 @@ def config(overlay):
     overlay=str(uuid.UUID(overlay))
     if overlay==BASE:raise RuntimeError("Overlay cannot be recovered database")
     sha=revision()
-    return {
+    # Image resizing stays off unless KV_IMAGE_RESIZE=1 at build time.
+    # Transformations are a separate Cloudflare Images charge. Feed tiles
+    # already use stored thumbs; without the binding a width query serves
+    # the original object.
+    generated = {
         "name":"kinkvault-cloud-preview","account_id":ACCOUNT,"main":"warm-worker.mjs",
         "compatibility_date":"2026-12-01","workers_dev":True,"preview_urls":False,
         "assets":{"directory":"./frontend/build","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":True},
@@ -617,6 +652,9 @@ def config(overlay):
         "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}]
     }
+    if os.environ.get("KV_IMAGE_RESIZE", "").strip().lower() in {"1", "true", "yes"}:
+        generated["images"] = {"binding": "IMAGES"}
+    return generated
 
 def run(*args,cwd=OUT,env=None):
     subprocess.run(args,cwd=cwd,env=env,check=True)
