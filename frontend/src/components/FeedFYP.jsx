@@ -164,7 +164,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  useEffect(() => () => sendView(), []); // flush on unmount
+  useEffect(() => () => sendView(), []); // eslint-disable-line react-hooks/exhaustive-deps -- flush once on unmount
 
   const burstAt = (clientX, clientY) => {
     const rect = ref.current?.getBoundingClientRect();

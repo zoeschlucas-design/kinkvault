@@ -646,7 +646,11 @@ def config(overlay):
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
         "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
-        "routes":[{"pattern":"kinkvault.online","custom_domain":True}]
+        "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
+        # Workers Builds runs `npx wrangler preview` on this branch. The block
+        # is empty on purpose: routes, cron, and production data bindings stay
+        # on the top-level config and are not copied into the preview.
+        "previews":{}
     }
 
 def run(*args,cwd=OUT,env=None):
@@ -670,6 +674,8 @@ def build():
         raise RuntimeError("Revision stamp missing from Wrangler config")
     if generated["name"]!="kinkvault-cloud-preview":
         raise RuntimeError("Refusing to change the production Worker name")
+    if generated.get("previews")!={} or "routes" in generated["previews"] or "triggers" in generated["previews"]:
+        raise RuntimeError("Preview config must stay empty so it does not take production routes or cron")
     (OUT/"wrangler.json").write_text(json.dumps(generated,indent=2))
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
