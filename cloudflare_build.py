@@ -23,6 +23,11 @@ def replace_once(path, old, new):
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 def optimize(out):
+    # Mount the real application immediately; retain the existing outage screen
+    # only after a failed health check. Never bypass Worker authentication.
+    replace_once(out / "frontend/src/components/StartupGate.jsx",
+        "  if (status === 'ready') return children;",
+        "  if (status !== 'offline') return children;")
     remote = out / "backend/remote_store.py"
     # Reuse a complete immutable base after a later revision; all overlay rows
     # are persistent upserts or tombstones, never removed by the native bridge.
