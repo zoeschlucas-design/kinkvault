@@ -39,6 +39,23 @@ def optimize(out):
   out.headers.set('Cache-Control','public, max-age=31536000, immutable');
  }
  return out;""")
+    # Gallery cards already prefer thumb_url and lazy-load images. Do not
+    # start detail/related requests or full-size downloads on hover or touch.
+    card = out / "frontend/src/components/MediaCard.jsx"
+    replace_once(card, 'import { mediaSrc, prefetchMedia } from "../lib/api";',
+        'import { mediaSrc } from "../lib/api";')
+    replace_once(card,
+        '      onMouseEnter={() => prefetchMedia(item.id)}\n      onTouchStart={() => prefetchMedia(item.id)}\n      onFocus={() => prefetchMedia(item.id)}\n',
+        '')
+    replace_once(card, 'loading="lazy"', 'loading="lazy" decoding="async"')
+    api = out / "frontend/src/lib/api.js"
+    # Other callers may still prefetch metadata, but never original image bytes.
+    replace_once(api,
+        '    if (d?.media_type === "image" && d.url) { const im = new Image(); im.src = mediaSrc(d.url); }\n',
+        '')
+    replace_once(api,
+        '  if (imgUrl) { const im = new Image(); im.src = mediaSrc(imgUrl); }\n',
+        '')
     remote = out / "backend/remote_store.py"
     # Reuse a complete immutable base after a later revision; all overlay rows
     # are persistent upserts or tombstones, never removed by the native bridge.
