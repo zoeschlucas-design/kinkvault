@@ -3,7 +3,65 @@
 Updated: 2026-12-05.
 
 ## Current focus
-Index-friendly reads for the Mongo-to-D1 adapter, plus a 60s anonymous edge cache for five public GETs. Production: https://kinkvault.online. Branch: cursor/public-list-indexes-a43f, based on cloudflare-performance. Do not merge until Lucas has a D1 Time Travel bookmark and has applied the index files. Merging into cloudflare-performance deploys kinkvault-cloud-preview. This change does not run migrations and does not deploy.
+Hybrid KSI retrieval on top of `0b930b1` (adapter indexed reads, PR #2). Branch: `cursor/ksi-hybrid-retrieval-ea25`. Production Worker remains `kinkvault-cloud-preview`. Do not merge and do not deploy until Lucas reviews the audit and the rollout. This change does not create a Vectorize index, does not run the embedding backfill, and does not call Workers AI.
+
+The KSI code lives in `KinkVault-Cloud-Native-Production.zip` (`backend/ksi.py`, `backend/workers_ai.py`, `bridge.mjs`). `cloudflare_build.py` patches that archive at build time. New pure helpers are `cloudflare/ksi_rank.py` and `cloudflare/ksi_query.py`, copied into the container. The adapter read path (`sql_compat.py`, `remote_store.py`, `indexed_read.py`, `hot_sql.py`, and the D1 keyset pages) is unchanged.
+
+### Audit (read-only, 2026-12-05)
+Live Vectorize index `kinkvault-ksi-bge-v1`: 859 vectors, 1024 dimensions, cosine, created 2026-12-05, no metadata indexes. Recovered D1 `kinkvault-recovery-dec02`: media 14,114 (1,641 deleted, 163 private, 1 hidden), `ksi_embeddings` 3,258 (every payload is chunked, `chunk_count` 14), `ksi_content` 6,316, `ksi_content_concept` 40,231, users 53 (5 banned, no `is_deleted` flag), `blocks` 0 in that snapshot. Preview may hold newer blocks; this count is the recovered catalog only.
+
+What gets embedded: one vector per media item. Model `@cf/baai/bge-large-en-v1.5` (1024-d, 512-token input, $0.204 per million input tokens). The text is title, description, vision notes, concept labels, and tags, space-joined, cut at 12,000 characters before the call and stored at 600 characters. Tags are last, so the 512-token window drops gear names. No chunking. Filename is used as concept evidence and is not in the embedding. `ai_caption` and category are not in the embedding. Vectorize stores only the id and the vector.
+
+When it is indexed: the admin reindex job (skips deleted media, so private and hidden rows are indexed) and the `*/5` cron, which re-embeds up to 12 legacy rows per tick and upserts Vectorize. A normal media write does not embed unless that reindex runs.
+
+How search works: embed the query, cosine the in-process matrix of every current-model vector, then overwrite a score with the Vectorize top 100 only when that id is already in the matrix. Ontology synonym hits add a concept boost. Score threshold 0.15.
+
+Endpoints: `POST /api/ksi/search` is the search page. `GET /api/foryou` calls `ksi.recommend`. `GET /api/media/:id/related` uses vector neighbors. `GET /api/c/:key` and `GET /api/home/collections` use concept links, not the vector query. `POST /api/admin/ksi/search` is staff-only. `GET /api/recommendations` does not call the vector index. `POST /api/ai/search` is the older tag-overlap path. Member profiles are not embedded. `GET /api/search/users` is a separate query.
+
+Privacy, before this change. This was a must-fix:
+- Vectorize cannot filter visibility. The query returns neighbors with no metadata.
+- `/api/ksi/search` dropped deleted and private media at hydration and did not drop hidden media. Its keyword fallback had the same hole. Blocked authors were removed only for a signed-in viewer, after ranking. Banned authors were not checked. The recovered snapshot has 5 banned members.
+- `/api/foryou`, concept pages, and home collections use `_media_by_ids`, which dropped deleted and private media and did not drop hidden media or banned authors.
+- `/api/media/:id/related` dropped deleted, private, and hidden media, then still returned blocked and banned authors.
+- `/api/recommendations` does not use KSI vectors. It dropped deleted, private, and hidden media, and still returned blocked and banned authors.
+- Staff `POST /api/admin/ksi/search` could show private, hidden, and deleted rows. That route stays staff-only.
+- A row that is embedded and later deleted or hidden stays in the index and can occupy a top-K slot.
+
+### What this change does
+- Hybrid search: Vectorize neighbors, an in-memory exact token index (titles, tags, categories, a short caption, including hyphenated gear names), and ontology concepts. Reciprocal rank fusion, k=60.
+- Rerank the top 20 with `@cf/baai/bge-reranker-base`. The call times out at 350ms, and it is skipped once the request has already used 450ms. Timeout, error, or an empty payload keeps the fused order. The reranker cannot add an id.
+- Public results fail closed. Deleted, private, hidden, missing, blocked-author, and banned-author rows are removed before rerank and checked again when the rows are loaded. Related results keep a deeper pool so a filtered author does not empty the row. Staff search can still see private and hidden rows. Deleted rows stay out.
+- Lead passage for future embeddings puts title, category, tags, and gear names first, then chunks a long caption (1,200 characters, 200 overlap, at most 4 passages). v1 still stores one vector, the lead. The cron's legacy refresh is unchanged and was not run.
+- v2 is `@cf/baai/bge-m3` (multilingual, 60,000-token window, $0.0118 per million input tokens, about 1,073 neurons per million tokens). Index name `kinkvault-ksi-bge-m3-v2`, 1024 dimensions. It is not in `wrangler.json`, because a missing index would fail the next deploy. Serving stays on v1 until `KSI_INDEX=v2` and the `VECTORS_V2` binding exist. If v2 returns nothing, search uses v1.
+- Backfill: `POST /api/admin/ksi/embed-backfill`, staff-only, 404 unless `KSI_EMBED_BACKFILL=1`. Eight visible documents per call, at most one call every 2 seconds, cursor on `ksi_backfill` id `bge-m3-v2`. Not called from the cron. Not run.
+- Image understanding is a stub behind `KSI_IMAGE_UNDERSTANDING` (default off). It does not read image bytes. The account catalog has no image-embedding model. The proposed later step is caption-then-embed, still not wired to a model call.
+- One log line per search: millisecond timings and counts only. No query text and no ids. KSI routes are not in the anonymous public cache. Responses stay `private, no-store`.
+
+### Backfill cost (not executed)
+Planning count is the recovered public library, about 12,300 documents (14,114 media minus 1,641 deleted, 163 private, and 1 hidden; overlap would make the public count slightly higher). At about 400 input tokens for the lead passage: 4.9 million tokens, about 5,300 neurons, about $0.06 at the bge-m3 rate. At four passages and about 1,600 tokens: 19.7 million tokens, about 21,000 neurons, about $0.23. Workers AI includes 10,000 neurons a day, then $0.011 per 1,000. Spread across two days the four-passage run stays inside the free allocation if nothing else is spending it. The same lead text on the current bge-large model would be about $1.00 and about 91,000 neurons, and that model still truncates at 512 tokens. bge-m3 is the model to move to. A rerank of 20 short passages is under one neuron. These are list prices from the model pages on 2026-12-05, not a bill.
+
+Cloudflare's bge-m3 page does not print the vector dimension. The BAAI model is 1024, matching v1's size. The vectors are not interchangeable. The backfill aborts if a vector is not 1024 long.
+
+### Rollout, when Lucas approves
+```sh
+npx wrangler vectorize create kinkvault-ksi-bge-m3-v2 --dimensions=1024 --metric=cosine
+npx wrangler vectorize create-metadata-index kinkvault-ksi-bge-m3-v2 --property-name=vis --type=string
+npx wrangler vectorize create-metadata-index kinkvault-ksi-bge-m3-v2 --property-name=deleted --type=number
+npx wrangler vectorize create-metadata-index kinkvault-ksi-bge-m3-v2 --property-name=author --type=string
+```
+Add `{"binding":"VECTORS_V2","index_name":"kinkvault-ksi-bge-m3-v2"}` next to the v1 binding, set `KSI_EMBED_BACKFILL=1`, and call the staff backfill route until `embedded` stops increasing. Then set `KSI_INDEX=v2`. Rollback: set `KSI_INDEX=v1` (the code default) and `KSI_EMBED_BACKFILL=0`. Set `KSI_RERANK=0` to skip the reranker. v1 is left in place. Optional metadata on v1, only after its metadata indexes exist: `KSI_VECTOR_METADATA=1`. A filtered query that matches nothing is retried without the filter, and the row check still applies, so turning that flag on early does not blank search and also does not start filtering inside Vectorize until vectors carry metadata.
+
+### Tests
+`python3 -m unittest tests.test_ksi_rank` — 18 passed (fusion, privacy, rerank fallback, passages, backfill cursor, image stub). `python3 cloudflare_build.py --prepare-only` passed, including `verify()`. `node --check` passed for `worker.mjs`, `warm-worker.mjs`, and `bridge.mjs`. `py_compile` passed for the patched backend modules. No live search timing. Warm p95 under 800ms is a target, not a measurement. The first search after a container boot builds the keyword index from public media and can be slower.
+
+### Risks
+- Rerank can add up to 350ms. It drops off when the request is already past 450ms.
+- Concept counts still include non-public rows, so a count can be higher than the visible row. The rows are filtered.
+- `/api/ai/search` and the chronological feed are unchanged. They already drop hidden, private, and deleted media. Banned authors can still appear there.
+- Merging into `cloudflare-performance` deploys `kinkvault-cloud-preview`. This branch does not merge and does not deploy.
+
+## Previous focus — indexed adapter reads
+Index-friendly reads for the Mongo-to-D1 adapter, plus a 60s anonymous edge cache for five public GETs. Production: https://kinkvault.online. Those reads landed on `cloudflare-performance` as `0b930b1`. The KSI branch does not change that read path. Do not treat the D1 index files as applied until Lucas runs them.
 
 ## Indexed reads (not yet deployed)
 Live v41 (909824b), container warm: `/api/tags/popular?limit=8` median 9.5s, `/api/spotlight/verified?limit=8` 6.8s, `/api/users/suggested?limit=5` 7.4s, `/api/media?sort=recent&limit=24` 1.24s, `/api/feed?limit=8` 0.77s. Worker CPU p50 was about 3ms. D1 was reading about 70,809 `recovery_documents` rows per `json_extract(payload, ?)=?` (the notification user filter; `notifications` is 70,808 of the recovered documents) and paging whole collections with `collection = ? AND (? IS NULL OR document_id > ?)`, which cannot range-scan. The container then parsed those payloads and aggregated in Python.
@@ -106,7 +164,8 @@ Owner is reconnecting the GitHub build to the intended kinkvault-cloud-preview W
 - Remaining: thumbnail generation/backfill, missing-thumbnail fallback, safe caching, further query profiling and request deduplication. Deployment unverified.
 
 ## Next actions
-1. Verify keep-warm build and scheduled execution, measure cold-start latency; verify Cloudflare build/deployment logs and deployed revision, including reported container upload timeout.
+1. Review the KSI audit and rollout above. Do not create `kinkvault-ksi-bge-m3-v2` or set `KSI_EMBED_BACKFILL` until that review. v1 keeps serving.
+2. Verify keep-warm build and scheduled execution, measure cold-start latency; verify Cloudflare build/deployment logs and deployed revision, including reported container upload timeout.
 2. Confirm startup splash fix in production and measure initial load and feed/media latency.
 3. Inspect and repair remaining bottlenecks, preserving UI/security; test and verify deployment.
 
