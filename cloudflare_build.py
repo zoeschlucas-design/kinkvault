@@ -682,6 +682,12 @@ def build():
     redirect=ROOT/".wrangler"/"deploy"
     redirect.mkdir(parents=True,exist_ok=True)
     (redirect/"config.json").write_text(json.dumps({"configPath":"../../.cloud-native/wrangler.json"})+"\n")
+    # `cd .cloud-native && npx wrangler deploy` also walks parent directories.
+    # A redirect next to wrangler.json is found first and points at that same
+    # file, so the parent redirect cannot replace the production config.
+    local=OUT/".wrangler"/"deploy"
+    local.mkdir(parents=True,exist_ok=True)
+    (local/"config.json").write_text(json.dumps({"configPath":"../../wrangler.json"})+"\n")
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
