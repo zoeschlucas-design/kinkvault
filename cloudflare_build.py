@@ -451,6 +451,14 @@ export default {async fetch(req,env){""")
 """,
         """   const r=await proxyBackend(env,new Request(req,{headers:h}));
 """)
+    _install_ksi(out)
+
+def _install_ksi(out):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kinkvault_ksi_install", ROOT / "cloudflare" / "ksi_install.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.install(out, replace_once, ROOT)
 
 def prepare():
     if not ARCHIVE.is_file():
@@ -597,6 +605,29 @@ def verify(out):
     deploy=(out/"deploy.sh").read_text(encoding="utf-8")
     if "--message" not in deploy or "WORKERS_CI_COMMIT_SHA" not in deploy:
         raise RuntimeError("Deploy script does not stamp the git SHA")
+    ksi=(out/"backend/ksi.py").read_text(encoding="utf-8")
+    if "from ksi_query import run_search" not in ksi or "from ksi_query import index_vectors" not in ksi:
+        raise RuntimeError("KSI search patch missing")
+    if "bge-reranker-base" not in bridge or "bge-m3" not in bridge or "vector-get" not in bridge:
+        raise RuntimeError("KSI bridge patch missing")
+    if "KSI_INDEX:env.KSI_INDEX||'v1'" not in worker:
+        raise RuntimeError("KSI flags missing from the container env")
+    server=(out/"backend/server.py").read_text(encoding="utf-8")
+    if "KSI_EMBED_BACKFILL" not in server:
+        raise RuntimeError("KSI backfill gate missing")
+    tick=server.split("async def native_tick",1)[1].split("@app.on_event",1)[0]
+    if "backfill" in tick:
+        raise RuntimeError("Cron tick must not run the embedding backfill")
+    hydration=server.split("async def _media_by_ids",1)[1].split("async def _concept_counts",1)[0]
+    if 'hidden": {"$ne": True}' not in hydration:
+        raise RuntimeError("KSI hydration still misses hidden media")
+    if not (out/"backend/ksi_rank.py").is_file() or not (out/"backend/ksi_query.py").is_file():
+        raise RuntimeError("KSI helpers were not copied")
+    cache=(out/"public-cache.mjs").read_text(encoding="utf-8")
+    if "/ksi/" in cache or "/related" in cache or "/foryou" in cache:
+        raise RuntimeError("KSI responses must not enter the shared public cache")
+    if "try_sql_read" not in adapter or "class RecentMediaCursor" not in (out/"backend/remote_store.py").read_text(encoding="utf-8"):
+        raise RuntimeError("Adapter read path missing")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
@@ -615,7 +646,11 @@ def config(overlay):
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
         "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
-        "routes":[{"pattern":"kinkvault.online","custom_domain":True}]
+        "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
+        # Workers Builds runs `npx wrangler preview` on this branch. The block
+        # is empty on purpose: routes, cron, and production data bindings stay
+        # on the top-level config and are not copied into the preview.
+        "previews":{}
     }
 
 def run(*args,cwd=OUT,env=None):
@@ -639,7 +674,20 @@ def build():
         raise RuntimeError("Revision stamp missing from Wrangler config")
     if generated["name"]!="kinkvault-cloud-preview":
         raise RuntimeError("Refusing to change the production Worker name")
+    if generated.get("previews")!={} or "routes" in generated["previews"] or "triggers" in generated["previews"]:
+        raise RuntimeError("Preview config must stay empty so it does not take production routes or cron")
     (OUT/"wrangler.json").write_text(json.dumps(generated,indent=2))
+    # Workers Builds runs `npx wrangler preview` from the repo root. Wrangler
+    # follows .wrangler/deploy/config.json to the config this build just wrote.
+    redirect=ROOT/".wrangler"/"deploy"
+    redirect.mkdir(parents=True,exist_ok=True)
+    (redirect/"config.json").write_text(json.dumps({"configPath":"../../.cloud-native/wrangler.json"})+"\n")
+    # `cd .cloud-native && npx wrangler deploy` also walks parent directories.
+    # A redirect next to wrangler.json is found first and points at that same
+    # file, so the parent redirect cannot replace the production config.
+    local=OUT/".wrangler"/"deploy"
+    local.mkdir(parents=True,exist_ok=True)
+    (local/"config.json").write_text(json.dumps({"configPath":"../../wrangler.json"})+"\n")
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
