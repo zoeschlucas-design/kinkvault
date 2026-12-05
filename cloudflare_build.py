@@ -155,12 +155,33 @@ def prepare():
             if not info.is_dir() and (p.parts[0] in ('backend','frontend') or info.filename in ('worker.mjs','bridge.mjs','expected.json','monitor.mjs','package.json','receipts.sql')):
                 z.extract(info,OUT)
     optimize(OUT)
+    # Preserve original handlers and named Durable Object exports.
+    (OUT / "warm-worker.mjs").write_text("""import original from './worker.mjs';
+export * from './worker.mjs';
+export default {
+  ...original,
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(Promise.allSettled(
+      ['RECOVERED', 'PREVIEW'].map(async name => {
+        try {
+          await env[name].prepare('SELECT 1 AS warm').first();
+        } catch (error) {
+          console.warn('D1 warm probe failed:', name, String(error));
+        }
+      })
+    ));
+    if (typeof original.scheduled === 'function') {
+      return original.scheduled.call(original, event, env, ctx);
+    }
+  }
+};
+""", encoding="utf-8")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
     if overlay==BASE:raise RuntimeError("Overlay cannot be recovered database")
     return {
-        "name":"kinkvault-cloud-preview","account_id":ACCOUNT,"main":"worker.mjs",
+        "name":"kinkvault-cloud-preview","account_id":ACCOUNT,"main":"warm-worker.mjs",
         "compatibility_date":"2026-12-01","workers_dev":True,"preview_urls":False,
         "assets":{"directory":"./frontend/build","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":True},
         "containers":[{"class_name":"Backend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1}],
