@@ -3,7 +3,24 @@
 Updated: 2026-12-05.
 
 ## Current focus
-Cloudflare migration and initial loading/feed/media performance. Production: https://kinkvault.online. Working branch: cloudflare-performance; default: main.
+Cold-start boot and a git SHA on deploys. Production: https://kinkvault.online. Working branch for this change: cursor/cold-start-sha-stamp-5201, based on cloudflare-performance. Default branch: main.
+
+## Cold start and revision stamp
+Build-time patches in cloudflare_build.py, applied to the native ZIP:
+- Production image no longer runs `playwright install --with-deps chromium`. Health, sign-in, feed, and media do not launch a browser. The native container does not prewarm one. The Playwright Python package stays, so imports still load. Live Browser and the page crawler install Chromium on first use, including system libraries, and only after a member opens those features.
+- `/api` waits up to 90s for container port 8080, retrying start failures, then returns the existing 503 body. Readiness pings the real `/api/health` route. `/api/cron/` stays a public 404.
+- The five-minute cron still probes both D1 bindings, then calls the same boot helper and reads `/api/health`. It does not bypass auth. The queue job still runs afterward.
+- StartupGate keeps the Loader2 spinner and retries `/health` (20s timeout, 2s/4s/8s backoff) for 90s before the existing outage screen. No skeleton loaders.
+- `GIT_SHA` comes from `WORKERS_CI_COMMIT_SHA` or `git rev-parse HEAD`. `NATIVE_RELEASE` stays `"1"`. Responses, including the 503 path, set `X-KinkVault-Revision`. `.cloud-native/deploy.sh` passes that SHA to `wrangler deploy --message`.
+
+## Tests and deployment for this change
+Local `python3 cloudflare_build.py` with placeholder overlay id `00000000-0000-4000-8000-000000000001` (no Cloudflare call and no deploy): pass, exit 0. Frontend compiled (`main.7f0ed32f.js`). `node --check` passed for `worker.mjs` and `warm-worker.mjs`. `verify()` passed (no Chromium install in the image, cron path still 404, 90s spinner window, `NATIVE_RELEASE` still `1`, Worker name unchanged). In that copy the stamp was `unknown` because the copy has no `.git` directory. `revision()` in this repo returns the current HEAD, and `WORKERS_CI_COMMIT_SHA` overrides it.
+
+Not verified here: a live cold start, Live Browser's first-use Chromium download, or the Workers Builds deploy. Merging into cloudflare-performance triggers a production deploy of kinkvault-cloud-preview.
+
+Manual step before relying on the version message: set the Builds deploy command to `sh .cloud-native/deploy.sh`. The existing `cd .cloud-native && npx wrangler deploy --keep-vars` still publishes `GIT_SHA` and the header, and omits the version message.
+
+Still open: retire the stray cloud-developer Worker, and put www on the Worker (grey-cloud CNAME, TLS does not complete).
 
 ## Approved decisions
 Preserve existing UI and spinner; no skeleton loaders. Preserve authentication, privacy and access controls. Never cache private/authenticated responses in shared caches. Prefer indexed queries, bounded pagination, reduced redundant requests and safe caching.

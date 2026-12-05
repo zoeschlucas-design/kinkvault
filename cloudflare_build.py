@@ -2,7 +2,11 @@
 
 One-time: upload KinkVault-Cloud-Native-Production.zip to the branch root.
 Build: python3 cloudflare_build.py
-Deploy: cd .cloud-native && npx wrangler deploy --keep-vars
+Deploy: sh .cloud-native/deploy.sh
+That script runs wrangler deploy --keep-vars --message "$GIT_SHA".
+Workers Builds currently calls `cd .cloud-native && npx wrangler deploy --keep-vars`.
+Point the deploy command at deploy.sh so the version message carries the git SHA.
+The GIT_SHA var and X-KinkVault-Revision header are in the generated config either way.
 Set KV_OVERLAY_D1_ID to the existing kinkvault-preview-edits-dec04 UUID,
 or grant the build token D1 list access for automatic discovery.
 Never store application secrets in Git; keep existing Worker secrets.
@@ -23,11 +27,75 @@ def replace_once(path, old, new):
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 def optimize(out):
-    # Mount the real application immediately; retain the existing outage screen
-    # only after a failed health check. Never bypass Worker authentication.
+    # Keep the approved Loader2 spinner while /health retries through a cold boot.
+    # Show the existing outage screen only after that window. No auth changes.
     replace_once(out / "frontend/src/components/StartupGate.jsx",
-        "  if (status === 'ready') return children;",
-        "  if (status !== 'offline') return children;")
+        """import { useEffect, useState } from 'react';
+import api from '../lib/api';
+import { isHealthy } from '../lib/responseGuard.mjs';
+export default function StartupGate({ children }) {
+  const [status, setStatus] = useState('checking');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true, timer;
+    const controller = new AbortController();
+    const check = async () => {
+      try {
+        const result = await api.get('/health', { timeout: 8000, signal: controller.signal });
+        if (!isHealthy(result)) throw new Error('Invalid health response');
+        if (active) setStatus('ready');
+      } catch {
+        if (!active) return;
+        setStatus('offline');
+        timer = setTimeout(check, 10000);
+      }
+    };
+    check();
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [retry]);
+  if (status === 'ready') return children;
+""",
+        """import { useEffect, useState } from 'react';
+import { Loader2 } from 'lucide-react';
+import api from '../lib/api';
+import { isHealthy } from '../lib/responseGuard.mjs';
+const BOOT_WINDOW_MS = 90000;
+export default function StartupGate({ children }) {
+  const [status, setStatus] = useState('checking');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true, timer;
+    const controller = new AbortController();
+    const started = Date.now();
+    const delays = [2000, 4000, 8000, 8000];
+    let attempt = 0;
+    const check = async () => {
+      try {
+        const result = await api.get('/health', { timeout: 20000, signal: controller.signal });
+        if (!isHealthy(result)) throw new Error('Invalid health response');
+        if (active) setStatus('ready');
+      } catch (error) {
+        if (!active || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') return;
+        if (Date.now() - started >= BOOT_WINDOW_MS) {
+          setStatus('offline');
+          timer = setTimeout(check, 10000);
+          return;
+        }
+        const delay = delays[Math.min(attempt, delays.length - 1)];
+        attempt += 1;
+        timer = setTimeout(check, delay);
+      }
+    };
+    check();
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [retry]);
+  if (status === 'ready') return children;
+  if (status === 'checking') {
+    return <main role="status" aria-live="polite" style={{minHeight:'100vh',display:'grid',placeItems:'center',background:'#0d121c'}}>
+      <Loader2 className="animate-spin" color="#00E5FF" size={40} aria-label="Connecting to KinkVault" />
+    </main>;
+  }
+""")
     # Public, content-hashed CRA bundles contain no user-specific responses.
     # Keep HTML, API, media and every private preview asset non-cacheable.
     replace_once(out / "worker.mjs",
@@ -154,9 +222,72 @@ class RemoteCollection(Collection):
     # Keep the previously required libatomic fix, and separate dependency and
     # Chromium layers for smaller later updates. No change to app capabilities.
     docker = out / "backend/Dockerfile"
+    # Chromium is not on the health, auth, feed, or media path. The native
+    # container does not prewarm a browser. Live Browser and the page crawler
+    # still install it on first use via remote_browser._install_browser.
     replace_once(docker,
         "RUN pip install --no-cache-dir -r requirements-test.txt && python -m playwright install --with-deps chromium",
-        "RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir -r requirements-test.txt\nRUN python -m playwright install --with-deps chromium")
+        "RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*\nRUN pip install --no-cache-dir -r requirements-test.txt")
+    browser = out / "backend/remote_browser.py"
+    replace_once(browser,
+        """    for target in ("chromium-headless-shell", "chromium"):
+        try:
+            logger.info(f"Installing Playwright browser '{target}' into {_BROWSERS_PATH} …")
+            subprocess.run([sys.executable, "-m", "playwright", "install", target],
+""",
+        """    try:
+        subprocess.run([sys.executable, "-m", "playwright", "install-deps", "chromium"],
+                       check=False, timeout=900,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except Exception as e:
+        logger.error(f"playwright install-deps failed: {e}")
+    for target in ("chromium-headless-shell", "chromium"):
+        try:
+            logger.info(f"Installing Playwright browser '{target}' into {_BROWSERS_PATH} …")
+            subprocess.run([sys.executable, "-m", "playwright", "install", target],
+""")
+    # Readiness is the real /api/health route. It does not require a session.
+    replace_once(out / "worker.mjs",
+        " defaultPort=8080;\n sleepAfter='30m';\n",
+        " defaultPort=8080;\n sleepAfter='30m';\n pingEndpoint='127.0.0.1/api/health';\n")
+    replace_once(out / "worker.mjs",
+        "export default {async fetch(req,env){",
+        r"""const BOOT_BUDGET_MS=90000;
+export async function proxyBackend(env,request,budgetMs=BOOT_BUDGET_MS){
+ const backend=getContainer(env.BACKEND,'owner-preview');
+ const started=Date.now();
+ let lastError='container did not become ready';
+ while(Date.now()-started<budgetMs){
+  const remaining=budgetMs-(Date.now()-started);
+  try{
+   await backend.startAndWaitForPorts({ports:8080,cancellationOptions:{instanceGetTimeoutMS:Math.min(20000,remaining),portReadyTimeoutMS:remaining,waitInterval:500}});
+   const response=await backend.fetch(request);
+   if(response.status===500||response.status===503){
+    const text=await response.clone().text();
+    if(/Failed to start container|no Container instance|not listening|Container request aborted/i.test(text)){
+     lastError=text.slice(0,300);
+     try{await response.body?.cancel();}catch{}
+     if(Date.now()-started>=budgetMs)break;
+     await new Promise(resolve=>setTimeout(resolve,1000));
+     continue;
+    }
+   }
+   return response;
+  }catch(error){
+   lastError=error instanceof Error?error.message:String(error);
+   if(Date.now()-started>=budgetMs)break;
+   await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+ }
+ console.warn('Backend boot window exhausted:',lastError);
+ throw new Error('backend boot exhausted');
+}
+export default {async fetch(req,env){""")
+    replace_once(out / "worker.mjs",
+        """   const r=await getContainer(env.BACKEND,'owner-preview').fetch(new Request(req,{headers:h}));
+""",
+        """   const r=await proxyBackend(env,new Request(req,{headers:h}));
+""")
 
 def prepare():
     if not ARCHIVE.is_file():
@@ -173,10 +304,28 @@ def prepare():
                 z.extract(info,OUT)
     optimize(OUT)
     # Preserve original handlers and named Durable Object exports.
-    (OUT / "warm-worker.mjs").write_text("""import original from './worker.mjs';
+    (OUT / "warm-worker.mjs").write_text("""import original, {proxyBackend} from './worker.mjs';
 export * from './worker.mjs';
+
+function withRevision(response, env) {
+  if (!env || !env.GIT_SHA) return response;
+  try {
+    response.headers.set('X-KinkVault-Revision', env.GIT_SHA);
+    return response;
+  } catch {
+    if (response.webSocket) return response;
+    const headers = new Headers(response.headers);
+    headers.set('X-KinkVault-Revision', env.GIT_SHA);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+}
+
 export default {
   ...original,
+  async fetch(req, env, ctx) {
+    const response = await original.fetch.call(original, req, env, ctx);
+    return withRevision(response, env);
+  },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(Promise.allSettled(
       ['RECOVERED', 'PREVIEW'].map(async name => {
@@ -187,27 +336,81 @@ export default {
         }
       })
     ));
-    // Exercise the actual application health route, without bypassing auth.
-    ctx.waitUntil((async () => {
-      try {
-        const response = await original.fetch.call(original,
-          new Request('https://kinkvault.online/api/health'), env, ctx);
-        await response.arrayBuffer();
-        if (!response.ok) console.warn('Backend warm health status:', response.status);
-      } catch (error) {
-        console.warn('Backend warm probe failed:', String(error));
-      }
-    })());
+    // Start the container and hold this cron invocation through boot.
+    // /api/health is the real route; it is not a public cron path and it does not bypass auth.
+    try {
+      const response = await proxyBackend(env, new Request('https://kinkvault.online/api/health'));
+      await response.arrayBuffer();
+      if (!response.ok) console.warn('Backend warm health status:', response.status);
+    } catch (error) {
+      console.warn('Backend warm probe failed:', String(error));
+    }
     if (typeof original.scheduled === 'function') {
       return original.scheduled.call(original, event, env, ctx);
     }
   }
 };
 """, encoding="utf-8")
+    (OUT / "deploy.sh").write_text("""#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+message="${WORKERS_CI_COMMIT_SHA:-}"
+if [ -z "$message" ]; then
+  message="$(git -C .. rev-parse HEAD 2>/dev/null || true)"
+fi
+if [ -z "$message" ]; then
+  message="unknown"
+fi
+exec npx wrangler deploy --keep-vars --message "$message"
+""", encoding="utf-8")
+    os.chmod(OUT / "deploy.sh", 0o755)
+    verify(OUT)
+
+def revision():
+    sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
+    if not sha:
+        try:
+            sha=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            sha="unknown"
+    if any(ch in sha for ch in "\r\n\x00"):
+        raise RuntimeError("Refusing to stamp a revision that is not a single line")
+    return sha
+
+def verify(out):
+    docker=(out/"backend/Dockerfile").read_text(encoding="utf-8")
+    if "playwright install" in docker:
+        raise RuntimeError("Production image still installs Chromium")
+    if "pip install --no-cache-dir -r requirements-test.txt" not in docker:
+        raise RuntimeError("Production image lost its Python dependencies")
+    requirements=(out/"backend/requirements-test.txt").read_text(encoding="utf-8")
+    if "playwright>=" not in requirements:
+        raise RuntimeError("Playwright Python package missing; live browser import would crash")
+    browser=(out/"backend/remote_browser.py").read_text(encoding="utf-8")
+    if "install-deps" not in browser:
+        raise RuntimeError("Live browser runtime installer was not updated")
+    worker=(out/"worker.mjs").read_text(encoding="utf-8")
+    for needle in ("pingEndpoint='127.0.0.1/api/health'","export async function proxyBackend","startAndWaitForPorts","Backend is starting or unavailable","/api/cron/"):
+        if needle not in worker:
+            raise RuntimeError(f"Worker patch missing: {needle}")
+    gate=(out/"frontend/src/components/StartupGate.jsx").read_text(encoding="utf-8")
+    for needle in ("BOOT_WINDOW_MS = 90000","timeout: 20000","Loader2","Backend temporarily unavailable"):
+        if needle not in gate:
+            raise RuntimeError(f"StartupGate patch missing: {needle}")
+    if "timeout: 8000" in gate:
+        raise RuntimeError("StartupGate still aborts health at 8 seconds")
+    warm=(out/"warm-worker.mjs").read_text(encoding="utf-8")
+    for needle in ("proxyBackend","X-KinkVault-Revision","original.scheduled","SELECT 1 AS warm"):
+        if needle not in warm:
+            raise RuntimeError(f"Warm worker missing: {needle}")
+    deploy=(out/"deploy.sh").read_text(encoding="utf-8")
+    if "--message" not in deploy or "WORKERS_CI_COMMIT_SHA" not in deploy:
+        raise RuntimeError("Deploy script does not stamp the git SHA")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
     if overlay==BASE:raise RuntimeError("Overlay cannot be recovered database")
+    sha=revision()
     return {
         "name":"kinkvault-cloud-preview","account_id":ACCOUNT,"main":"warm-worker.mjs",
         "compatibility_date":"2026-12-01","workers_dev":True,"preview_urls":False,
@@ -220,7 +423,7 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1"},
+        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}]
     }
 
@@ -240,7 +443,12 @@ def build():
         ids={r["name"]:r.get("uuid") or r.get("id") for r in rows}
         if ids.get("kinkvault-recovery-dec02")!=BASE:raise RuntimeError("Recovered database identity mismatch")
         overlay=ids["kinkvault-preview-edits-dec04"]
-    (OUT/"wrangler.json").write_text(json.dumps(config(overlay),indent=2))
+    generated=config(overlay)
+    if generated["vars"].get("NATIVE_RELEASE")!="1" or not generated["vars"].get("GIT_SHA"):
+        raise RuntimeError("Revision stamp missing from Wrangler config")
+    if generated["name"]!="kinkvault-cloud-preview":
+        raise RuntimeError("Refusing to change the production Worker name")
+    (OUT/"wrangler.json").write_text(json.dumps(generated,indent=2))
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
