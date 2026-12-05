@@ -29,6 +29,14 @@ Owner supplied Cloudflare audit: version 36, ~20k requests, zero reported Worker
 ## Latest deployment retry
 Owner is reconnecting the GitHub build to the intended kinkvault-cloud-preview Worker after a container namespace conflict in the cloud-developer build. Docker build and registry upload were reported successful; deployment failed. This documentation-only commit requests a fresh build without changing application code or infrastructure. Correct Worker connection and successful deployment remain unverified.
 
+## Media performance update — approved scope, implementation pending
+- Thumbnail-first galleries; originals only on open; preserve originals.
+- Lazy loading, authenticated private media access, safe browser caching without shared private caches.
+- Indexed bounded gallery pagination and duplicate request elimination.
+- Gradual resumable thumbnail backfill with bounded concurrency and no production overload.
+- Proposed tuning (not implemented or benchmarked): 480px WebP, quality 75, 30 records/page, 300px prefetch, 50-file batches, concurrency 2.
+- This documentation-only push records the requested scope and may trigger a connected Cloudflare build. No application code changed, no new tests run, deployment not verified.
+
 ## Next actions
 1. Verify keep-warm build and scheduled execution, measure cold-start latency; verify Cloudflare build/deployment logs and deployed revision, including reported container upload timeout.
 2. Confirm startup splash fix in production and measure initial load and feed/media latency.
