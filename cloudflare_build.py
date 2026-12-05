@@ -677,6 +677,11 @@ def build():
     if generated.get("previews")!={} or "routes" in generated["previews"] or "triggers" in generated["previews"]:
         raise RuntimeError("Preview config must stay empty so it does not take production routes or cron")
     (OUT/"wrangler.json").write_text(json.dumps(generated,indent=2))
+    # Workers Builds runs `npx wrangler preview` from the repo root. Wrangler
+    # follows .wrangler/deploy/config.json to the config this build just wrote.
+    redirect=ROOT/".wrangler"/"deploy"
+    redirect.mkdir(parents=True,exist_ok=True)
+    (redirect/"config.json").write_text(json.dumps({"configPath":"../../.cloud-native/wrangler.json"})+"\n")
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
