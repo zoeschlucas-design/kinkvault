@@ -28,6 +28,17 @@ def optimize(out):
     replace_once(out / "frontend/src/components/StartupGate.jsx",
         "  if (status === 'ready') return children;",
         "  if (status !== 'offline') return children;")
+    # Public, content-hashed CRA bundles contain no user-specific responses.
+    # Keep HTML, API, media and every private preview asset non-cacheable.
+    replace_once(out / "worker.mjs",
+        "const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);return out;",
+        r"""const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);
+ const type=r.headers.get('Content-Type')||'';
+ const hashed=/^\\/static\\/(?:js|css)\\/[a-zA-Z0-9_.-]+\\.[a-f0-9]{8,64}(?:\\.chunk)?\\.(?:js|css)$/.test(path);
+ if(publicHost&&['GET','HEAD'].includes(req.method)&&r.status===200&&hashed&&((path.endsWith('.js')&&/^(?:application|text)\\/(?:javascript|ecmascript)\\b/i.test(type))||(path.endsWith('.css')&&/^text\\/css\\b/i.test(type)))&&!r.headers.has('Set-Cookie')){
+  out.headers.set('Cache-Control','public, max-age=31536000, immutable');
+ }
+ return out;""")
     remote = out / "backend/remote_store.py"
     # Reuse a complete immutable base after a later revision; all overlay rows
     # are persistent upserts or tombstones, never removed by the native bridge.
