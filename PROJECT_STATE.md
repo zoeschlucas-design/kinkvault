@@ -3,10 +3,57 @@
 Updated: 2026-12-05.
 
 ## Current focus
-Cold-start boot and a git SHA on deploys. Production: https://kinkvault.online. Working branch for this change: cursor/cold-start-sha-stamp-5201, based on cloudflare-performance. Default branch: main.
+Index-friendly reads for the Mongo-to-D1 adapter, plus a 60s anonymous edge cache for five public GETs. Production: https://kinkvault.online. Branch: cursor/public-list-indexes-a43f, based on cloudflare-performance. Do not merge until Lucas has a D1 Time Travel bookmark and has applied the index files. Merging into cloudflare-performance deploys kinkvault-cloud-preview. This change does not run migrations and does not deploy.
+
+## Indexed reads (not yet deployed)
+Live v41 (909824b), container warm: `/api/tags/popular?limit=8` median 9.5s, `/api/spotlight/verified?limit=8` 6.8s, `/api/users/suggested?limit=5` 7.4s, `/api/media?sort=recent&limit=24` 1.24s, `/api/feed?limit=8` 0.77s. Worker CPU p50 was about 3ms. D1 was reading about 70,809 `recovery_documents` rows per `json_extract(payload, ?)=?` (the notification user filter; `notifications` is 70,808 of the recovered documents) and paging whole collections with `collection = ? AND (? IS NULL OR document_id > ?)`, which cannot range-scan. The container then parsed those payloads and aggregated in Python.
+
+The adapter now:
+- Pages `recovery_documents`, `recovery_chunks` lookups, `preview_documents`, and the notification user read as a `(collection, document_id)` keyset. Same rows and order.
+- Pushes filters, sorts, limits, counts, distinct, and simple `$group`/`$unwind` aggregates into SQL on the local snapshot when the shape matches Python exactly (missing fields, bools, plain strings, string ranges). Regex, numbers, ObjectId values, dotted paths, `$substrBytes`, `$ifNull`, and `$push` stay on the old scanner.
+- Leaves inserts, updates, deletes, unique checks, preview commits, R2, and Vectorize writes on the old code.
+
+Indexes are `CREATE INDEX IF NOT EXISTS` only, in `migrations/d1/`. They are not applied by the build. The read SQL is valid without them.
+
+Anonymous GET cache, 60s plus 60s stale-while-revalidate, keyed by URL: `/api/tags/popular`, `/api/spotlight/verified`, `/api/users/suggested`, `/api/site-theme`, `/api/announcement`. Skipped when `Authorization` or an `access_token` cookie is present. `/api/users/suggested` drops the viewer and people they already follow when a session exists, so only the anonymous list is cached. Every other response stays `private, no-store`.
+
+### Dependency map
+| Path | Touches | This change |
+| --- | --- | --- |
+| `bridge` `base` | `recovery_documents` page, then `recovery_chunks` for that page | Keyset page. Chunk SQL unchanged. Same documents. |
+| `bridge` `overlay` | `preview_documents` page | Keyset page. Same rows. |
+| `bridge` `notification-user` | `recovery_documents` `json_extract(payload,'$.user_id')` | Keyset plus the existing literal path. Same rows. |
+| `bridge` `revision`, `health` | `preview_revision`, `recovery_collections`, distinct preview collections | Unchanged. |
+| `bridge` `commit` | preview documents, operations, receipts, revision | Unchanged write. |
+| `bridge` `object` | R2 `kinkvault` | Unchanged. |
+| `bridge` `vector-upsert` / `query` / `delete` | Vectorize `kinkvault-ksi-bge-v1` | Unchanged. |
+| `bridge` `ai` / `ai-license` | Workers AI | Unchanged. |
+| Worker `/__preview/status` | `GROUP BY` counts on both D1 databases | Unchanged. Preview gate only. |
+| `ensure()` | base + overlay + chunk reassembly into the disposable snapshot | Same rows. Each D1 page is a range read instead of a full scan. |
+| `find` / `find_one` / cursor sort, skip, limit | snapshot read | SQL when the filter and sort are provably the same, else the old scan. |
+| `count_documents` / `distinct` / `aggregate` | snapshot read | `COUNT`, scalar distinct, or `$sum: 1` groups when expressible, else the old scan. |
+| `insert` / `update` / `delete` / unique check | snapshot, then `commit` to PREVIEW | Still use the old scan (`legacy=True`). No payload or SQL change. |
+| HTTP API, including feed, media, tags, spotlight, suggested, search, admin | calls the methods above | Same responses. Popular tags, public recent media, spotlight, and suggested are the shapes that now stay in SQL. |
+| Cron `*/5` | `SELECT 1` on RECOVERED and PREVIEW, then `/api/health`, then the original scheduled handler | Unchanged. Does not bypass auth. |
+| Queue `kinkvault-native-jobs` | POSTs `/api/cron/native-tick` | Unchanged transport. The tick still publishes due drafts, runs the disk janitor, and refreshes legacy `ksi_embeddings` plus Vectorize upserts. Those reads use the shared adapter; those writes do not. |
+| Startup `ksi.ensure_ontology` | KSI collection reads/writes through the adapter | Reads follow the new path when the filter compiles. Writes unchanged. |
+
+### Tests and deployment for the index change
+`python3 -m pytest tests/test_indexed_reads.py`: 8 passed. Covers filter, sort, skip/limit boundaries, missing fields, string vs number, ObjectId vs string, tag aggregate order, aggregate fallback, keyset paging versus the old `OR` form, and `EXPLAIN QUERY PLAN` using `recovery_notifications_user` and `recovery_documents_collection_document`. `node tests/public-cache.test.mjs` passed. `python3 cloudflare_build.py --prepare-only` passed (`verify()`), then `node --check` on `worker.mjs`, `warm-worker.mjs`, `bridge.mjs`, and `public-cache.mjs`. A local script against the prepared `sql_compat.py` matched the old scanner for a featured/date page, tag aggregate, numeric-tag fallback, likes sort, update, and delete.
+
+Not run: `wrangler d1 execute` against remote or local D1, a production deploy, or a live timing pass. Indexes do not exist in production until Lucas runs the files below.
+
+```sh
+npx wrangler d1 time-travel info kinkvault-recovery-dec02
+npx wrangler d1 time-travel info kinkvault-preview-edits-dec04
+npx wrangler d1 execute kinkvault-recovery-dec02 --remote --file=migrations/d1/001_recovered_hot_indexes.sql
+npx wrangler d1 execute kinkvault-preview-edits-dec04 --remote --file=migrations/d1/002_preview_hot_indexes.sql
+```
+
+Rollback: `git revert` this change, and `migrations/d1/rollback_hot_indexes.sql` (`DROP INDEX IF EXISTS` only). Time Travel restore of the bookmarks above is the emergency rewind and also drops later preview writes.
 
 ## Cold start and revision stamp
-Build-time patches in cloudflare_build.py, applied to the native ZIP:
+Previous focus. Build-time patches in cloudflare_build.py, applied to the native ZIP:
 - Production image no longer runs `playwright install --with-deps chromium`. Health, sign-in, feed, and media do not launch a browser. The native container does not prewarm one. The Playwright Python package stays, so imports still load. Live Browser and the page crawler install Chromium on first use, including system libraries, and only after a member opens those features.
 - `/api` waits up to 90s for container port 8080, retrying start failures, then returns the existing 503 body. Readiness pings the real `/api/health` route. `/api/cron/` stays a public 404.
 - The five-minute cron still probes both D1 bindings, then calls the same boot helper and reads `/api/health`. It does not bypass auth. The queue job still runs afterward.
