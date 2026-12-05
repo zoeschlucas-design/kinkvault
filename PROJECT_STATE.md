@@ -9,6 +9,7 @@ Cloudflare migration and initial loading/feed/media performance. Production: htt
 Preserve existing UI and spinner; no skeleton loaders. Preserve authentication, privacy and access controls. Never cache private/authenticated responses in shared caches. Prefer indexed queries, bounded pagination, reduced redundant requests and safe caching.
 
 ## Verified repository progress
+- 62d7057a377a5d47d8a5ef69fe8e7cf7259fbc66: corrected double escaping in generated Worker cache regex literals.
 - a8716abd9328504183cba8c26c72d4d9b7e1c6df: generated Worker wrapper uses existing five-minute cron to probe both D1 bindings with read-only SELECT 1; preserves original handlers and named exports. This is best-effort D1 activity, not guaranteed container or snapshot warmth.
 - 36ad389222cc462e5a7967ab3f5cbea776c80ee2: public fingerprinted JS/CSS assets receive immutable browser caching only on successful public-host GET/HEAD responses with matching MIME and no Set-Cookie. HTML, API, media and private preview remain no-store. Original Worker source inspected from native ZIP. Container already has sleepAfter=30m; unchanged.
 - a79ac70aabaa2ac8e948b19bceac61d6b05795c4: cloudflare_build.py patches StartupGate.jsx to mount children unless status is offline, removing the normal connection splash while retaining the outage screen. No authentication changes in this diff.
@@ -16,6 +17,7 @@ Preserve existing UI and spinner; no skeleton loaders. Preserve authentication, 
 - Both handoff documents successfully read from the working branch.
 
 ## Tests and deployment
+Owner-provided 15:19–15:21 UTC build log: frontend compiled and build command passed; Wrangler deployment failed on worker.mjs line 51 regex syntax. Also CI expected cloud-developer and overrode kinkvault-cloud-preview. Fix committed; rebuild and runtime tests pending. Confirm intended Worker in Cloudflare before retrying; do not rename production Worker automatically.
 Keep-warm source readback checks passed; full build and runtime tests not run. Cloudflare deployment unverified; no direct deployment controls.
 Eight local Node assertions passed for the new cache predicate (two allowed, six denied). Full archive build and production deployment not verified; no direct Cloudflare deployment access. Expected benefit is repeat loads, not first-visit backend latency.
 GitHub returned no push workflow runs or combined status entries for a79ac70. No runtime tests executed in this handoff; Cloudflare deployment and live behavior remain unverified. Historical reports: Cloudflare deployment, R2 media, D1 migration, backend container, earlier commit 9a54b83 and subsequent container upload timeout. These remain unverified. Approximate archive size reported: 56,000 media files.
