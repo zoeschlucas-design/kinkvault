@@ -27,6 +27,7 @@ next-env.d.ts
 
 # Production builds
 /build
+/wrangler.json
 dist/
 dist
 

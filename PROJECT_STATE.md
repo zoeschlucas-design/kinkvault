@@ -41,6 +41,8 @@ Anonymous GET cache, 60s plus 60s stale-while-revalidate, keyed by URL: `/api/ta
 ### Tests and deployment for the index change
 `python3 -m pytest tests/test_indexed_reads.py`: 8 passed. Covers filter, sort, skip/limit boundaries, missing fields, string vs number, ObjectId vs string, tag aggregate order, aggregate fallback, keyset paging versus the old `OR` form, and `EXPLAIN QUERY PLAN` using `recovery_notifications_user` and `recovery_documents_collection_document`. `node tests/public-cache.test.mjs` passed. `python3 cloudflare_build.py --prepare-only` passed (`verify()`), then `node --check` on `worker.mjs`, `warm-worker.mjs`, `bridge.mjs`, and `public-cache.mjs`. A local script against the prepared `sql_compat.py` matched the old scanner for a featured/date page, tag aggregate, numeric-tag fallback, likes sort, update, and delete.
 
+Branch CI runs `npx wrangler preview` from the repo root (the production branch still uses `cd .cloud-native && npx wrangler deploy --keep-vars`). The build writes `wrangler.json` at the repo root with `previews: {}` and paths into `.cloud-native`, and the same `previews` block on the `.cloud-native` config. `frontend/wrangler.jsonc` has the same empty block. The stray `kinkvault` Worker build treats the existing FeedFYP unmount effect as an error under `CI=true`; that line now matches the effect above it and skips the hook lint. That does not change the effect.
+
 Not run: `wrangler d1 execute` against remote or local D1, a production deploy, or a live timing pass. Indexes do not exist in production until Lucas runs the files below.
 
 ```sh

@@ -386,6 +386,19 @@ def test_keyset_paging_matches_the_or_form():
     assert 'document_id>?' in plan
 
 
+def test_branch_preview_config_points_at_prepared_tree():
+    import cloudflare_build
+    generated = cloudflare_build.config('00000000-0000-4000-8000-000000000001')
+    assert generated['previews'] == {}
+    assert generated['main'] == 'warm-worker.mjs'
+    root = cloudflare_build.root_preview_config(generated)
+    assert root['previews'] == {}
+    assert root['main'] == '.cloud-native/warm-worker.mjs'
+    assert root['assets']['directory'] == '.cloud-native/frontend/build'
+    assert root['containers'][0]['image'] == '.cloud-native/backend/Dockerfile'
+    assert root['name'] == 'kinkvault-cloud-preview'
+
+
 def test_migration_files_only_create_indexes():
     recovered = (ROOT / 'migrations/d1/001_recovered_hot_indexes.sql').read_text()
     preview = (ROOT / 'migrations/d1/002_preview_hot_indexes.sql').read_text()

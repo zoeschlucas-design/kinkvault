@@ -615,8 +615,31 @@ def config(overlay):
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
         "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
-        "routes":[{"pattern":"kinkvault.online","custom_domain":True}]
+        "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
+        # Branch builds run `npx wrangler preview`. An empty block keeps
+        # assets, bindings, and migrations on the top-level config.
+        "previews":{}
     }
+
+def root_preview_config(generated):
+    """Same Worker config, with paths relative to the repo root.
+
+    Production deploy runs inside .cloud-native. Branch previews run
+    `npx wrangler preview` from the repo root, so the config they find
+    has to point at the prepared tree.
+    """
+    config_for_root=json.loads(json.dumps(generated))
+    config_for_root["main"]=".cloud-native/"+config_for_root["main"].lstrip("./")
+    assets=config_for_root.get("assets") or {}
+    if assets.get("directory"):
+        assets["directory"]=".cloud-native/"+assets["directory"].lstrip("./")
+    for container in config_for_root.get("containers") or []:
+        image=container.get("image")
+        if isinstance(image,str):
+            container["image"]=".cloud-native/"+image.lstrip("./")
+    if config_for_root.get("previews") is None:
+        config_for_root["previews"]={}
+    return config_for_root
 
 def run(*args,cwd=OUT,env=None):
     subprocess.run(args,cwd=cwd,env=env,check=True)
@@ -639,7 +662,10 @@ def build():
         raise RuntimeError("Revision stamp missing from Wrangler config")
     if generated["name"]!="kinkvault-cloud-preview":
         raise RuntimeError("Refusing to change the production Worker name")
+    if "previews" not in generated:
+        raise RuntimeError("Wrangler config missing previews block required by wrangler preview")
     (OUT/"wrangler.json").write_text(json.dumps(generated,indent=2))
+    (ROOT/"wrangler.json").write_text(json.dumps(root_preview_config(generated),indent=2)+"\n")
     front=OUT/"frontend"
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
