@@ -169,6 +169,157 @@ export default function StartupGate({ children }) {
         elif ident is not MISSING and not isinstance(ident,(dict,list,re.Pattern)):
             sql+=' AND document_id=?';args.append(self.codec.dumps(ident))
 """)
+    # Read path only. legacy=True keeps the original scan for writes.
+    replace_once(sql,
+        "    def _read(self,db,q):\n        validate_filter(q)\n",
+        """    def _read(self,db,q,legacy=False):
+        if not legacy:
+            try:
+                from indexed_read import try_sql_read
+                got=try_sql_read(self,db,q)
+            except Exception:
+                got=None
+            if got is not None:
+                return got
+        validate_filter(q)
+""")
+    replace_once(sql,
+        "            for old in self._read(db,q):",
+        "            for old in self._read(db,q,legacy=True):")
+    replace_once(sql,
+        "            ds=self._read(db,q)\n            if sort:sorted_docs(ds,sort)\n",
+        "            ds=self._read(db,q,legacy=True)\n            if sort:sorted_docs(ds,sort)\n")
+    replace_once(sql,
+        "            ds=self._read(db,q);ds=ds if many else ds[:1]\n",
+        "            ds=self._read(db,q,legacy=True);ds=ds if many else ds[:1]\n")
+    replace_once(sql,
+        """    def count_documents(self,q,**kwargs):
+        if kwargs:raise Unsupported('count options')
+        return len(self._load(q))
+""",
+        """    def count_documents(self,q,**kwargs):
+        if kwargs:raise Unsupported('count options')
+        try:
+            store=getattr(self,'store',None)
+            if store is not None and hasattr(store,'ensure'):
+                with store.lock:
+                    store.ensure(self.name)
+            from indexed_read import try_sql_count
+            with self.store.connect() as db:
+                got=try_sql_count(self,db,q)
+        except Exception:
+            got=None
+        if got is not None:
+            return got
+        return len(self._load(q))
+""")
+    replace_once(sql,
+        """    def distinct(self,k,q=None):
+        out=[];seen=set()
+        for d in self._load(q or {}):
+""",
+        """    def distinct(self,k,q=None):
+        q=q or {}
+        try:
+            store=getattr(self,'store',None)
+            if store is not None and hasattr(store,'ensure'):
+                with store.lock:
+                    store.ensure(self.name)
+            from indexed_read import try_sql_distinct
+            with self.store.connect() as db:
+                got=try_sql_distinct(self,db,k,q)
+        except Exception:
+            got=None
+        if got is not None:
+            return got
+        out=[];seen=set()
+        for d in self._load(q):
+""")
+    replace_once(sql,
+        """    def aggregate(self,pipeline,**kw):
+        if kw:raise Unsupported('aggregate options')
+        return Cursor(lambda:aggregate(self._load({}),pipeline,self.codec))
+""",
+        """    def aggregate(self,pipeline,**kw):
+        if kw:raise Unsupported('aggregate options')
+        def load():
+            try:
+                store=getattr(self,'store',None)
+                if store is not None and hasattr(store,'ensure'):
+                    with store.lock:
+                        store.ensure(self.name)
+                from indexed_read import try_sql_aggregate
+                with self.store.connect() as db:
+                    got=try_sql_aggregate(self,db,pipeline)
+            except Exception:
+                got=None
+            if got is not None:
+                return got
+            return aggregate(self._load({}),pipeline,self.codec)
+        return Cursor(load)
+""")
+    replace_once(sql,
+        "        return Cursor(lambda:self._load(q or {}),projection)\n",
+        """        cur=Cursor(lambda:self._load(q or {}),projection)
+        cur.query=q or {}
+        cur.collection=self
+        return cur
+""")
+    replace_once(sql,
+        """    def rows(self,length=None):
+        ds=sorted_docs(self.loader(),self.s)[self.off:];ds=ds[:self.n] if self.n else ds
+""",
+        """    def rows(self,length=None):
+        fast=None
+        if getattr(self,'collection',None) is not None and getattr(self,'query',None) is not None:
+            try:
+                store=getattr(self.collection,'store',None)
+                if store is not None and hasattr(store,'ensure'):
+                    with store.lock:
+                        store.ensure(self.collection.name)
+                from indexed_read import try_sql_window
+                with self.collection.store.connect() as db:
+                    fast=try_sql_window(self.collection,db,self.query,self.s,self.off,self.n,length)
+            except Exception:
+                fast=None
+        if fast is not None:
+            return [project(d,self.projection) for d in fast]
+        ds=sorted_docs(self.loader(),self.s)[self.off:];ds=ds[:self.n] if self.n else ds
+""")
+    replace_once(sql,
+        """            db.execute('CREATE TABLE IF NOT EXISTS app_ttl (collection TEXT, field TEXT, seconds INTEGER, PRIMARY KEY(collection,field))')
+""",
+        """            db.execute('CREATE TABLE IF NOT EXISTS app_ttl (collection TEXT, field TEXT, seconds INTEGER, PRIMARY KEY(collection,field))')
+            try:
+                from indexed_read import ensure_snapshot_indexes
+                ensure_snapshot_indexes(db)
+            except Exception:
+                pass
+""")
+    bridge = out / "bridge.mjs"
+    # Keyset pages. Same rows and order as `? IS NULL OR document_id > ?`,
+    # without the OR that keeps SQLite from range-scanning (collection, document_id).
+    replace_once(bridge,
+        "  const rows=(await env.RECOVERED.prepare(\"SELECT document_id AS id,payload,sha256,payload_bytes AS bytes FROM recovery_documents WHERE collection='notifications' AND json_extract(payload,'$.user_id')=? AND (? IS NULL OR document_id>?) ORDER BY document_id LIMIT 250\").bind(data.user_id,after,after).all()).results;",
+        """  const noteSql=after===null
+    ?"SELECT document_id AS id,payload,sha256,payload_bytes AS bytes FROM recovery_documents WHERE collection='notifications' AND json_extract(payload,'$.user_id')=? ORDER BY document_id LIMIT 250"
+    :"SELECT document_id AS id,payload,sha256,payload_bytes AS bytes FROM recovery_documents WHERE collection='notifications' AND json_extract(payload,'$.user_id')=? AND document_id>? ORDER BY document_id LIMIT 250";
+  const noteStmt=after===null?env.RECOVERED.prepare(noteSql).bind(data.user_id):env.RECOVERED.prepare(noteSql).bind(data.user_id,after);
+  const rows=(await noteStmt.all()).results;""")
+    replace_once(bridge,
+        "   const rows=(await env.PREVIEW.prepare('SELECT document_id AS id,payload,deleted FROM preview_documents WHERE collection=? AND (? IS NULL OR document_id>?) ORDER BY document_id LIMIT 100').bind(c,after,after).all()).results;",
+        """   const overlaySql=after===null
+     ?'SELECT document_id AS id,payload,deleted FROM preview_documents WHERE collection=? ORDER BY document_id LIMIT 100'
+     :'SELECT document_id AS id,payload,deleted FROM preview_documents WHERE collection=? AND document_id>? ORDER BY document_id LIMIT 100';
+   const overlayStmt=after===null?env.PREVIEW.prepare(overlaySql).bind(c):env.PREVIEW.prepare(overlaySql).bind(c,after);
+   const rows=(await overlayStmt.all()).results;""")
+    replace_once(bridge,
+        "  const rows=(await env.RECOVERED.prepare('SELECT document_id AS id,payload,sha256,payload_bytes AS bytes,chunk_count FROM recovery_documents WHERE collection=? AND (? IS NULL OR document_id>?) ORDER BY document_id LIMIT ?').bind(c,after,after,limit).all()).results;",
+        """  const baseSql=after===null
+    ?'SELECT document_id AS id,payload,sha256,payload_bytes AS bytes,chunk_count FROM recovery_documents WHERE collection=? ORDER BY document_id LIMIT ?'
+    :'SELECT document_id AS id,payload,sha256,payload_bytes AS bytes,chunk_count FROM recovery_documents WHERE collection=? AND document_id>? ORDER BY document_id LIMIT ?';
+  const baseStmt=after===null?env.RECOVERED.prepare(baseSql).bind(c,limit):env.RECOVERED.prepare(baseSql).bind(c,after,limit);
+  const rows=(await baseStmt.all()).results;""")
     # Index the exact local media date ordering. Keep original Python filters
     # (including privacy, hidden/deleted status and exclusion predicates).
     # Only use the bounded cursor when dates are strings/null and no TTL applies.
@@ -188,6 +339,18 @@ class RecentMediaCursor(Cursor):
         self.collection=collection;self.query=query
 
     def rows(self,length=None):
+        try:
+            from indexed_read import try_sql_window
+            store=getattr(self.collection,'store',None)
+            if store is not None and hasattr(store,'ensure'):
+                with store.lock:
+                    store.ensure(self.collection.name)
+            with self.collection.store.connect() as db:
+                fast=try_sql_window(self.collection,self.query,self.s,self.off,self.n,length)
+        except Exception:
+            fast=None
+        if fast is not None:
+            return [project(d,self.projection) for d in fast]
         if self.s != [('created_at',-1)] or not self.n or self.off<0 or (length is not None and length<0):
             return super().rows(length)
         cap=min(self.n,length) if length is not None else self.n
@@ -305,6 +468,7 @@ def prepare():
     optimize(OUT)
     # Preserve original handlers and named Durable Object exports.
     (OUT / "warm-worker.mjs").write_text("""import original, {proxyBackend} from './worker.mjs';
+import {publicListKey, readCachedList, revalidateList, storeCachedList} from './public-cache.mjs';
 export * from './worker.mjs';
 
 function withRevision(response, env) {
@@ -323,8 +487,19 @@ function withRevision(response, env) {
 export default {
   ...original,
   async fetch(req, env, ctx) {
-    const response = await original.fetch.call(original, req, env, ctx);
-    return withRevision(response, env);
+    const key = publicListKey(req);
+    const origin = (request) => original.fetch.call(original, request, env, ctx);
+    if (key) {
+      const hit = await readCachedList(caches.default, key);
+      if (hit) {
+        if (hit.stale) revalidateList(ctx, caches.default, key, req, origin);
+        return withRevision(hit.response, env);
+      }
+    }
+    const response = await origin(req);
+    if (!key) return withRevision(response, env);
+    const stored = await storeCachedList(caches.default, key, response);
+    return withRevision(stored, env);
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(Promise.allSettled(
@@ -364,6 +539,9 @@ fi
 exec npx wrangler deploy --keep-vars --message "$message"
 """, encoding="utf-8")
     os.chmod(OUT / "deploy.sh", 0o755)
+    for name in ("indexed_read.py", "hot_sql.py"):
+        shutil.copy(ROOT / "cloudflare" / name, OUT / "backend" / name)
+    shutil.copy(ROOT / "cloudflare" / "public-cache.mjs", OUT / "public-cache.mjs")
     verify(OUT)
 
 def revision():
@@ -400,9 +578,22 @@ def verify(out):
     if "timeout: 8000" in gate:
         raise RuntimeError("StartupGate still aborts health at 8 seconds")
     warm=(out/"warm-worker.mjs").read_text(encoding="utf-8")
-    for needle in ("proxyBackend","X-KinkVault-Revision","original.scheduled","SELECT 1 AS warm"):
+    for needle in ("proxyBackend","X-KinkVault-Revision","original.scheduled","SELECT 1 AS warm","publicListKey","storeCachedList"):
         if needle not in warm:
             raise RuntimeError(f"Warm worker missing: {needle}")
+    if "private, no-store" not in worker:
+        raise RuntimeError("Worker lost private no-store")
+    bridge=(out/"bridge.mjs").read_text(encoding="utf-8")
+    if "? IS NULL OR document_id" in bridge:
+        raise RuntimeError("D1 paging still uses the OR predicate")
+    if "document_id>?" not in bridge:
+        raise RuntimeError("D1 keyset paging missing")
+    adapter=(out/"backend/sql_compat.py").read_text(encoding="utf-8")
+    for needle in ("legacy=True","try_sql_read","try_sql_count","try_sql_aggregate","try_sql_window"):
+        if needle not in adapter:
+            raise RuntimeError(f"Adapter read path missing: {needle}")
+    if not (out/"backend/indexed_read.py").is_file() or not (out/"public-cache.mjs").is_file():
+        raise RuntimeError("Indexed read helpers were not copied into the build")
     deploy=(out/"deploy.sh").read_text(encoding="utf-8")
     if "--message" not in deploy or "WORKERS_CI_COMMIT_SHA" not in deploy:
         raise RuntimeError("Deploy script does not stamp the git SHA")
