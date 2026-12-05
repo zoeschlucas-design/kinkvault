@@ -37,6 +37,10 @@ Owner is reconnecting the GitHub build to the intended kinkvault-cloud-preview W
 - Proposed tuning (not implemented or benchmarked): 480px WebP, quality 75, 30 records/page, 300px prefetch, 50-file batches, concurrency 2.
 - This documentation-only push records the requested scope and may trigger a connected Cloudflare build. No application code changed, no new tests run, deployment not verified.
 
+## Media performance implementation — first patch
+- 0ebac8a842872c5de24a91dbab31beb0d0b7e482: build-time source patch removes gallery hover/touch/focus detail and related prefetch, removes speculative original image downloads from API helper, adds asynchronous image decoding. Existing thumbnail preference and lazy loading preserved. Source archive inspected and patch read back; full build and runtime tests not run. Private media cache policy unchanged.
+- Remaining: thumbnail generation/backfill, missing-thumbnail fallback, safe caching, further query profiling and request deduplication. Deployment unverified.
+
 ## Next actions
 1. Verify keep-warm build and scheduled execution, measure cold-start latency; verify Cloudflare build/deployment logs and deployed revision, including reported container upload timeout.
 2. Confirm startup splash fix in production and measure initial load and feed/media latency.
