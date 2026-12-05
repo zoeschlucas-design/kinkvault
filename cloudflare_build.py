@@ -170,6 +170,17 @@ export default {
         }
       })
     ));
+    // Exercise the actual application health route, without bypassing auth.
+    ctx.waitUntil((async () => {
+      try {
+        const response = await original.fetch.call(original,
+          new Request('https://kinkvault.online/api/health'), env, ctx);
+        await response.arrayBuffer();
+        if (!response.ok) console.warn('Backend warm health status:', response.status);
+      } catch (error) {
+        console.warn('Backend warm probe failed:', String(error));
+      }
+    })());
     if (typeof original.scheduled === 'function') {
       return original.scheduled.call(original, event, env, ctx);
     }
@@ -201,6 +212,8 @@ def run(*args,cwd=OUT,env=None):
 
 def build():
     prepare()
+    run("node","--check","worker.mjs")
+    run("node","--check","warm-worker.mjs")
     run("npm","install","--no-audit","--no-fund")
     overlay=os.environ.get("KV_OVERLAY_D1_ID")
     if not overlay:
