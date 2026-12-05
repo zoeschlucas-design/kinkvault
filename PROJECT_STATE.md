@@ -26,6 +26,9 @@ GitHub returned no push workflow runs or combined status entries for a79ac70. No
 ## Audit follow-up (owner approved all findings)
 Owner supplied Cloudflare audit: version 36, ~20k requests, zero reported Worker errors, p99 wall 1.7–3.75s, avatar ~1.96 MB. Remaining: avatar derivatives/backfill, polling/bootstrap, safe media caching, health traffic reduction, query profiling/indexes, queue concurrency testing, www routing, R2 access, TLS, asset compression/code splitting. Do not fake health or cache private data. Account-level changes not applied; source archive inspection needed for application changes. No full build or runtime test performed for latest commit.
 
+## Latest deployment retry
+Owner is reconnecting the GitHub build to the intended kinkvault-cloud-preview Worker after a container namespace conflict in the cloud-developer build. Docker build and registry upload were reported successful; deployment failed. This documentation-only commit requests a fresh build without changing application code or infrastructure. Correct Worker connection and successful deployment remain unverified.
+
 ## Next actions
 1. Verify keep-warm build and scheduled execution, measure cold-start latency; verify Cloudflare build/deployment logs and deployed revision, including reported container upload timeout.
 2. Confirm startup splash fix in production and measure initial load and feed/media latency.
