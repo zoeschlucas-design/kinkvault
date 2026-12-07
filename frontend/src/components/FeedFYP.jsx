@@ -10,53 +10,81 @@ const PAGE = 8;
 
 export default function FeedFYP({ mediaType = "", following = false }) {
   const { user } = useAuth();
+  return <FeedSession key={JSON.stringify([user?.id, mediaType, following])}
+    mediaType={mediaType} following={following} user={user} />;
+}
+
+function FeedSession({ mediaType, following, user }) {
   const nav = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(false);
+  const [pageError, setPageError] = useState(false);
+  const [initialAttempt, setInitialAttempt] = useState(0);
   const [muted, setMuted] = useState(true);
   const [active, setActive] = useState(0);
   const scrollRef = useRef(null);
   const seenRef = useRef(new Set());
 
-  const fetchBatch = useCallback(async (reset) => {
-    const exclude = reset ? "" : Array.from(seenRef.current).slice(-200).join(",");
-    const { data } = await api.get("/feed", { params: { exclude, limit: PAGE, media_type: mediaType, following } });
+  const sessionRef = useRef(null);
+  const pageRequestRef = useRef(null);
+
+  const fetchBatch = useCallback(async (exclude, signal) => {
+    const { data } = await api.get("/feed", {
+      params: { exclude, limit: PAGE, media_type: mediaType, following },
+      signal,
+    });
+    if (!Array.isArray(data)) throw new Error("Invalid feed response");
     return data;
   }, [mediaType, following]);
 
   useEffect(() => {
-    let alive = true;
+    const session = new AbortController();
+    sessionRef.current = session;
     setLoading(true);
-    seenRef.current = new Set();
-    fetchBatch(true).then((data) => {
-      if (!alive) return;
-      data.forEach((d) => seenRef.current.add(d.id));
+    setPageError(false);
+    fetchBatch("", session.signal).then((data) => {
+      if (session.signal.aborted) return;
+      seenRef.current = new Set(data.map((item) => item.id));
       setItems(data);
       setHasMore(data.length === PAGE);
-      setActive(0);
-    }).finally(() => alive && setLoading(false));
-    return () => { alive = false; };
-  }, [fetchBatch]);
+    }).catch(() => {
+      if (!session.signal.aborted) setPageError(true);
+    }).finally(() => {
+      if (!session.signal.aborted) setLoading(false);
+    });
+    return () => session.abort();
+  }, [fetchBatch, initialAttempt]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
+    const session = sessionRef.current;
+    if (!session || session.signal.aborted || loading || !hasMore || pageRequestRef.current) return;
+    pageRequestRef.current = session;
     setLoadingMore(true);
+    setPageError(false);
     try {
-      const data = await fetchBatch(false);
-      const fresh = data.filter((d) => !seenRef.current.has(d.id));
-      fresh.forEach((d) => seenRef.current.add(d.id));
+      const exclude = Array.from(seenRef.current).slice(-200).join(",");
+      const data = await fetchBatch(exclude, session.signal);
+      if (session.signal.aborted) return;
+      const fresh = data.filter((item) => {
+        if (seenRef.current.has(item.id)) return false;
+        seenRef.current.add(item.id);
+        return true;
+      });
       setItems((prev) => [...prev, ...fresh]);
       setHasMore(data.length === PAGE && fresh.length > 0);
+    } catch {
+      if (!session.signal.aborted) setPageError(true);
     } finally {
-      setLoadingMore(false);
+      pageRequestRef.current = null;
+      if (!session.signal.aborted) setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, fetchBatch]);
+  }, [loading, hasMore, fetchBatch]);
 
   useEffect(() => {
-    if (active >= items.length - 3) loadMore();
-  }, [active, items.length, loadMore]);
+    if (!pageError && items.length && active >= items.length - 3) loadMore();
+  }, [active, items.length, loadMore, pageError]);
 
   const like = async (item, idx) => {
     if (!user) return nav("/login");
@@ -85,6 +113,15 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   };
 
   if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
+
+  if (pageError && !items.length) return (
+    <div className="flex flex-col items-center justify-center h-[calc(100dvh-3.25rem)] gap-4">
+      <p role="status">The feed couldn’t load.</p>
+      <button type="button" className="text-blue-600 underline" onClick={() => setInitialAttempt((n) => n + 1)}>
+        Retry feed
+      </button>
+    </div>
+  );
 
   if (items.length === 0) return (
     <div className="flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
@@ -115,6 +152,13 @@ export default function FeedFYP({ mediaType = "", following = false }) {
           onViewed={() => onViewed(i)}
         />
       ))}
+      {pageError && (
+        <div className="flex h-16 snap-end items-center justify-center">
+          <button type="button" className="text-white underline" onClick={loadMore}>
+            Retry loading more
+          </button>
+        </div>
+      )}
       {loadingMore && (
         <div className="h-16 flex items-center justify-center"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
       )}
