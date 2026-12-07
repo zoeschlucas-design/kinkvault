@@ -678,8 +678,9 @@ def verify(out):
     if not (out/"backend/sql_mirror.py").is_file() or not (out/"sql-mirror.mjs").is_file():
         raise RuntimeError("SQL mirror files were not copied")
     generated=config("00000000-0000-4000-8000-000000000001")
-    if any(item.get("binding")=="SQL" for item in generated["d1_databases"]):
-        raise RuntimeError("Production config must not bind kinkvault-sql")
+    sql=[item for item in generated["d1_databases"] if item.get("binding")=="SQL"]
+    if sql!=[{"binding":"SQL","database_name":"kinkvault-sql","database_id":"c31d8612-6372-4762-a14d-39aa6abd3d38"}]:
+        raise RuntimeError("Production config must bind kinkvault-sql as SQL")
     if "SQL_DUAL_WRITE" in generated["vars"]:
         raise RuntimeError("Dual-write flag must stay unset in the generated config")
 
@@ -694,7 +695,7 @@ def config(overlay):
         "containers":[{"class_name":"Backend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1}],
         "durable_objects":{"bindings":[{"name":"BACKEND","class_name":"Backend"}]},
         "migrations":[{"tag":"v1","new_sqlite_classes":["Backend"]}],
-        "d1_databases":[{"binding":"RECOVERED","database_name":"kinkvault-recovery-dec02","database_id":BASE},{"binding":"PREVIEW","database_name":"kinkvault-preview-edits-dec04","database_id":overlay}],
+        "d1_databases":[{"binding":"RECOVERED","database_name":"kinkvault-recovery-dec02","database_id":BASE},{"binding":"PREVIEW","database_name":"kinkvault-preview-edits-dec04","database_id":overlay},{"binding":"SQL","database_name":"kinkvault-sql","database_id":"c31d8612-6372-4762-a14d-39aa6abd3d38"}],
         "r2_buckets":[{"binding":"BUCKET","bucket_name":"kinkvault"}],
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
