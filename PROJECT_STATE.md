@@ -1,5 +1,21 @@
 # KinkVault — project state
 
+## Home feed direct SQL read
+
+This change is prepared for review. The production release and index migration are pending Lucas’s approval.
+
+`GET /api/feed` can select up to 600 recent, 300 popular, and 300 taste-matching public posts from `kinkvault-sql`. The existing scorer, weighted sampling, author diversification, and response serializer are shared by both paths. The new candidate mix can surface a different set of posts. Likes and watch history keep their existing collection readers. Explore and the KSI recommendation route are outside this change.
+
+After ranking, the feed loads at most 20 complete documents. `PREVIEW` is the live write store and its edits and tombstones take priority over the immutable `RECOVERED` catalog. The feed reapplies visibility and request filters to these documents because the relational mirror can lag. Existing member block filtering still runs during response assembly.
+
+The Worker build defaults `SQL_FEED_DIRECT` to `1`. It only takes effect while `SQL_READ_COLLECTIONS` includes `media`. A failed direct read falls back to the existing feed. For rollback, set `SQL_FEED_DIRECT=off` as a Workers Builds environment variable and redeploy, or roll back the Worker version.
+
+Before merging, apply [005_feed_read_indexes.sql](migrations/sql/005_feed_read_indexes.sql) once to `kinkvault-sql` after Lucas approves. It creates three idempotent indexes on public recent media, public popular media, and media taste tags. After the merge, check the Workers Builds result and the live `X-KinkVault-Revision`, then smoke-test `/`, `/api/health`, `/api/feed`, and `/api/media`. Measure warm and cold feed requests for a guest and a signed-in member.
+
+Local verification covered SQLite index usage, feed filters, rollback configuration, overlay edits and tombstones, and matching seeded rankings for identical ordered candidates. On a synthetic catalog of 14,000 posts, candidate selection took roughly 4 ms with the direct query and 10–13 ms with indexed snapshot payload reads. The comparison excludes Cloudflare network calls, auth, and full request latency.
+
+The [conversion plan](https://github.com/zoeschlucas-design/kinkvault/pull/5) still governs the remaining collection cutovers. Start with shadow comparisons of public reads and serve the existing results while measuring mismatches. Keep the live write store, immutable catalog, and staging database in place.
+
 ## Backend read recovery
 
 The live diagnostics identified an `AttributeError` at `RemoteStore._ensure_from_sql`. A fresh native adapter reproduced that failure for media and a `TypeError` for JSON-backed settings. `SQLStore.__getattr__` interprets unknown names as collections, so the lazy `hasattr` check treated the missing `load_mode` attribute as already initialized. The build now initializes that map in `RemoteStore.__init__`. Regression coverage exercises cold SQL media and JSON settings reads through the generated adapter. Deployment is pending approval.
@@ -9,6 +25,7 @@ The live diagnostics identified an `AttributeError` at `RemoteStore._ensure_from
 The live revision `bbbac209` returned 500 for feed, media, popular tags, theme, and announcement while health returned 200. A diagnostics-only draft adds a single Worker error line for an unhandled failure on those five GET routes. It records the fixed route, exception class, up to three application stack locations, and the fixed bridge operation and status if available. The client receives the same generic 500 without the internal diagnostic header. The patch logs no exception messages, request headers, query strings, document IDs, or payloads.
 
 The draft is separate from the feed work. Production rollout requires Lucas’s approval. Once deployed, reproduce one failure and find `KinkVault backend read failed` in Worker Observability. Set the Worker variable `KV_READ_DIAGNOSTICS=off` or roll back the Worker revision to silence these events.
+
 
 Updated: 2026-12-07.
 
