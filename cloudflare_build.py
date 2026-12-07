@@ -498,6 +498,23 @@ def _install_sql_shadow(out):
     replace_once(out / "backend/remote_store.py",
         "        if prior is not None and revision > prior:",
         "        if self.load_mode.get(c)=='json' and prior is not None and revision > prior:")
+    replace_once(out / "backend/remote_store.py",
+        """        if sql_on:
+            self._ensure_from_sql(c,revision)
+            return
+        prior=self.loaded.pop(c,None)""",
+        """        if sql_on and c=='site_settings':
+            self._ensure_from_json(c,revision)
+            self.site_settings_shadow.select_verified()
+            return
+        if sql_on:
+            self._ensure_from_sql(c,revision)
+            return
+        self._ensure_from_json(c,revision)
+
+    def _ensure_from_json(self,c,revision):
+        if self.loaded.get(c)==revision and self.load_mode.get(c)=='json':return
+        prior=self.loaded.pop(c,None)""")
     replace_once(out / "backend/server.py",
         """async def health():
     result = await db.command("ping")
@@ -506,8 +523,18 @@ def _install_sql_shadow(out):
     result = await db.command("ping")
     if os.environ.get("KV_CLOUD_PREVIEW") == "1":
         shadow_status = store.site_settings_shadow.status()
-        response.headers["Server-Timing"] = f'site-settings-shadow;desc="{shadow_status}"'
+        site_settings_source = store.load_mode.get("site_settings", "pending")
+        response.headers["Server-Timing"] = (
+            f'site-settings-shadow;desc="{shadow_status}", '
+            f'site-settings-source;desc="{site_settings_source}"'
+        )
 """)
+    replace_once(out / "backend/remote_store.py",
+        "                    db.commit();return result",
+        """                    db.commit()
+                    if changes and self.name=='site_settings':
+                        self.store.load_mode[self.name]='json'
+                    return result""")
     shutil.copy(ROOT / "cloudflare" / "sql_shadow.py", out / "backend" / "sql_shadow.py")
 
 
@@ -951,8 +978,8 @@ def verify(out):
         raise RuntimeError("Production config must bind kinkvault-sql as SQL")
     if "SQL_DUAL_WRITE" in generated["vars"]:
         raise RuntimeError("Dual-write flag must stay unset in the generated config")
-    if "SQL_READ_COLLECTIONS" not in os.environ and generated["vars"].get("SQL_READ_COLLECTIONS")!="media":
-        raise RuntimeError("Deployed config must enable SQL reads for media only")
+    if "SQL_READ_COLLECTIONS" not in os.environ and generated["vars"].get("SQL_READ_COLLECTIONS")!="media,site_settings":
+        raise RuntimeError("Deployed config must enable media and guarded site settings reads by default")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
@@ -970,7 +997,7 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":os.environ.get("SQL_READ_COLLECTIONS", "media"),"SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1"),"SQL_SHADOW_COLLECTIONS":os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings")},
+        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":os.environ.get("SQL_READ_COLLECTIONS", "media,site_settings"),"SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1"),"SQL_SHADOW_COLLECTIONS":os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings")},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
         # is empty on purpose: routes, cron, and production data bindings stay

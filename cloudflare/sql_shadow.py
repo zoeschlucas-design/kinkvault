@@ -4,6 +4,8 @@ import os
 import threading
 import time
 
+from sql_read import payloads_from_page
+
 
 LIMIT = 100
 INTERVAL = 60
@@ -43,6 +45,7 @@ class SiteSettingsShadow:
         self.store = store
         self.next_check = 0
         self.last_check = None
+        self.next_switch = 0
 
     def status(self):
         result = self.last_check
@@ -63,15 +66,43 @@ class SiteSettingsShadow:
         if now < self.next_check:
             return
         self.next_check = now + INTERVAL
+        snapshot = self._snapshot()
+        revision = self.store.loaded['site_settings']
+        threading.Thread(target=self._compare, args=(snapshot, revision), daemon=True,
+                         name='site-settings-shadow').start()
+
+    def _snapshot(self):
         with self.store.connect() as conn:
-            snapshot = conn.execute(
+            return conn.execute(
                 "SELECT document_id, payload FROM kv_snapshot_documents "
                 "WHERE collection = 'site_settings' ORDER BY document_id LIMIT ?",
                 (LIMIT + 1,),
             ).fetchall()
-        revision = self.store.loaded['site_settings']
-        threading.Thread(target=self._compare, args=(snapshot, revision), daemon=True,
-                         name='site-settings-shadow').start()
+
+    def select_verified(self):
+        """Use the SQL copy only when it reconstructs the current snapshot exactly."""
+        now = time.monotonic()
+        if now < self.next_switch:
+            return
+        self.next_switch = now + INTERVAL
+        try:
+            rows = self.store.bridge.call('sql-shadow-site-settings', {})['rows']
+            result = compare_site_settings(self._snapshot(), rows)
+            if not result['checked'] or result['mismatches']:
+                return
+            payloads = payloads_from_page({'rows': rows}, 'site_settings')
+            with self.store.connect() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                conn.execute("DELETE FROM kv_snapshot_documents WHERE collection='site_settings'")
+                conn.executemany(
+                    "INSERT INTO kv_snapshot_documents VALUES ('site_settings',?,?)",
+                    [(row['id'], row['payload']) for row in payloads],
+                )
+            self.store.load_mode['site_settings'] = 'sql'
+            self.next_switch = 0
+        except Exception:
+            # A SQL request or comparison failure leaves the existing snapshot in use.
+            return
 
     def _compare(self, snapshot, revision):
         try:

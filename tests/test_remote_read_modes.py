@@ -24,8 +24,13 @@ def test_cold_sql_and_json_reads(tmp_path, monkeypatch):
 
     class Bridge:
         revision = 0
+        settings_payload = '{"text":"different"}'
 
         def call(self, action, data):
+            if action == 'sql-shadow-site-settings':
+                return {'rows': [{
+                    'id': codec.dumps('announcement'), 'body_json': self.settings_payload,
+                }]}
             calls.append((action, data['collection']))
             if action == 'revision':
                 return {'revision': self.revision}
@@ -56,7 +61,11 @@ def test_cold_sql_and_json_reads(tmp_path, monkeypatch):
     assert set(calls) == {('revision', 'media'), ('revision', 'site_settings')}
 
     monkeypatch.setenv('SQL_READ_COLLECTIONS', 'media,site_settings')
-    assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'sql fixture'
+    assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'fixture'
+    assert store.load_mode['site_settings'] == 'json'
+    bridge.settings_payload = '{"text":"fixture"}'
+    store.site_settings_shadow.next_switch = 0
+    assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'fixture'
     assert store.load_mode['site_settings'] == 'sql'
     bridge.revision = 1
     monkeypatch.setenv('SQL_READ_COLLECTIONS', 'media')
