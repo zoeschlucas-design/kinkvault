@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Production read diagnostics
+
+The live revision `bbbac209` returned 500 for feed, media, popular tags, theme, and announcement while health returned 200. A diagnostics-only draft adds a single Worker error line for an unhandled failure on those five GET routes. It records the fixed route, exception class, up to three application stack locations, and the fixed bridge operation and status if available. The client receives the same generic 500 without the internal diagnostic header. The patch logs no exception messages, request headers, query strings, document IDs, or payloads.
+
+The draft is separate from the feed work. Production rollout requires Lucas’s approval. Once deployed, reproduce one failure and find `KinkVault backend read failed` in Worker Observability. Set the Worker variable `KV_READ_DIAGNOSTICS=off` or roll back the Worker revision to silence these events.
+
 Updated: 2026-12-07.
 
 ## Stage 1 SQL read cutover (media)
