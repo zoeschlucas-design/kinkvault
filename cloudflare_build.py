@@ -455,6 +455,51 @@ export default {async fetch(req,env){""")
     _install_sql_mirror(out)
     _install_sql_feed(out)
     _install_read_diagnostics(out)
+    _install_sql_shadow(out)
+
+def _install_sql_shadow(out):
+    replace_once(out / "worker.mjs",
+        "SQL_FEED_DIRECT:env.SQL_FEED_DIRECT||'',KV_BRIDGE_URL:",
+        "SQL_FEED_DIRECT:env.SQL_FEED_DIRECT||'',SQL_SHADOW_COLLECTIONS:env.SQL_SHADOW_COLLECTIONS||'',KV_BRIDGE_URL:")
+    replace_once(out / "bridge.mjs",
+        " if(path==='feed-candidates')",
+        """ if(path==='sql-shadow-site-settings'){
+  const result=await env.SQL.prepare('SELECT id, body_json FROM site_settings ORDER BY id LIMIT 101').all();
+  return json({rows:result.results});
+ }
+ if(path==='sql-shadow-result'){
+  const {checked,mismatches,errors}=data;
+  if(!Number.isInteger(checked)||checked<0||checked>200||
+     !Number.isInteger(mismatches)||mismatches<0||mismatches>checked||![0,1].includes(errors)){
+   return json({error:'invalid shadow counters'},400);
+  }
+  console.info('KinkVault SQL shadow',JSON.stringify({collection:'site_settings',checked,mismatches,errors}));
+  return json({ok:true});
+ }
+ if(path==='feed-candidates')""")
+    replace_once(out / "backend/remote_store.py",
+        "        self.load_mode={}",
+        """        self.load_mode={}
+        from sql_shadow import SiteSettingsShadow
+        self.site_settings_shadow=SiteSettingsShadow(self)""")
+    replace_once(out / "backend/remote_store.py",
+        "timeout=(2,5) if action.startswith('feed-') else (15,120)",
+        "timeout=(2,5) if action.startswith(('feed-', 'sql-shadow-')) else (15,120)")
+    replace_once(out / "backend/remote_store.py",
+        """            self.store.ensure(self.name)
+            return super()._load(q)""",
+        """            self.store.ensure(self.name)
+            if self.name=='site_settings' and self.store.load_mode.get(self.name)=='json':
+                try:
+                    self.store.site_settings_shadow.maybe_start()
+                except Exception:
+                    pass
+            return super()._load(q)""")
+    replace_once(out / "backend/remote_store.py",
+        "        if prior is not None and revision > prior:",
+        "        if self.load_mode.get(c)=='json' and prior is not None and revision > prior:")
+    shutil.copy(ROOT / "cloudflare" / "sql_shadow.py", out / "backend" / "sql_shadow.py")
+
 
 def _install_sql_feed(out):
     replace_once(out / "worker.mjs",
@@ -658,7 +703,7 @@ from sql_compat import Cursor, project, matches, validate_filter
             count=0;after=None
             while True:
                 page=self.bridge.call('sql-read',{'collection':c,'after':after,'limit':50})
-                rows=payloads_from_page(page)
+                rows=payloads_from_page(page,c)
                 if not rows:break
                 for row in rows:
                     payload=row['payload']
@@ -896,7 +941,7 @@ def verify(out):
         raise RuntimeError("Production config must bind kinkvault-sql as SQL")
     if "SQL_DUAL_WRITE" in generated["vars"]:
         raise RuntimeError("Dual-write flag must stay unset in the generated config")
-    if generated["vars"].get("SQL_READ_COLLECTIONS")!="media":
+    if "SQL_READ_COLLECTIONS" not in os.environ and generated["vars"].get("SQL_READ_COLLECTIONS")!="media":
         raise RuntimeError("Deployed config must enable SQL reads for media only")
 
 def config(overlay):
@@ -915,7 +960,7 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":"media","SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1")},
+        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":os.environ.get("SQL_READ_COLLECTIONS", "media"),"SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1"),"SQL_SHADOW_COLLECTIONS":os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings")},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
         # is empty on purpose: routes, cron, and production data bindings stay

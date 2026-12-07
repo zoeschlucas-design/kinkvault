@@ -23,11 +23,17 @@ def test_cold_sql_and_json_reads(tmp_path, monkeypatch):
     calls = []
 
     class Bridge:
+        revision = 0
+
         def call(self, action, data):
             calls.append((action, data['collection']))
             if action == 'revision':
-                return {'revision': 0}
+                return {'revision': self.revision}
             if action == 'sql-read':
+                if data['collection'] == 'site_settings':
+                    return {'rows': [] if data['after'] else [{
+                        'id': codec.dumps('announcement'), 'body_json': '{"text":"sql fixture"}',
+                    }]}
                 return {'rows': [] if data['after'] else [{'id': codec.dumps(media_id), 'title': 'fixture'}]}
             if action == 'base':
                 return {'expected': 1, 'rows': [] if data['after'] else [{
@@ -39,7 +45,8 @@ def test_cold_sql_and_json_reads(tmp_path, monkeypatch):
             raise AssertionError(action)
 
     monkeypatch.setenv('SQL_READ_COLLECTIONS', 'media')
-    store = remote(tmp_path / 'snapshot.sqlite', bridge=Bridge(), codec=codec)
+    bridge = Bridge()
+    store = remote(tmp_path / 'snapshot.sqlite', bridge=bridge, codec=codec)
     assert store.media.find_one({'_id': media_id})['title'] == 'fixture'
     assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'fixture'
     assert store.load_mode == {'media': 'sql', 'site_settings': 'json'}
@@ -47,3 +54,11 @@ def test_cold_sql_and_json_reads(tmp_path, monkeypatch):
     assert store.media.find_one({'_id': media_id})['title'] == 'fixture'
     assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'fixture'
     assert set(calls) == {('revision', 'media'), ('revision', 'site_settings')}
+
+    monkeypatch.setenv('SQL_READ_COLLECTIONS', 'media,site_settings')
+    assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'sql fixture'
+    assert store.load_mode['site_settings'] == 'sql'
+    bridge.revision = 1
+    monkeypatch.setenv('SQL_READ_COLLECTIONS', 'media')
+    assert store.site_settings.find_one({'_id': 'announcement'})['text'] == 'fixture'
+    assert store.load_mode['site_settings'] == 'json'

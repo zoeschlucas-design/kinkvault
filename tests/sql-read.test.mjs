@@ -74,3 +74,21 @@ const none = await applySqlRead(empty, {collection: 'media'});
 assert.deepEqual(none, {rows: [], tags: [], assets: [], people: [], blobs: []});
 
 console.log('sql-read checks ok');
+
+const settingsStatements = [];
+const settings = {
+  SQL: {
+    prepare(sql) {
+      return {bind(...params) {
+        settingsStatements.push({sql, params});
+        return {async all() { return {results: [{id: '"theme"', body_json: '{}'}]}; }};
+      }};
+    },
+  },
+};
+const settingsPage = await applySqlRead(settings, {collection: 'site_settings', after: '"announcement"', limit: 2});
+assert.deepEqual(settingsPage.rows, [{id: '"theme"', body_json: '{}'}]);
+assert.deepEqual(settingsStatements, [{
+  sql: 'SELECT id, body_json FROM site_settings WHERE id > ? ORDER BY id LIMIT ?',
+  params: ['"announcement"', 2],
+}]);

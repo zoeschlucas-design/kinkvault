@@ -1,4 +1,4 @@
-"""Read media documents back from kinkvault-sql.
+"""Read supported documents back from kinkvault-sql.
 
 Media is keyed by `id`, the canonical adapter document id. Tables such as
 story_likes are keyed by something else and keep the id in `doc_id`. A
@@ -8,8 +8,8 @@ are joined.
 
 `SQL_READ_COLLECTIONS` uses the same values as `SQL_DUAL_WRITE`: unset,
 empty, `off`, `0`, `false`, and `none` select no collection. Names are
-comma-separated. Only `media` is wired. Any other name stays on the JSON
-snapshot, which is also what a cleared flag does.
+comma-separated. Media and site settings are supported. A cleared flag
+keeps every collection on the JSON snapshot.
 """
 import logging
 import os
@@ -18,7 +18,7 @@ from extended_json import dumps, join_payload, loads
 from sql_mirror import SPECS, _RENAMES
 
 _LOG = logging.getLogger('sql_read')
-IMPLEMENTED = frozenset({'media'})
+IMPLEMENTED = frozenset({'media', 'site_settings'})
 _WARNED = set()
 
 _OFF = frozenset(('', '0', 'off', 'false', 'none'))
@@ -44,13 +44,27 @@ def read_enabled(collection, raw=None):
     return True
 
 
-def payloads_from_page(page):
+def payloads_from_page(page, collection='media'):
     """Bridge page -> snapshot rows `{id, payload}`.
 
     `id` is the relational primary key. `payload` is canonical extended JSON.
     """
     if not isinstance(page, dict):
         raise TypeError('page')
+    if collection == 'site_settings':
+        out = []
+        for row in page['rows']:
+            doc_id = row['id']
+            doc = loads(row['body_json'])
+            if not isinstance(doc, dict) or '_id' in doc:
+                raise ValueError('invalid site settings row')
+            doc['_id'] = loads(doc_id)
+            if dumps(doc['_id']) != doc_id:
+                raise ValueError('id')
+            out.append({'id': doc_id, 'payload': dumps(doc)})
+        return out
+    if collection != 'media':
+        raise ValueError('collection')
     tags = _group(page.get('tags') or [], 'media_id')
     assets = _group(page.get('assets') or [], 'media_id')
     people = _group(page.get('people') or [], 'media_id')
