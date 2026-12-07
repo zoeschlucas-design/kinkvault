@@ -61,13 +61,17 @@ python3 scripts/sql_backfill.py --collection notifications --once
 
 After the overlay pass, each collection (except ephemeral `upload_sessions` / `upload_chunks`) gets a row in `sql_migration_audit` with counts and a checksum of sorted `document_id || source_sha256` lines from merged JSON. Junction table counts are compared to array lengths in JSON. Failures land in `sql_migration_mismatch` with **document id and field name only** — no payloads, emails, or credential columns.
 
+## Transport
+
+When `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, remote reads and writes use the D1 HTTP API. The token is read from the environment and is not printed. Writes are sent as parameterized batches. The verify phase reads checksum rows back through the same connection (`fetchall`). If the token is unset, the script uses `npx wrangler d1 execute` instead.
+
 ## Logging
 
-The operator script and backfill module do not print `password_hash`, `google_sub`, `token_hash`, or push key material. Wrangler errors are passed through a redaction helper.
+The operator script and backfill module do not print `password_hash`, `google_sub`, `token_hash`, push key material, or the API token. Wrangler and HTTP errors are passed through a redaction helper.
 
 ## Rollback
 
-- Reads: unaffected (still on the adapter).
+- Reads: media follows `SQL_READ_COLLECTIONS`. `off` (or empty) loads that collection from the JSON snapshot again. Other collections stay on JSON either way.
 - SQL: delete the collection’s rows on `kinkvault-sql`, or Time Travel restore the bookmark taken before backfill.
 - Re-run: idempotent upserts and checkpoint resume.
 
