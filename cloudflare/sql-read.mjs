@@ -73,9 +73,9 @@ export async function applySqlRead(env, data) {
     if (!row || typeof row.id !== 'string' || !row.id) throw new Error('id');
     return row.id;
   });
-  for (const query of childSql(ids)) {
-    const result = await env.SQL.prepare(query.sql).bind(...query.params).all();
-    out[query.key] = (result && result.results) || [];
-  }
+  await Promise.all(childSql(ids).map(async ({key, sql, params}) => {
+    const result = await env.SQL.prepare(sql).bind(...params).all();
+    out[key] = (result && result.results) || [];
+  }));
   return out;
 }
