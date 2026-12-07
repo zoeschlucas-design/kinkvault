@@ -452,6 +452,45 @@ export default {async fetch(req,env){""")
         """   const r=await proxyBackend(env,new Request(req,{headers:h}));
 """)
     _install_ksi(out)
+    _install_sql_mirror(out)
+
+def _install_sql_mirror(out):
+    # Flag defaults to empty. The generated Wrangler config does not set it
+    # and does not add a SQL binding, so a deploy of this tree does not
+    # attach kinkvault-sql or turn a collection on.
+    replace_once(out / "worker.mjs",
+        "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',KV_BRIDGE_URL:",
+        "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',SQL_DUAL_WRITE:env.SQL_DUAL_WRITE||'',KV_BRIDGE_URL:")
+    replace_once(out / "bridge.mjs",
+        "import expected from './expected.json' with {type:'json'};",
+        "import expected from './expected.json' with {type:'json'};\nimport {applyMirror} from './sql-mirror.mjs';")
+    replace_once(out / "bridge.mjs",
+        " const data=await req.json();const c=data.collection;\n",
+        """ const data=await req.json();const c=data.collection;
+ if(path==='sql-mirror'){
+  try{await applyMirror(env,data);return json({ok:true});}
+  catch{return json({ok:false},500);}
+ }
+""")
+    replace_once(out / "backend/remote_store.py",
+        """                        for batch in batches:
+                            response=self.store.bridge.call('commit',{'collection':self.name,'revision':self.store.loaded[self.name],'operation':uuid.uuid4().hex,'changes':batch})
+                            if response['revision']!=self.store.loaded[self.name]+1:raise RuntimeError('Unexpected revision')
+                            self.store.loaded[self.name]=response['revision']
+""",
+        """                        for batch in batches:
+                            operation=uuid.uuid4().hex
+                            response=self.store.bridge.call('commit',{'collection':self.name,'revision':self.store.loaded[self.name],'operation':operation,'changes':batch})
+                            if response['revision']!=self.store.loaded[self.name]+1:raise RuntimeError('Unexpected revision')
+                            self.store.loaded[self.name]=response['revision']
+                            try:
+                                from sql_mirror import schedule
+                                schedule(self.name,operation,batch)
+                            except Exception:
+                                import logging
+                                logging.getLogger('sql_mirror').warning('sql mirror schedule failed collection=%s',self.name)
+""")
+
 
 def _install_ksi(out):
     import importlib.util
@@ -547,8 +586,9 @@ fi
 exec npx wrangler deploy --keep-vars --message "$message"
 """, encoding="utf-8")
     os.chmod(OUT / "deploy.sh", 0o755)
-    for name in ("indexed_read.py", "hot_sql.py"):
+    for name in ("indexed_read.py", "hot_sql.py", "extended_json.py", "sql_mirror.py"):
         shutil.copy(ROOT / "cloudflare" / name, OUT / "backend" / name)
+    shutil.copy(ROOT / "cloudflare" / "sql-mirror.mjs", OUT / "sql-mirror.mjs")
     shutil.copy(ROOT / "cloudflare" / "public-cache.mjs", OUT / "public-cache.mjs")
     verify(OUT)
 
@@ -628,6 +668,20 @@ def verify(out):
         raise RuntimeError("KSI responses must not enter the shared public cache")
     if "try_sql_read" not in adapter or "class RecentMediaCursor" not in (out/"backend/remote_store.py").read_text(encoding="utf-8"):
         raise RuntimeError("Adapter read path missing")
+    remote=(out/"backend/remote_store.py").read_text(encoding="utf-8")
+    if "from sql_mirror import schedule" not in remote:
+        raise RuntimeError("SQL mirror is not scheduled after the preview commit")
+    if "SQL_DUAL_WRITE:env.SQL_DUAL_WRITE||''" not in (out/"worker.mjs").read_text(encoding="utf-8"):
+        raise RuntimeError("Dual-write flag must default to empty")
+    if "path==='sql-mirror'" not in bridge:
+        raise RuntimeError("SQL mirror route missing")
+    if not (out/"backend/sql_mirror.py").is_file() or not (out/"sql-mirror.mjs").is_file():
+        raise RuntimeError("SQL mirror files were not copied")
+    generated=config("00000000-0000-4000-8000-000000000001")
+    if any(item.get("binding")=="SQL" for item in generated["d1_databases"]):
+        raise RuntimeError("Production config must not bind kinkvault-sql")
+    if "SQL_DUAL_WRITE" in generated["vars"]:
+        raise RuntimeError("Dual-write flag must stay unset in the generated config")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
