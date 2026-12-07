@@ -523,6 +523,10 @@ def _install_sql_mirror(out):
  }
 """)
     replace_once(out / "backend/remote_store.py",
+        "        self.bridge=bridge or Bridge();self.loaded={}",
+        """        self.bridge=bridge or Bridge();self.loaded={}
+        self.load_mode={}""")
+    replace_once(out / "backend/remote_store.py",
         """    def ensure(self,c):
         revision=self.revision(c)
         if self.loaded.get(c)==revision:return
@@ -532,7 +536,6 @@ def _install_sql_mirror(out):
         revision=self.revision(c)
         from sql_read import read_enabled
         sql_on=read_enabled(c)
-        if not hasattr(self,'load_mode'):self.load_mode={}
         if self.loaded.get(c)==revision and self.load_mode.get(c)==('sql' if sql_on else 'json'):return
         if sql_on:
             self._ensure_from_sql(c,revision)
@@ -571,7 +574,6 @@ from sql_compat import Cursor, project, matches, validate_filter
     def _ensure_from_sql(self,c,revision):
         from sql_read import payloads_from_page
         self.loaded.pop(c,None)
-        if not hasattr(self,'load_mode'):self.load_mode={}
         self.load_mode.pop(c,None)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE');db.execute('DELETE FROM kv_snapshot_documents WHERE collection=?',(c,))
