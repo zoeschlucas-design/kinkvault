@@ -8,6 +8,12 @@ Stage 3 on `cursor/sql-dual-write-1076`. After a preview commit succeeds, `sql_m
 
 `python3 -m pytest tests/test_sql_mirror.py tests/test_extended_json.py`: 20 passed. `node tests/sql-mirror.test.mjs` passed. `python3 cloudflare_build.py --prepare-only` passed, including the check that the generated config has no `SQL` binding and no `SQL_DUAL_WRITE` var.
 
+## Stage 4 backfill (operator only, not run)
+
+PR branch `cursor/sql-backfill-d251` on `cloudflare-performance` (`0592a41`). Paged JSON→SQL merge: recovery first, preview overlay replaces or tombstones the same id. Code: `cloudflare/sql_backfill.py`, `scripts/sql_backfill.py`, checkpoint `migrations/sql/003_backfill_checkpoint.sql`. Row encoding reuses `sql_mirror`. Checksums and `sql_migration_audit` / `sql_migration_mismatch` (ids and field names only). Not cron, not HTTP, no live D1 backfill in agent runs. Runbook: `docs/sql-backfill-runbook.md`.
+
+`PATH="$HOME/.local/bin:$PATH" python3 -m pytest tests/test_sql_backfill.py tests/test_sql_mirror.py tests/test_extended_json.py`: 26 passed.
+
 ## Current focus
 Hybrid KSI retrieval on top of `0b930b1` (adapter indexed reads, PR #2). Branch: `cursor/ksi-hybrid-retrieval-ea25`. Production Worker remains `kinkvault-cloud-preview`. Do not merge and do not deploy until Lucas reviews the audit and the rollout. This change does not create a Vectorize index, does not run the embedding backfill, and does not call Workers AI.
 
