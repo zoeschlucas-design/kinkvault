@@ -1,6 +1,10 @@
 # KinkVault — project state
 
-Updated: 2026-12-05.
+Updated: 2026-12-07.
+
+## Relational schema (not applied)
+
+Stages 1–2 of the SQL conversion, on `cursor/sql-schema-codec-1076`. Empty tables for `kinkvault-sql` are in `migrations/sql/001_kinkvault_sql.sql`. The extended-JSON codec is `cloudflare/extended_json.py`. `python3 -m pytest tests/test_extended_json.py`: 12 passed. The file was applied to an in-memory SQLite only. It was not applied to D1. The Worker build does not load it, and the generated Wrangler config has no `SQL` binding. That binding waits for dual-write, because adding it now would change the deployed Worker. No flags, no deploy.
 
 ## Current focus
 Hybrid KSI retrieval on top of `0b930b1` (adapter indexed reads, PR #2). Branch: `cursor/ksi-hybrid-retrieval-ea25`. Production Worker remains `kinkvault-cloud-preview`. Do not merge and do not deploy until Lucas reviews the audit and the rollout. This change does not create a Vectorize index, does not run the embedding backfill, and does not call Workers AI.
