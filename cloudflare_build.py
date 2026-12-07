@@ -454,6 +454,7 @@ export default {async fetch(req,env){""")
     _install_ksi(out)
     _install_sql_mirror(out)
     _install_sql_feed(out)
+    _install_read_diagnostics(out)
 
 def _install_sql_feed(out):
     replace_once(out / "worker.mjs",
@@ -531,6 +532,52 @@ async def _rank_feed(cu, exclude_ids, limit, extra_query, direct=None):""")
     shutil.copy(ROOT / "cloudflare" / "sql-feed.mjs", out / "sql-feed.mjs")
 
 
+def _install_read_diagnostics(out):
+    replace_once(out / "backend/server.py",
+        """    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+""",
+        """    try:
+        response = await call_next(request)
+    except Exception as error:
+        if request.method != "GET" or path not in {
+            "/api/feed", "/api/media", "/api/announcement", "/api/site-theme", "/api/tags/popular"
+        }:
+            raise
+        import re
+        import traceback
+        frames = [
+            f"{module}:{frame.f_code.co_name}:{line}"
+            for frame, line in traceback.walk_tb(error.__traceback__)
+            if (module := frame.f_globals.get("__name__")) in {
+                "server", "remote_store", "sql_compat", "sql_read", "indexed_read", "hot_sql"
+            } and frame.f_code.co_name.isidentifier() and frame.f_code.co_name.isascii()
+        ]
+        kind = type(error).__name__
+        marker = kind if kind.isascii() and kind.isidentifier() else "Exception"
+        if type(error) is RuntimeError and error.args and isinstance(error.args[0], str):
+            bridge = re.fullmatch(r"D1 bridge (health|revision|base|overlay|sql-read) HTTP ([0-9]{3})", error.args[0])
+            if bridge:
+                marker += f" {bridge[1]}:{bridge[2]}"
+        marker = " ".join([marker, *frames[-3:]])
+        return StarletteResponse("Internal Server Error", status_code=500, media_type="text/plain",
+                                 headers={"X-KV-Internal-Read-Error": marker})
+    response.headers["X-Content-Type-Options"] = "nosniff"
+""")
+    replace_once(out / "worker.mjs",
+        "const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);return out;",
+        """const out=new Response(r.body,r);
+   const diagnostic=out.headers.get('X-KV-Internal-Read-Error');
+   out.headers.delete('X-KV-Internal-Read-Error');
+   if(env.KV_READ_DIAGNOSTICS!=='off'&&r.status===500&&
+      ['/api/feed','/api/media','/api/announcement','/api/site-theme','/api/tags/popular'].includes(path)&&
+      diagnostic&&/^[A-Za-z0-9_ :-]{1,400}$/.test(diagnostic)){
+    console.error('KinkVault backend read failed',path,diagnostic);
+   }
+   for(const [k,v] of Object.entries(sec))out.headers.set(k,v);return out;""")
+
+
+
 def _install_sql_mirror(out):
     # Dual-write stays out of wrangler vars (production sets that itself).
     # SQL_READ_COLLECTIONS is set to media in the generated config. An empty
@@ -554,6 +601,10 @@ def _install_sql_mirror(out):
  }
 """)
     replace_once(out / "backend/remote_store.py",
+        "        self.bridge=bridge or Bridge();self.loaded={}",
+        """        self.bridge=bridge or Bridge();self.loaded={}
+        self.load_mode={}""")
+    replace_once(out / "backend/remote_store.py",
         """    def ensure(self,c):
         revision=self.revision(c)
         if self.loaded.get(c)==revision:return
@@ -563,7 +614,6 @@ def _install_sql_mirror(out):
         revision=self.revision(c)
         from sql_read import read_enabled
         sql_on=read_enabled(c)
-        if not hasattr(self,'load_mode'):self.load_mode={}
         if self.loaded.get(c)==revision and self.load_mode.get(c)==('sql' if sql_on else 'json'):return
         if sql_on:
             self._ensure_from_sql(c,revision)
@@ -602,7 +652,6 @@ from sql_compat import Cursor, project, matches, validate_filter
     def _ensure_from_sql(self,c,revision):
         from sql_read import payloads_from_page
         self.loaded.pop(c,None)
-        if not hasattr(self,'load_mode'):self.load_mode={}
         self.load_mode.pop(c,None)
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE');db.execute('DELETE FROM kv_snapshot_documents WHERE collection=?',(c,))
