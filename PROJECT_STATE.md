@@ -2,9 +2,11 @@
 
 Updated: 2026-12-07.
 
-## Relational schema (not applied)
+## Relational dual-write (flags off, not deployed)
 
-Stages 1–2 of the SQL conversion, on `cursor/sql-schema-codec-1076`. Empty tables for `kinkvault-sql` are in `migrations/sql/001_kinkvault_sql.sql`. The extended-JSON codec is `cloudflare/extended_json.py`. `python3 -m pytest tests/test_extended_json.py`: 12 passed. The file was applied to an in-memory SQLite only. It was not applied to D1. The Worker build does not load it, and the generated Wrangler config has no `SQL` binding. That binding waits for dual-write, because adding it now would change the deployed Worker. No flags, no deploy.
+Stage 3 on `cursor/sql-dual-write-1076`. After a preview commit succeeds, `sql_mirror.schedule` may mirror that batch. `SQL_DUAL_WRITE` defaults to empty, so no collection is mirrored. The variable is not in the generated Wrangler config, and that config does not bind `kinkvault-sql`. A mirror error or the 5 second background timeout is a log line and a counter. It does not fail or delay the member response. Logs are collection, operation id, exception class, and the counter. Reads, the anonymous cache, and auth are unchanged. `002_mirror_keys.sql` is not applied. No deploy.
+
+`python3 -m pytest tests/test_sql_mirror.py tests/test_extended_json.py`: 20 passed. `node tests/sql-mirror.test.mjs` passed. `python3 cloudflare_build.py --prepare-only` passed, including the check that the generated config has no `SQL` binding and no `SQL_DUAL_WRITE` var.
 
 ## Current focus
 Hybrid KSI retrieval on top of `0b930b1` (adapter indexed reads, PR #2). Branch: `cursor/ksi-hybrid-retrieval-ea25`. Production Worker remains `kinkvault-cloud-preview`. Do not merge and do not deploy until Lucas reviews the audit and the rollout. This change does not create a Vectorize index, does not run the embedding backfill, and does not call Workers AI.
