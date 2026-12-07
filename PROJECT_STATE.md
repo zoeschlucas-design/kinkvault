@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Backend read recovery
+
+The live diagnostics identified an `AttributeError` at `RemoteStore._ensure_from_sql`. A fresh native adapter reproduced that failure for media and a `TypeError` for JSON-backed settings. `SQLStore.__getattr__` interprets unknown names as collections, so the lazy `hasattr` check treated the missing `load_mode` attribute as already initialized. The build now initializes that map in `RemoteStore.__init__`. Regression coverage exercises cold SQL media and JSON settings reads through the generated adapter. Deployment is pending approval.
+
 ## Production read diagnostics
 
 The live revision `bbbac209` returned 500 for feed, media, popular tags, theme, and announcement while health returned 200. A diagnostics-only draft adds a single Worker error line for an unhandled failure on those five GET routes. It records the fixed route, exception class, up to three application stack locations, and the fixed bridge operation and status if available. The client receives the same generic 500 without the internal diagnostic header. The patch logs no exception messages, request headers, query strings, document IDs, or payloads.
