@@ -1,4 +1,4 @@
-// Page media rows from the SQL binding. The container rebuilds documents.
+// Page supported collections from the SQL binding. The container rebuilds documents.
 // The SQL text is fixed. Ids and the cursor are bound parameters.
 // This module does not cache and does not log row contents.
 
@@ -11,16 +11,20 @@ export function pageLimit(limit) {
 }
 
 export function mediaPageSql(after, limit) {
+  return pageSql('SELECT * FROM media', after, limit);
+}
+
+function pageSql(select, after, limit) {
   const cap = pageLimit(limit);
   if (typeof after === 'string' && after.length > 0) {
     if (after.length > 4096) throw new Error('cursor');
     return {
-      sql: 'SELECT * FROM media WHERE id > ? ORDER BY id LIMIT ?',
+      sql: select + ' WHERE id > ? ORDER BY id LIMIT ?',
       params: [after, cap],
     };
   }
   return {
-    sql: 'SELECT * FROM media ORDER BY id LIMIT ?',
+    sql: select + ' ORDER BY id LIMIT ?',
     params: [cap],
   };
 }
@@ -63,6 +67,11 @@ export function childSql(ids) {
 
 export async function applySqlRead(env, data) {
   if (!env || !env.SQL) throw new Error('binding');
+  if (data?.collection === 'site_settings') {
+    const page = pageSql('SELECT id, body_json FROM site_settings', data.after, data.limit);
+    const listed = await env.SQL.prepare(page.sql).bind(...page.params).all();
+    return {rows: listed.results};
+  }
   if (!data || data.collection !== 'media') throw new Error('collection');
   const page = mediaPageSql(data.after, data.limit);
   const listed = await env.SQL.prepare(page.sql).bind(...page.params).all();

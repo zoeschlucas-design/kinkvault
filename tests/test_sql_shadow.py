@@ -40,3 +40,14 @@ def test_shadow_sends_only_counters_and_reports_bad_data():
         ('sql-shadow-site-settings', {}),
         ('sql-shadow-result', {'checked': 0, 'mismatches': 0, 'errors': 1}),
     ]
+
+
+def test_site_settings_reader_preserves_document_shape():
+    from sql_read import payloads_from_page, read_enabled
+
+    row = {'id': '"theme"', 'body_json': '{"enabled":true,"text":null,"speed":{"$numberInt":"30"}}'}
+    [doc] = payloads_from_page({'rows': [row]}, 'site_settings')
+    assert json.loads(doc['payload']) == {'_id': 'theme', **json.loads(row['body_json'])}
+    assert read_enabled('site_settings', 'media,site_settings')
+    assert not read_enabled('site_settings', 'media')
+    assert not read_enabled('users', 'media,site_settings,users')

@@ -2,9 +2,9 @@
 
 ## Stage 5 site settings shadow comparison
 
-The feed direct SQL release is live at `ac3f0ec`. Three signed-out feed requests returned eight posts each in 0.74–0.90 seconds. Homepage, health, media and site settings smoke checks returned 200.
+The feed direct SQL release is live at `ac3f0ec`. Three signed-out feed requests returned eight posts each in 0.74–0.90 seconds. Homepage, health, media and announcement smoke checks returned 200.
 
-This change prepares shadow comparisons for `site_settings` on an independent branch. The Worker reads `body_json` from `kinkvault-sql` for the comparison. The app continues to serve theme and announcement from the existing recovered catalog plus live edits. The comparison runs in the background at most once a minute per container, after an existing site settings read, and logs only the collection and the checked, mismatched, and failed counts. Explicit nulls, BSON number types, missing keys, missing rows, and any comparison failure remain distinguishable.
+This change prepares shadow comparisons for `site_settings` on an independent branch. The Worker reads `body_json` from `kinkvault-sql` for the comparison. The app continues to serve theme and announcement from the existing recovered catalog plus live edits by default. A paged relational reader is wired and can be selected with `SQL_READ_COLLECTIONS=media,site_settings` in Workers Builds after successful live comparisons. To roll back the site settings read, restore `SQL_READ_COLLECTIONS=media` and redeploy. The comparison runs in the background at most once a minute per container, after an existing site settings read, and logs only the collection and the checked, mismatched, and failed counts. Explicit nulls, BSON number types, missing keys, missing rows, and any comparison failure remain distinguishable.
 
 After approval and deployment, search Worker Observability for `KinkVault SQL shadow`. Require successful checks with zero mismatches before a separate read cutover. A failed check is not a clean result. Set `SQL_SHADOW_COLLECTIONS=off` in Workers Builds and redeploy to disable the comparison. No migration SQL is needed for this step. The live edit store, archive, and staging database remain in place.
 
