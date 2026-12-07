@@ -498,6 +498,16 @@ def _install_sql_shadow(out):
     replace_once(out / "backend/remote_store.py",
         "        if prior is not None and revision > prior:",
         "        if self.load_mode.get(c)=='json' and prior is not None and revision > prior:")
+    replace_once(out / "backend/server.py",
+        """async def health():
+    result = await db.command("ping")
+""",
+        """async def health(response: StarletteResponse):
+    result = await db.command("ping")
+    if os.environ.get("KV_CLOUD_PREVIEW") == "1":
+        shadow_status = store.site_settings_shadow.status()
+        response.headers["Server-Timing"] = f'site-settings-shadow;desc="{shadow_status}"'
+""")
     shutil.copy(ROOT / "cloudflare" / "sql_shadow.py", out / "backend" / "sql_shadow.py")
 
 

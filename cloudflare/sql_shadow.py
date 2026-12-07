@@ -42,6 +42,17 @@ class SiteSettingsShadow:
     def __init__(self, store):
         self.store = store
         self.next_check = 0
+        self.last_check = None
+
+    def status(self):
+        result = self.last_check
+        if result is None:
+            return 'pending'
+        revision, timestamp, status = result
+        if (revision != self.store.loaded.get('site_settings') or
+                time.monotonic() - timestamp > 2 * INTERVAL):
+            return 'pending'
+        return status
 
     def maybe_start(self):
         """Called with the store lock held after the existing read loaded JSON."""
@@ -58,15 +69,23 @@ class SiteSettingsShadow:
                 "WHERE collection = 'site_settings' ORDER BY document_id LIMIT ?",
                 (LIMIT + 1,),
             ).fetchall()
-        threading.Thread(target=self._compare, args=(snapshot,), daemon=True,
+        revision = self.store.loaded['site_settings']
+        threading.Thread(target=self._compare, args=(snapshot, revision), daemon=True,
                          name='site-settings-shadow').start()
 
-    def _compare(self, snapshot):
+    def _compare(self, snapshot, revision):
         try:
             rows = self.store.bridge.call('sql-shadow-site-settings', {})['rows']
             result = compare_site_settings(snapshot, rows)
         except Exception:
             result = {'checked': 0, 'mismatches': 0, 'errors': 1}
+        if result['errors'] or not result['checked']:
+            status = 'error'
+        elif result['mismatches']:
+            status = 'mismatch'
+        else:
+            status = 'match'
+        self.last_check = (revision, time.monotonic(), status)
         try:
             self.store.bridge.call('sql-shadow-result', result)
         except Exception:

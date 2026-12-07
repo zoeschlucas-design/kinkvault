@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import time
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,13 +34,18 @@ def test_shadow_sends_only_counters_and_reports_bad_data():
         calls.append((action, data))
         return {'rows': [{'id': '"announcement"', 'body_json': '{broken'}]}
 
-    shadow = SiteSettingsShadow(SimpleNamespace(bridge=SimpleNamespace(call=bridge)))
+    shadow = SiteSettingsShadow(SimpleNamespace(bridge=SimpleNamespace(call=bridge), loaded={'site_settings': 7}))
     settings = {'_id': 'announcement', 'text': 'private fixture'}
-    shadow._compare([('"announcement"', json.dumps(settings))])
+    shadow._compare([('"announcement"', json.dumps(settings))], 7)
     assert calls == [
         ('sql-shadow-site-settings', {}),
         ('sql-shadow-result', {'checked': 0, 'mismatches': 0, 'errors': 1}),
     ]
+    assert shadow.status() == 'error'
+    shadow.last_check = (7, time.monotonic(), 'match')
+    assert shadow.status() == 'match'
+    shadow.store.loaded['site_settings'] = 8
+    assert shadow.status() == 'pending'
 
 
 def test_site_settings_reader_preserves_document_shape():
