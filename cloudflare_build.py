@@ -453,6 +453,83 @@ export default {async fetch(req,env){""")
 """)
     _install_ksi(out)
     _install_sql_mirror(out)
+    _install_sql_feed(out)
+
+def _install_sql_feed(out):
+    replace_once(out / "worker.mjs",
+        "SQL_READ_COLLECTIONS:env.SQL_READ_COLLECTIONS||'',KV_BRIDGE_URL:",
+        "SQL_READ_COLLECTIONS:env.SQL_READ_COLLECTIONS||'',SQL_FEED_DIRECT:env.SQL_FEED_DIRECT||'',KV_BRIDGE_URL:")
+    replace_once(out / "bridge.mjs",
+        "import {applySqlRead} from './sql-read.mjs';",
+        """import {applySqlRead} from './sql-read.mjs';
+import {applyFeedCandidates, applyFeedTaste, applyFeedDocuments} from './sql-feed.mjs';""")
+    replace_once(out / "bridge.mjs",
+        " if(path==='ai-license'){",
+        """ if(path==='feed-candidates')return json(await applyFeedCandidates(env,data));
+ if(path==='feed-taste')return json(await applyFeedTaste(env,data));
+ if(path==='feed-documents')return json(await applyFeedDocuments(env,data,async row=>{
+  if(typeof row.payload!=='string'||encoder.encode(row.payload).length!==row.bytes||await hash(row.payload)!==row.sha256)throw Error('recovery integrity');
+ }));
+ if(path==='ai-license'){""")
+    replace_once(out / "backend/remote_store.py",
+        "timeout=(15,120),allow_redirects=False)",
+        "timeout=(2,5) if action.startswith('feed-') else (15,120),allow_redirects=False)")
+    server = out / "backend/server.py"
+    replace_once(server,
+        "async def _feed_rank(cu, exclude_ids, limit, extra_query):",
+        """async def _feed_rank(cu, exclude_ids, limit, extra_query):
+    from sql_feed import DirectFeed, FeedUnavailable, enabled
+    if enabled() and hasattr(store, 'bridge'):
+        try:
+            return await _rank_feed(cu, exclude_ids, limit, extra_query, DirectFeed(store))
+        except FeedUnavailable:
+            logger.warning('Direct feed read failed; using the compatibility path')
+    return await _rank_feed(cu, exclude_ids, limit, extra_query)
+
+
+async def _rank_feed(cu, exclude_ids, limit, extra_query, direct=None):""")
+    replace_once(server,
+        """    pool = await _candidate_pool(query, cap=1500)
+    if not pool:
+        return []
+""",
+        """    if direct is None:
+        pool = await _candidate_pool(query, cap=1500)
+        if not pool:
+            return []
+""")
+    replace_once(server,
+        '            liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)',
+        """            if direct is None:
+                liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)
+            else:
+                liked_media = await run_in_threadpool(direct.liked_media, lids)""")
+    replace_once(server,
+        """    now = datetime.now(timezone.utc)
+    scored = []
+    for m in pool:
+        views = m.get("views", 0) or 0""",
+        """    if direct is not None:
+        pool = await run_in_threadpool(direct.candidates, query, tag_weights)
+        if not pool:
+            return []
+    now = datetime.now(timezone.utc)
+    scored = []
+    for m in pool:
+        views = m.get("views", 0) or 0""")
+    replace_once(server,
+        """    return _diversify(head, limit)
+
+@api_router.get("/feed")""",
+        """    ranked = _diversify(head, limit)
+    if direct is not None:
+        return await run_in_threadpool(direct.documents, ranked, query)
+    return ranked
+
+@api_router.get("/feed")""")
+    shutil.copy(ROOT / "cloudflare" / "sql_feed.py", out / "backend" / "sql_feed.py")
+    shutil.copy(ROOT / "cloudflare" / "sql-feed.mjs", out / "sql-feed.mjs")
+
 
 def _install_sql_mirror(out):
     # Dual-write stays out of wrangler vars (production sets that itself).
@@ -789,7 +866,7 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":"media"},
+        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":"media","SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1")},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
         # is empty on purpose: routes, cron, and production data bindings stay
