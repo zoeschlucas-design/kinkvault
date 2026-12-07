@@ -6,6 +6,12 @@ Updated: 2026-12-07.
 
 Stage 3 merge is on `cloudflare-performance`. Generated Wrangler config now adds D1 binding `SQL` → `kinkvault-sql` (`c31d8612-6372-4762-a14d-39aa6abd3d38`). `SQL_DUAL_WRITE` stays out of `vars`; the container default is still empty until Lucas sets the secret after deploy. Mirror behavior unchanged. No secret set, no deploy from the binding PR.
 
+## Stage 4 backfill (operator only, not run)
+
+PR branch `cursor/sql-backfill-d251` on `cloudflare-performance` (`0592a41`). Paged JSON→SQL merge: recovery first, preview overlay replaces or tombstones the same id. Code: `cloudflare/sql_backfill.py`, `scripts/sql_backfill.py`, checkpoint `migrations/sql/003_backfill_checkpoint.sql`. Row encoding reuses `sql_mirror`. Checksums and `sql_migration_audit` / `sql_migration_mismatch` (ids and field names only). Not cron, not HTTP, no live D1 backfill in agent runs. Runbook: `docs/sql-backfill-runbook.md`.
+
+`PATH="$HOME/.local/bin:$PATH" python3 -m pytest tests/test_sql_backfill.py tests/test_sql_mirror.py tests/test_extended_json.py`: 26 passed.
+
 ## Current focus
 Hybrid KSI retrieval on top of `0b930b1` (adapter indexed reads, PR #2). Branch: `cursor/ksi-hybrid-retrieval-ea25`. Production Worker remains `kinkvault-cloud-preview`. Do not merge and do not deploy until Lucas reviews the audit and the rollout. This change does not create a Vectorize index, does not run the embedding backfill, and does not call Workers AI.
 

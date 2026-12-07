@@ -32,6 +32,16 @@ adapter document id, plus `concept_follows` and `safety_progress`. It is
 npx wrangler d1 execute kinkvault-sql --remote --file=migrations/sql/002_mirror_keys.sql
 ```
 
+`003_backfill_checkpoint.sql` adds `sql_migration_checkpoint` for stage 4 backfill
+resume state. Apply before the operator backfill:
+
+```sh
+npx wrangler d1 execute kinkvault-sql --remote --file=migrations/sql/003_backfill_checkpoint.sql
+```
+
+The stage 4 operator script is `scripts/sql_backfill.py`. See
+`docs/sql-backfill-runbook.md`. It is not invoked by deploy or cron.
+
 ## Dual-write flag
 
 The preview commit stays the member write. A mirror runs only for a
