@@ -41,6 +41,11 @@ def test_shadow_sends_only_counters_and_reports_bad_data():
         ('sql-shadow-site-settings', {}),
         ('sql-shadow-result', {'checked': 0, 'mismatches': 0, 'errors': 1}),
     ]
+    assert shadow.status() == 'error'
+    shadow.last_check = (7, time.monotonic(), 'match')
+    assert shadow.status() == 'match'
+    shadow.store.loaded['site_settings'] = 8
+    assert shadow.status() == 'pending'
 
 
 def test_site_settings_reader_preserves_document_shape():
@@ -52,8 +57,3 @@ def test_site_settings_reader_preserves_document_shape():
     assert read_enabled('site_settings', 'media,site_settings')
     assert not read_enabled('site_settings', 'media')
     assert not read_enabled('users', 'media,site_settings,users')
-    assert shadow.status() == 'error'
-    shadow.last_check = (7, time.monotonic(), 'match')
-    assert shadow.status() == 'match'
-    shadow.store.loaded['site_settings'] = 8
-    assert shadow.status() == 'pending'
