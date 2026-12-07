@@ -438,6 +438,8 @@ CREATE TABLE IF NOT EXISTS ksi_concept_synonyms (
 );
 CREATE INDEX IF NOT EXISTS ksi_concept_synonyms_synonym ON ksi_concept_synonyms(synonym);
 
+-- `count` is the original column name. The mirror writes `item_count`.
+-- 004_suggestion_item_count.sql adds that column. Do not re-run 004 if it exists.
 CREATE TABLE IF NOT EXISTS ksi_concept_suggestions (
   id TEXT PRIMARY KEY,
   label TEXT,

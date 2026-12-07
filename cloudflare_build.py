@@ -455,15 +455,15 @@ export default {async fetch(req,env){""")
     _install_sql_mirror(out)
 
 def _install_sql_mirror(out):
-    # Flag defaults to empty. The generated Wrangler config does not set it
-    # and does not add a SQL binding, so a deploy of this tree does not
-    # attach kinkvault-sql or turn a collection on.
+    # Dual-write stays out of wrangler vars (production sets that itself).
+    # SQL_READ_COLLECTIONS is set to media in the generated config. An empty
+    # container value, or off, keeps the JSON snapshot for every collection.
     replace_once(out / "worker.mjs",
         "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',KV_BRIDGE_URL:",
-        "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',SQL_DUAL_WRITE:env.SQL_DUAL_WRITE||'',KV_BRIDGE_URL:")
+        "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',SQL_DUAL_WRITE:env.SQL_DUAL_WRITE||'',SQL_READ_COLLECTIONS:env.SQL_READ_COLLECTIONS||'',KV_BRIDGE_URL:")
     replace_once(out / "bridge.mjs",
         "import expected from './expected.json' with {type:'json'};",
-        "import expected from './expected.json' with {type:'json'};\nimport {applyMirror} from './sql-mirror.mjs';")
+        "import expected from './expected.json' with {type:'json'};\nimport {applyMirror} from './sql-mirror.mjs';\nimport {applySqlRead} from './sql-read.mjs';")
     replace_once(out / "bridge.mjs",
         " const data=await req.json();const c=data.collection;\n",
         """ const data=await req.json();const c=data.collection;
@@ -471,6 +471,80 @@ def _install_sql_mirror(out):
   try{await applyMirror(env,data);return json({ok:true});}
   catch{return json({ok:false},500);}
  }
+ if(path==='sql-read'){
+  try{return json(await applySqlRead(env,data));}
+  catch{return json({error:'sql-read'},500);}
+ }
+""")
+    replace_once(out / "backend/remote_store.py",
+        """    def ensure(self,c):
+        revision=self.revision(c)
+        if self.loaded.get(c)==revision:return
+        prior=self.loaded.pop(c,None)
+""",
+        """    def ensure(self,c):
+        revision=self.revision(c)
+        from sql_read import read_enabled
+        sql_on=read_enabled(c)
+        if not hasattr(self,'load_mode'):self.load_mode={}
+        if self.loaded.get(c)==revision and self.load_mode.get(c)==('sql' if sql_on else 'json'):return
+        if sql_on:
+            self._ensure_from_sql(c,revision)
+            return
+        prior=self.loaded.pop(c,None)
+""")
+    replace_once(out / "backend/remote_store.py",
+        """            self.loaded[c]=revision
+            return
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE');db.execute('DELETE FROM kv_snapshot_documents WHERE collection=?',(c,))
+""",
+        """            self.loaded[c]=revision
+            self.load_mode[c]='json'
+            return
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE');db.execute('DELETE FROM kv_snapshot_documents WHERE collection=?',(c,))
+""")
+    replace_once(out / "backend/remote_store.py",
+        """            db.execute('INSERT OR REPLACE INTO kv_snapshot_collections VALUES (?,?)',(c,count))
+        self.loaded[c]=revision
+""",
+        """            db.execute('INSERT OR REPLACE INTO kv_snapshot_collections VALUES (?,?)',(c,count))
+        self.loaded[c]=revision
+        self.load_mode[c]='json'
+""")
+    replace_once(out / "backend/remote_store.py",
+        """        self.loaded[c]=revision
+        self.load_mode[c]='json'
+
+from sql_compat import Cursor, project, matches, validate_filter
+""",
+        """        self.loaded[c]=revision
+        self.load_mode[c]='json'
+
+    def _ensure_from_sql(self,c,revision):
+        from sql_read import payloads_from_page
+        self.loaded.pop(c,None)
+        if not hasattr(self,'load_mode'):self.load_mode={}
+        self.load_mode.pop(c,None)
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE');db.execute('DELETE FROM kv_snapshot_documents WHERE collection=?',(c,))
+            count=0;after=None
+            while True:
+                page=self.bridge.call('sql-read',{'collection':c,'after':after,'limit':50})
+                rows=payloads_from_page(page)
+                if not rows:break
+                for row in rows:
+                    payload=row['payload']
+                    if self.codec.dumps(self.codec.loads(payload)['_id'])!=row['id']:raise RuntimeError('SQL document ID mismatch')
+                    db.execute('INSERT INTO kv_snapshot_documents VALUES (?,?,?)',(c,row['id'],payload));count+=1
+                after=rows[-1]['id']
+            if self.revision(c)!=revision:raise RuntimeError('Preview changed while reading; retry')
+            db.execute('INSERT OR REPLACE INTO kv_snapshot_collections VALUES (?,?)',(c,count))
+        self.loaded[c]=revision
+        self.load_mode[c]='sql'
+
+from sql_compat import Cursor, project, matches, validate_filter
 """)
     replace_once(out / "backend/remote_store.py",
         """                        for batch in batches:
@@ -586,9 +660,10 @@ fi
 exec npx wrangler deploy --keep-vars --message "$message"
 """, encoding="utf-8")
     os.chmod(OUT / "deploy.sh", 0o755)
-    for name in ("indexed_read.py", "hot_sql.py", "extended_json.py", "sql_mirror.py"):
+    for name in ("indexed_read.py", "hot_sql.py", "extended_json.py", "sql_mirror.py", "sql_read.py"):
         shutil.copy(ROOT / "cloudflare" / name, OUT / "backend" / name)
     shutil.copy(ROOT / "cloudflare" / "sql-mirror.mjs", OUT / "sql-mirror.mjs")
+    shutil.copy(ROOT / "cloudflare" / "sql-read.mjs", OUT / "sql-read.mjs")
     shutil.copy(ROOT / "cloudflare" / "public-cache.mjs", OUT / "public-cache.mjs")
     verify(OUT)
 
@@ -673,16 +748,30 @@ def verify(out):
         raise RuntimeError("SQL mirror is not scheduled after the preview commit")
     if "SQL_DUAL_WRITE:env.SQL_DUAL_WRITE||''" not in (out/"worker.mjs").read_text(encoding="utf-8"):
         raise RuntimeError("Dual-write flag must default to empty")
+    if "SQL_READ_COLLECTIONS:env.SQL_READ_COLLECTIONS||''" not in (out/"worker.mjs").read_text(encoding="utf-8"):
+        raise RuntimeError("SQL read flag must default to empty when the var is unset")
     if "path==='sql-mirror'" not in bridge:
         raise RuntimeError("SQL mirror route missing")
+    if "path==='sql-read'" not in bridge or "applySqlRead" not in bridge:
+        raise RuntimeError("SQL read route missing")
+    if "Cache-Control':'no-store'" not in bridge and '"Cache-Control":"no-store"' not in bridge and "no-store" not in bridge:
+        raise RuntimeError("SQL bridge responses must stay uncached")
     if not (out/"backend/sql_mirror.py").is_file() or not (out/"sql-mirror.mjs").is_file():
         raise RuntimeError("SQL mirror files were not copied")
+    if not (out/"backend/sql_read.py").is_file() or not (out/"sql-read.mjs").is_file():
+        raise RuntimeError("SQL read files were not copied")
+    if "read_enabled" not in remote or "_ensure_from_sql" not in remote or "load_mode" not in remote:
+        raise RuntimeError("Media SQL read path must fall back to JSON when the flag is off")
+    if remote.find("def _ensure_from_sql") > remote.find("class RecentMediaCursor"):
+        raise RuntimeError("SQL snapshot load must be a RemoteStore method")
     generated=config("00000000-0000-4000-8000-000000000001")
     sql=[item for item in generated["d1_databases"] if item.get("binding")=="SQL"]
     if sql!=[{"binding":"SQL","database_name":"kinkvault-sql","database_id":"c31d8612-6372-4762-a14d-39aa6abd3d38"}]:
         raise RuntimeError("Production config must bind kinkvault-sql as SQL")
     if "SQL_DUAL_WRITE" in generated["vars"]:
         raise RuntimeError("Dual-write flag must stay unset in the generated config")
+    if generated["vars"].get("SQL_READ_COLLECTIONS")!="media":
+        raise RuntimeError("Deployed config must enable SQL reads for media only")
 
 def config(overlay):
     overlay=str(uuid.UUID(overlay))
@@ -700,7 +789,7 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha},
+        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":"media"},
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
         # is empty on purpose: routes, cron, and production data bindings stay

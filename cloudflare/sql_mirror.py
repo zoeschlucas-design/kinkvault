@@ -2,8 +2,9 @@
 
 The preview JSON commit stays the member-facing write. This module only
 builds statements. Scheduling them is off the request: a daemon thread, a
-short HTTP timeout, and any failure is a log line plus a counter. Reads
-are untouched. SQL_DUAL_WRITE defaults off.
+short HTTP timeout, and any failure is a log line plus a counter.
+SQL_DUAL_WRITE defaults off. Reads stay on the JSON snapshot unless
+SQL_READ_COLLECTIONS names a collection that sql_read implements.
 """
 import base64
 import logging

@@ -2,9 +2,24 @@
 
 Updated: 2026-12-07.
 
-## Relational dual-write (SQL binding, flag still off)
+## Stage 1 SQL read cutover (media)
 
-Stage 3 merge is on `cloudflare-performance`. Generated Wrangler config now adds D1 binding `SQL` → `kinkvault-sql` (`c31d8612-6372-4762-a14d-39aa6abd3d38`). `SQL_DUAL_WRITE` stays out of `vars`; the container default is still empty until Lucas sets the secret after deploy. Mirror behavior unchanged. No secret set, no deploy from the binding PR.
+Media documents are loaded from relational D1 `kinkvault-sql` when `SQL_READ_COLLECTIONS` is `media`. That value is in the generated Wrangler `vars`, so a deploy of this branch turns it on. The container reads the same variable (`SQL_READ_COLLECTIONS`, default empty). Every other collection still loads the JSON snapshot (recovery plus preview). `SQL_DUAL_WRITE` is not in `vars` and this change does not turn it off. The owner reported dual-write already on for all 51 collections, with matching row counts (224,114 = 224,114). This session did not re-count production.
+
+Media is keyed by `id` (not `doc_id`). The read rebuilds each document from the `media` row, `media_tags`, `media_assets`, `media_people`, the `extras` column, and `job_blobs` when the payload was stored in parts. Those documents go into the same snapshot the existing filters, sorts, skip/limit, and the application privacy and block checks already use. Private responses stay out of the shared public cache. The internal `sql-read` route is bearer-gated and `Cache-Control: no-store`.
+
+Rollback: set `SQL_READ_COLLECTIONS` to `off` (also empty, `0`, `false`, `none`, or any list that does not include `media`). The next container start loads media from JSON again. A running container keeps the environment it started with until it starts again. This config sets the var to `media`, so the next deploy from it turns media SQL reads back on. To leave them off, set the var to `off` before that deploy. Dual-write keeps running either way.
+
+`migrations/sql/004_suggestion_item_count.sql` adds `item_count INTEGER` on `ksi_concept_suggestions` (the mirror stores document field `count` there). Production already has the column. Do not run 004 on a database that already has it; a second run errors and does not rewrite rows.
+
+`scripts/sql_backfill.py` now matches the operator run that finished the catalog: quote-aware placeholder binding, D1 HTTP when `CLOUDFLARE_API_TOKEN` is set (the token is read from the environment and is not logged), batched parameterized writes, and `fetchall` so verify can read checksum rows.
+
+### Tests
+`python3 -m pytest tests/test_sql_mirror.py tests/test_sql_backfill.py tests/test_sql_read.py tests/test_indexed_reads.py tests/test_extended_json.py tests/test_ksi_rank.py`: 62 passed. `node tests/sql-mirror.test.mjs`, `node tests/sql-read.test.mjs`, and `node tests/public-cache.test.mjs` passed. `KV_OVERLAY_D1_ID` set to the existing preview database, `python3 cloudflare_build.py` passed (`verify()`, `node --check`, frontend `main.7f0ed32f.js`). No production deploy and no live D1 read from this session. Merging into `cloudflare-performance` deploys `kinkvault-cloud-preview`. This branch does not merge.
+
+## Stage 3 binding (previous)
+
+Stage 3 merge is on `cloudflare-performance`. Generated Wrangler config adds D1 binding `SQL` → `kinkvault-sql` (`c31d8612-6372-4762-a14d-39aa6abd3d38`). `SQL_DUAL_WRITE` stays out of `vars`. Production dual-write was enabled after that merge; see the stage 1 section. No secret is recorded here.
 
 ## Stage 4 backfill (operator only, not run)
 

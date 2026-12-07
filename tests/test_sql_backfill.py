@@ -1,7 +1,11 @@
 """Stage 4 backfill: paging, overlay precedence, resume, checksums."""
 import hashlib
+import importlib.util
+import io
 import sqlite3
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from bson import ObjectId
@@ -20,6 +24,7 @@ from sql_backfill import (  # noqa: E402
     compare_collection,
     ensure_checkpoint_schema,
     safe_log_line,
+    sql_checksum_rows,
 )
 
 OID_A = ObjectId('656e6f742e6578616d706c65')
@@ -163,3 +168,97 @@ def test_plain_collection_checksum_uses_ids_only():
     mismatches, meta = compare_collection(db, 'likes', merged, {})
     assert mismatches == []
     assert meta['json_count'] == meta['sql_count'] == 1
+
+
+def _operator():
+    name = 'kinkvault_sql_backfill_operator'
+    if name in sys.modules:
+        return sys.modules[name]
+    path = ROOT / 'scripts' / 'sql_backfill.py'
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_bind_sql_does_not_reuse_a_question_mark_inside_a_value():
+    script = _operator()
+    bound = script._bind_sql('SELECT ? , ?', ('hello ?', 'world'))
+    assert bound == "SELECT 'hello ?' , 'world'"
+    quoted = script._bind_sql("SELECT '?' WHERE id = ?", ('abc',))
+    assert quoted == "SELECT '?' WHERE id = 'abc'"
+    escaped = script._bind_sql('SELECT ?', ("o'hara",))
+    assert escaped == "SELECT 'o''hara'"
+
+
+def test_verify_fetchall_reads_d1_dict_rows(monkeypatch):
+    monkeypatch.delenv('CLOUDFLARE_API_TOKEN', raising=False)
+    script = _operator()
+
+    class Runner:
+        def execute_write(self, sql, params=(), remote=True):
+            if 'source_sha256' in sql:
+                return [{'id': 'doc-1', 'source_sha256': 'abc'}]
+            if sql.strip().upper().startswith('SELECT COUNT'):
+                return [{'COUNT(*)': 2}]
+            return []
+
+    conn = script.WranglerSqlConnection(Runner(), remote=False, dry_run=False)
+    rows = conn.execute('SELECT id, source_sha256 FROM media ORDER BY id').fetchall()
+    assert rows == [('doc-1', 'abc')]
+    assert conn.execute('SELECT COUNT(*) FROM media_tags').fetchone() == (2,)
+    digest, count = sql_checksum_rows(conn, 'media')
+    assert count == 1
+    assert isinstance(digest, str) and digest
+
+
+def test_http_error_does_not_include_the_api_token(monkeypatch):
+    token = 'cf-token-should-not-leak'
+    monkeypatch.setenv('CLOUDFLARE_API_TOKEN', token)
+    monkeypatch.setenv('CLOUDFLARE_ACCOUNT_ID', 'account-example')
+    script = _operator()
+
+    def fail(req, timeout=120):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            401,
+            'unauthorized',
+            hdrs=None,
+            fp=io.BytesIO(f'bearer {token}'.encode()),
+        )
+
+    monkeypatch.setattr(urllib.request, 'urlopen', fail)
+    runner = script.WranglerRunner(ROOT, sleep_s=0)
+    try:
+        runner._http_send('kinkvault-sql', {'sql': 'SELECT 1', 'params': []})
+        raised = False
+        message = ''
+    except RuntimeError as exc:
+        raised = True
+        message = str(exc)
+    assert raised
+    assert token not in message
+    assert '401' in message
+
+
+def test_suggestion_item_count_migration_adds_the_column_once():
+    db = sqlite3.connect(':memory:')
+    db.executescript((ROOT / 'migrations/sql/001_kinkvault_sql.sql').read_text(encoding='utf-8'))
+    names = {row[1] for row in db.execute('PRAGMA table_info(ksi_concept_suggestions)')}
+    assert 'count' in names
+    assert 'item_count' not in names
+    migration = (ROOT / 'migrations/sql/004_suggestion_item_count.sql').read_text(encoding='utf-8')
+    assert 'ADD COLUMN item_count' in migration
+    assert 'Do not run' in migration
+    db.executescript(migration)
+    names = {row[1] for row in db.execute('PRAGMA table_info(ksi_concept_suggestions)')}
+    assert 'item_count' in names
+    assert 'count' in names
+    try:
+        db.executescript(migration)
+        raised = False
+    except sqlite3.OperationalError as exc:
+        raised = True
+        assert 'item_count' in str(exc).lower()
+    assert raised
