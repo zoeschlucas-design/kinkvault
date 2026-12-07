@@ -586,6 +586,8 @@ def prepare():
             if p.is_absolute() or '..' in p.parts:raise RuntimeError("Invalid archive path")
             if not info.is_dir() and (p.parts[0] in ('backend','frontend') or info.filename in ('worker.mjs','bridge.mjs','expected.json','monitor.mjs','package.json','receipts.sql')):
                 z.extract(info,OUT)
+    shutil.copy(ROOT / "frontend/src/components/FeedFYP.jsx",
+                OUT / "frontend/src/components/FeedFYP.jsx")
     optimize(OUT)
     # Preserve original handlers and named Durable Object exports.
     (OUT / "warm-worker.mjs").write_text("""import original, {proxyBackend} from './worker.mjs';
