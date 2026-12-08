@@ -95,6 +95,28 @@ async def health(response: StarletteResponse):
         server, "        if type(error) is RuntimeError and error.args",
         '        marker = " ".join([marker, *frames[-3:]])',
     )
+    server = replace_block(
+        server, '    media_count = await db.media.count_documents({"author_id": str(u["_id"])',
+        '\n\n@api_router.get("/users/{user_id}/connections")',
+        '''    member_id = str(u["_id"])
+    media_count, followers, following, cu = await asyncio.gather(
+        db.media.count_documents({"author_id": member_id, "is_deleted": {"$ne": True}}),
+        db.follows.count_documents({"following_id": member_id}),
+        db.follows.count_documents({"follower_id": member_id}),
+        optional_user(request),
+    )
+    is_following = bool(cu and await db.follows.find_one({
+        "follower_id": str(cu["_id"]), "following_id": member_id,
+    }))
+    p = public_user(u)
+    if not cu or cu["_id"] != u["_id"]:
+        p.pop("email", None)
+        p.pop("email_verified", None)
+    p.update({"media_count": media_count, "followers": followers,
+              "following": following, "is_following": is_following})
+    return p
+''',
+    )
     server_path.write_text(server, encoding="utf-8")
 
     # KSI still needs the authenticated Vectorize bridge.

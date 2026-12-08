@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-004 profile stabilization
+
+Profile details render as soon as the profile request succeeds, with a separate gallery loading and retry state. Only a 404 on profile lookup displays “User not found”. Navigation or session changes cancel in-flight profile and gallery requests. The MongoDB profile route loads independent counts concurrently and omits email and email-verification fields from other members’ and anonymous views. The member’s own response keeps both fields.
+
 ## KV-003 seasonal overlays
 
 The theme starts with overlays disabled while the saved settings load. A failed settings request leaves overlays off. Confirmed automatic and explicit seasonal selections still use the existing rendering logic. A theme editor event cancels the initial request so an older response cannot overwrite the newer theme. The generated Worker build copies the tracked theme component into the production frontend.
