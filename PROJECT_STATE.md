@@ -4,6 +4,10 @@
 
 Profile details render as soon as the profile request succeeds, with a separate gallery loading and retry state. Only a 404 on profile lookup displays “User not found”. Navigation or session changes cancel in-flight profile and gallery requests. The MongoDB profile route loads independent counts concurrently and omits email and email-verification fields from other members’ and anonymous views. The member’s own response keeps both fields.
 
+## KV-002, KV-005, KV-016 and KV-022 frontend stabilization
+
+Explore cancels stale requests on filter or account changes, fetches only the active view, and prevents duplicate pagination requests. Its offset advances by the number of records returned before deduplication. Explore and the swipe feed offer retries for initial and pagination failures. The swipe feed waits for its first page before paginating, loads the active image eagerly, and prevents browser preloading on inactive videos. Ranking and the API response shape are unchanged. The browser’s Explore, Saved, For You, Discover and concept caches are scoped to the viewer. Profile retains only its scoped scroll position in the feed cache.
+
 ## KV-003 seasonal overlays
 
 The theme starts with overlays disabled while the saved settings load. A failed settings request leaves overlays off. Confirmed automatic and explicit seasonal selections still use the existing rendering logic. A theme editor event cancels the initial request so an older response cannot overwrite the newer theme. The generated Worker build copies the tracked theme component into the production frontend.

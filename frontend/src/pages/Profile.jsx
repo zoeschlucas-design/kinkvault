@@ -18,9 +18,14 @@ import { VerificationRequest } from "../components/VerificationRequest";
 
 export default function Profile() {
   const { username } = useParams();
-  const cacheKey = `profile:${username}`;
-  const nav = useNavigate();
   const { user, setUser } = useAuth();
+  const scope = JSON.stringify([user?.id, username]);
+  return <ProfileContent key={scope} username={username} user={user} setUser={setUser} />;
+}
+
+function ProfileContent({ username, user, setUser }) {
+  const nav = useNavigate();
+  const cacheKey = `profile:${user?.id || "guest"}:${username}`;
   const [profile, setProfile] = useState(null);
   const [connKind, setConnKind] = useState(null);
   const [items, setItems] = useState([]);
@@ -104,7 +109,7 @@ export default function Profile() {
       restored.current = true;
     }
   }, [loading, items.length, cacheKey]);
-  useFeedCache(cacheKey, items);
+  useFeedCache(cacheKey, null);
 
   const follow = async () => {
     if (!user) return;

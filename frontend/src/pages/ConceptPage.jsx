@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import api, { mediaSrc } from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
@@ -7,7 +8,12 @@ import { Loader2, Hash } from "lucide-react";
 
 export default function ConceptPage() {
   const { key } = useParams();
-  const cacheKey = `concept:${key}`;
+  const { user } = useAuth();
+  const cacheKey = `concept:${user?.id || "guest"}:${key}`;
+  return <ConceptContent key={cacheKey} cacheKey={cacheKey} conceptKey={key} />;
+}
+
+function ConceptContent({ cacheKey, conceptKey: key }) {
   const cached = readFeedCache(cacheKey);
   const [data, setData] = useState(cached?.data || null);
   const [loading, setLoading] = useState(!cached?.data);

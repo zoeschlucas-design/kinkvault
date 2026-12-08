@@ -861,7 +861,16 @@ def prepare(mongo_only=False):
             if not info.is_dir() and (p.parts[0] in ('backend','frontend') or info.filename in ('worker.mjs','bridge.mjs','expected.json','monitor.mjs','package.json','receipts.sql')):
                 z.extract(info,OUT)
     optimize(OUT)
-    for component in ("frontend/src/components/SiteTheme.jsx", "frontend/src/pages/Profile.jsx"):
+    for component in (
+        "frontend/src/components/SiteTheme.jsx",
+        "frontend/src/components/FeedFYP.jsx",
+        "frontend/src/pages/Profile.jsx",
+        "frontend/src/pages/Explore.jsx",
+        "frontend/src/pages/Saved.jsx",
+        "frontend/src/pages/ForYou.jsx",
+        "frontend/src/pages/AiSearch.jsx",
+        "frontend/src/pages/ConceptPage.jsx",
+    ):
         shutil.copyfile(ROOT / component, OUT / component)
     replace_once(OUT / "worker.mjs", "import {bridge} from './bridge.mjs';",
         "import {bridge} from './bridge.mjs';\nimport {checkAtlasFromWorker} from './atlas-worker-probe.mjs';")

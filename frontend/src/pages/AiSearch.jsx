@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "../context/AuthContext";
 import api, { formatApiError } from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import StoryCard from "../components/StoryCard";
@@ -14,7 +15,13 @@ const EXAMPLES = [
 ];
 
 export default function AiSearch() {
-  const cached = readFeedCache("aisearch");
+  const { user } = useAuth();
+  const cacheKey = `aisearch:${user?.id || "guest"}`;
+  return <AiSearchContent key={cacheKey} cacheKey={cacheKey} />;
+}
+
+function AiSearchContent({ cacheKey }) {
+  const cached = readFeedCache(cacheKey);
   const [query, setQuery] = useState(cached?.query || "");
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState(cached?.items || []);
@@ -25,7 +32,7 @@ export default function AiSearch() {
   useEffect(() => {
     if (cached?.items || cached?.stories) restoreScroll(cached.scrollY);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useFeedCache("aisearch", items, true, { stories, interpreted, query, searched });
+  useFeedCache(cacheKey, items, true, { stories, interpreted, query, searched });
 
   const run = async (preset) => {
     const q = (preset ?? query).trim();

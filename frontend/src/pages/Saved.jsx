@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
 import PostCard from "../components/PostCard";
 import { RightRail } from "../components/Layout";
@@ -7,7 +8,13 @@ import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCach
 import { Loader2, Bookmark } from "lucide-react";
 
 export default function Saved() {
-  const cached = readFeedCache("saved");
+  const { user } = useAuth();
+  const cacheKey = `saved:${user?.id || "guest"}`;
+  return <SavedContent key={cacheKey} cacheKey={cacheKey} />;
+}
+
+function SavedContent({ cacheKey }) {
+  const cached = readFeedCache(cacheKey);
   const [items, setItems] = useState(cached?.items || []);
   const [loading, setLoading] = useState(!cached?.items);
 
@@ -21,7 +28,7 @@ export default function Saved() {
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useFeedCache("saved", items);
+  useFeedCache(cacheKey, items);
 
   return (
     <div className="flex justify-center gap-6 px-2 sm:px-4 py-4">
