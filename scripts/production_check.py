@@ -2,7 +2,7 @@
 import argparse
 import json
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -17,7 +17,32 @@ CHECKS = (
 )
 
 
-def probe(path, expected_status, expected_revision):
+def probe_thumbnail(items):
+    for item in items:
+        if not isinstance(item, dict) or any(item.get(key) is True for key in ("hidden", "is_private", "is_deleted")):
+            continue
+        thumbnail = item.get("thumb_url")
+        if not isinstance(thumbnail, str) or not thumbnail:
+            continue
+        url = urljoin(f"https://{HOST}", thumbnail)
+        target = urlsplit(url)
+        if (
+            target.scheme != "https" or target.username is not None or
+            not target.hostname or not (target.hostname == HOST or target.hostname.endswith(f".{HOST}"))
+        ):
+            continue
+        with requests.get(url, headers={"Range": "bytes=0-0"}, timeout=15,
+                          allow_redirects=False, stream=True) as response:
+            if (
+                response.status_code in (200, 206)
+                and response.headers.get("Content-Type", "").lower().startswith("image/")
+                and response.raw.read(1)
+            ):
+                return response.status_code
+    return None
+
+
+def probe(path, expected_status, expected_revision, media=False):
     start = time.monotonic()
     result = {"path": path}
     response = None
@@ -41,6 +66,10 @@ def probe(path, expected_status, expected_revision):
                 problems.append("empty-or-invalid-list")
             else:
                 result["items"] = len(items)
+                if media and path.startswith("/api/media?"):
+                    result["thumbnail_status"] = probe_thumbnail(items)
+                    if result["thumbnail_status"] is None:
+                        problems.append("public-thumbnail-unverified")
         if path == "/api/auth/google/start" and response.status_code == 302:
             destination = urlsplit(response.headers.get("Location", ""))
             if destination.scheme != "https" or destination.hostname != "accounts.google.com":
@@ -58,8 +87,9 @@ def probe(path, expected_status, expected_revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--revision", help="Expected full production commit SHA")
-    revision = parser.parse_args().revision
-    results = [probe(path, status, revision) for path, status in CHECKS]
+    parser.add_argument("--media", action="store_true", help="Verify one public thumbnail by reading one byte")
+    args = parser.parse_args()
+    results = [probe(path, status, args.revision, args.media) for path, status in CHECKS]
     if len({result.get("revision") for result in results}) > 1:
         for result in results:
             result["problems"].append("mixed-revisions")

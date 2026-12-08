@@ -2,7 +2,7 @@
 
 ## Modernization Phase 1 checkpoint
 
-The last verified production build is `5ba47e00bdbfd410134f588481ffae2cb1133962` on `cloudflare-performance`. Health confirmed MongoDB. The homepage loaded, feed and media returned eight items each, signed-out account requests returned 401, and Google sign-in redirected to Google. A fresh release check confirmed the revision and six expected responses. One warm, signed-out sample from Codex measured 133 ms homepage, 241 ms health, 474 ms feed, and 311 ms media-list response. This does not verify member sessions, actual media bytes, browser performance, cold starts or a current Atlas backup.
+The last verified production build is `5ba47e00bdbfd410134f588481ffae2cb1133962` on `cloudflare-performance`. Health confirmed MongoDB. The homepage loaded, feed and media returned eight items each, signed-out account requests returned 401, and Google sign-in redirected to Google. A fresh release check confirmed the revision and six expected responses. One warm, signed-out sample from Codex measured 133 ms homepage, 241 ms health, 474 ms feed, and 311 ms media-list response. A later run passed all six checks and retrieved a byte from a public thumbnail (HTTP 206). An individual thumbnail request took 527 ms. The December 2 archive still matches Emergent’s SHA-256 and passes gzip integrity. This historical backup was previously restored locally, and the current Atlas backup and member session remain unverified.
 
 | Resource | Repository configuration and dependency |
 | --- | --- |
@@ -16,7 +16,7 @@ The last verified production build is `5ba47e00bdbfd410134f588481ffae2cb1133962`
 
 `scripts/production_check.py` adds a read-only release gate. Local fixtures verified successful responses, revision mismatch detection and empty-list detection. The infrastructure check verified the generated domain and the absence of D1 and KV bindings. [MODERNIZATION_ROADMAP.md](MODERNIZATION_ROADMAP.md) tracks all 23 objectives.
 
-Resume by validating media delivery and a member session, reconciling the Cloudflare account inventory, and verifying the current Atlas backup. The release gate uses the project's existing requests dependency and accepts the deployed SHA through the `--revision` argument. No production change was made in this phase.
+Resume by checking the most recent available restore point under Atlas Cluster1 Backups, verifying a signed-in session, and reconciling the Cloudflare account inventory with read-only access. Browser vitals and cold starts still need a baseline. The release gate uses the project's existing requests dependency and accepts the deployed SHA through the `--revision` argument. No production change was made in this phase.
 
 ## MongoDB-only production package
 
