@@ -861,6 +861,8 @@ def prepare(mongo_only=False):
             if not info.is_dir() and (p.parts[0] in ('backend','frontend') or info.filename in ('worker.mjs','bridge.mjs','expected.json','monitor.mjs','package.json','receipts.sql')):
                 z.extract(info,OUT)
     optimize(OUT)
+    theme_component = pathlib.Path("frontend/src/components/SiteTheme.jsx")
+    shutil.copyfile(ROOT / theme_component, OUT / theme_component)
     replace_once(OUT / "worker.mjs", "import {bridge} from './bridge.mjs';",
         "import {bridge} from './bridge.mjs';\nimport {checkAtlasFromWorker} from './atlas-worker-probe.mjs';")
     replace_once(OUT / "worker.mjs", "export class Backend extends Container {",

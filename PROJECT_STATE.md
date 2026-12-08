@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-003 seasonal overlays
+
+The theme starts with overlays disabled while the saved settings load. A failed settings request leaves overlays off. Confirmed automatic and explicit seasonal selections still use the existing rendering logic. A theme editor event cancels the initial request so an older response cannot overwrite the newer theme. The generated Worker build copies the tracked theme component into the production frontend.
+
 ## Atlas migration timeout investigation
 
 The homepage returned 200 while MongoDB-backed health and feed timed out. Lucas confirmed the Atlas network entry is still active. Cloudflare showed one active container, and a health request was canceled after roughly three minutes. The root cause is unverified.
