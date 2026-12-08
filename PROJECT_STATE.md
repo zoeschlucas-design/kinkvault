@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Atlas migration timeout investigation
+
+The homepage returned 200 while MongoDB-backed health and feed timed out. Lucas confirmed the Atlas network entry is still active. Cloudflare showed one active container, and a health request was canceled after roughly three minutes. The root cause is unverified.
+
+The proposed build gives Cloudflare a process-only liveness path and keeps public health dependent on a real MongoDB media read with a seven-second deadline. It logs only the exception class on readiness failures. Generated syntax checks and local MongoDB feed, media, auth and health tests passed. With MongoDB unavailable, the liveness route returned 204 and public health returned 503. No production deployment was made.
+
 ## MongoDB-only production package
 
 Production builds now package MongoDB clients exclusively. The generated backend, Worker, monitoring routes, and Wrangler configuration have no D1 bindings, fallback, or database bridge actions. The build keeps the Cloudflare domain, auth, R2 media, Workers AI and Vectorize routes. This change creates a new container image so the active backend must start with the MongoDB connection. It preserves the three databases and the historical migration fixtures. Restoring the December 2 app source is a separate change.
