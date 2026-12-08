@@ -19,13 +19,16 @@ def install_mongo_runtime(out):
         server, "database_backend = os.environ", "# Transactional email",
         """from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 mongo_url = os.environ['MONGO_URL']
 mongo_database = os.environ['DB_NAME']
 if not mongo_url or not mongo_database:
     raise RuntimeError('MongoDB requires MONGO_URL and DB_NAME')
-client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
-sync_client = MongoClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
+client = AsyncIOMotorClient(mongo_url, connect=False, connectTimeoutMS=3000,
+                            serverSelectionTimeoutMS=5000, tz_aware=True)
+sync_client = MongoClient(mongo_url, connect=False, connectTimeoutMS=3000,
+                          serverSelectionTimeoutMS=5000, tz_aware=True)
 db = client[mongo_database]
 
 """,
@@ -56,9 +59,25 @@ db = client[mongo_database]
         "    if direct is not None:\n        return await run_in_threadpool(direct.documents, ranked, query)\n", "",
     )
     server = replace_block(
-        server, '    response.headers["X-KinkVault-Database"]', '\n\n# ---------------------------------------------------------------------------\n# Password reset',
-        '    response.headers["X-KinkVault-Database"] = "mongo"\n'
-        '    return {"ok": bool(result.get("ok")), "mode": "cloudflare-native"}\n',
+        server, '@api_router.get("/health")', '\n\n# ---------------------------------------------------------------------------\n# Password reset',
+        '''@app.get("/__container_alive", include_in_schema=False)
+async def container_alive():
+    return StarletteResponse(status_code=204)
+
+
+@api_router.get("/health")
+async def health(response: StarletteResponse):
+    try:
+        record = await asyncio.wait_for(db.media.find_one({}, {"_id": 1}), timeout=7)
+    except (PyMongoError, TimeoutError) as error:
+        logger.warning("KinkVault MongoDB readiness failed: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail="MongoDB read unavailable") from None
+    if record is None:
+        logger.warning("KinkVault MongoDB readiness failed: empty media collection")
+        raise HTTPException(status_code=503, detail="MongoDB media unavailable")
+    response.headers["X-KinkVault-Database"] = "mongo"
+    return {"ok": True, "mode": "cloudflare-native"}
+''',
     )
     server = replace_block(server, "def _refresh_legacy_embeddings():", "_native_cron_lock=")
     server = server.replace(
@@ -120,6 +139,7 @@ class Bridge:
     worker = replace_block(worker, "  async fetch(request) {", " defaultPort=")
     worker = re.sub(r"\b(?:SQL_[A-Z_]+|KV_DATABASE_BACKEND):env\.\w+\|\|''?,", "", worker)
     worker = worker.replace("KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',", "")
+    worker = worker.replace("pingEndpoint='127.0.0.1/api/health';", "pingEndpoint='127.0.0.1/__container_alive';")
     worker = replace_block(
         worker, "  const records=(await env.RECOVERED", "\n }\n if(path==='/__preview/logout'",
         """  const target = new URL('/api/health', req.url);
