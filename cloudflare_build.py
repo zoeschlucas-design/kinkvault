@@ -456,6 +456,44 @@ export default {async fetch(req,env){""")
     _install_sql_feed(out)
     _install_read_diagnostics(out)
     _install_sql_shadow(out)
+    _install_mongodb(out)
+
+def _install_mongodb(out):
+    server = out / "backend/server.py"
+    replace_once(server,
+        "if os.environ.get('KV_CLOUD_PREVIEW') == '1':\n    from remote_store import RemoteStore",
+        """database_backend = os.environ.get('KV_DATABASE_BACKEND', 'd1')
+if database_backend == 'mongo':
+    from motor.motor_asyncio import AsyncIOMotorClient
+    from pymongo import MongoClient
+
+    mongo_url = os.environ['MONGO_URL']
+    mongo_database = os.environ['DB_NAME']
+    if not mongo_url or not mongo_database:
+        raise RuntimeError('MongoDB requires MONGO_URL and DB_NAME')
+    client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
+    sync_client = MongoClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
+    db = client[mongo_database]
+    store = None
+elif database_backend != 'd1':
+    raise RuntimeError('Unsupported database backend')
+elif os.environ.get('KV_CLOUD_PREVIEW') == '1':
+    from remote_store import RemoteStore""")
+    replace_once(server, "db = AsyncDB(store)\nclient = store",
+        "if database_backend == 'd1':\n    db = AsyncDB(store)\n    client = store")
+    replace_once(server, "def sync_db():\n    return store",
+        "def sync_db():\n    return sync_client[mongo_database] if database_backend == 'mongo' else store")
+    replace_once(server,
+        '    if os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status',
+        '    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status')
+    replace_once(server, "    client.close()\n",
+        "    client.close()\n    if database_backend == 'mongo':\n        sync_client.close()\n")
+    replace_once(server, "        await run_in_threadpool(_refresh_legacy_embeddings)",
+        "        if database_backend == 'd1':\n            await run_in_threadpool(_refresh_legacy_embeddings)")
+    replace_once(out / "backend/requirements-test.txt", "pymongo>=4,<5\n",
+        "pymongo>=4,<5\nmotor>=3.7.1,<4\n")
+    replace_once(out / "worker.mjs", "KV_CLOUD_PREVIEW:'1',",
+        "KV_CLOUD_PREVIEW:'1',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
 
 def _install_sql_shadow(out):
     replace_once(out / "worker.mjs",
@@ -789,7 +827,8 @@ function withRevision(response, env) {
 export default {
   ...original,
   async fetch(req, env, ctx) {
-    const key = publicListKey(req);
+    const key = new URL(req.url).origin === env.PUBLIC_APP_URL && env.KV_DATABASE_BACKEND !== 'mongo'
+      ? publicListKey(req) : null;
     const origin = (request) => original.fetch.call(original, request, env, ctx);
     if (key) {
       const hit = await readCachedList(caches.default, key);
@@ -804,7 +843,7 @@ export default {
     return withRevision(stored, env);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled(
+    if (env.KV_DATABASE_BACKEND !== 'mongo') ctx.waitUntil(Promise.allSettled(
       ['RECOVERED', 'PREVIEW'].map(async name => {
         try {
           await env[name].prepare('SELECT 1 AS warm').first();

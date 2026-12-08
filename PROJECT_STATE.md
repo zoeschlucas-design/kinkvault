@@ -1,5 +1,13 @@
 # KinkVault — project state
 
+## MongoDB rollback preview
+
+The generated Cloudflare backend supports `KV_DATABASE_BACKEND=mongo` and defaults to `d1`. The MongoDB path reuses the original application's Motor and PyMongo clients for async requests and background work. It requires a Worker secret named `MONGO_URL` and a runtime variable named `DB_NAME`. The health endpoint pings the selected database. The SQL feed path, D1 warming, and legacy embedding refresh are skipped in MongoDB mode. The preview host and MongoDB mode bypass the shared list cache.
+
+Lucas confirmed the Atlas restore. The local rehearsal used synthetic records in MongoDB and checked the actual FastAPI health, feed, media, tags, theme, announcement, and password-session routes. The feed and media list excluded private, deleted, and hidden test posts. Cloudflare-to-Atlas connectivity, Google sign-in, and R2 media delivery still need an isolated preview check. Compare live D1 edits and tombstones against the restored snapshot before production cutover. No production configuration or database was changed by this patch.
+
+Before enabling the flag on a private preview, configure its own database and restricted credentials and verify Atlas network access from the container. Keep production on D1 during preview. A production rollback requires switching `KV_DATABASE_BACKEND` back to `d1` and restarting containers. After any live MongoDB writes, reconcile those changes before returning to D1.
+
 ## Stage 5 site settings shadow comparison
 
 The feed direct SQL release is live at `ac3f0ec`. Three signed-out feed requests returned eight posts each in 0.74–0.90 seconds. Homepage, health, media and announcement smoke checks returned 200.
