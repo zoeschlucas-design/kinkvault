@@ -853,6 +853,7 @@ def prepare():
     optimize(OUT)
     # Preserve original handlers and named Durable Object exports.
     (OUT / "warm-worker.mjs").write_text("""import original, {proxyBackend} from './worker.mjs';
+import {checkAtlasFromWorker} from './atlas-worker-probe.mjs';
 import {publicListKey, readCachedList, revalidateList, storeCachedList} from './public-cache.mjs';
 export * from './worker.mjs';
 
@@ -888,6 +889,11 @@ export default {
     return withRevision(stored, env);
   },
   async scheduled(event, env, ctx) {
+    if (env.KV_DATABASE_BACKEND === 'd1' && env.KV_ATLAS_WORKER_PROBE === '1') {
+      ctx.waitUntil(checkAtlasFromWorker(env).then(status => {
+        console.info('KinkVault Atlas Worker probe:', status);
+      }));
+    }
     if (env.KV_DATABASE_BACKEND !== 'mongo') ctx.waitUntil(Promise.allSettled(
       ['RECOVERED', 'PREVIEW'].map(async name => {
         try {
@@ -930,6 +936,11 @@ exec npx wrangler deploy --keep-vars --message "$message"
     shutil.copy(ROOT / "cloudflare" / "sql-mirror.mjs", OUT / "sql-mirror.mjs")
     shutil.copy(ROOT / "cloudflare" / "sql-read.mjs", OUT / "sql-read.mjs")
     shutil.copy(ROOT / "cloudflare" / "public-cache.mjs", OUT / "public-cache.mjs")
+    shutil.copy(ROOT / "cloudflare" / "atlas-worker-probe.mjs", OUT / "atlas-worker-probe.mjs")
+    package = OUT / "package.json"
+    dependencies = json.loads(package.read_text(encoding="utf-8"))
+    dependencies["dependencies"]["mongodb"] = "6.21.0"
+    package.write_text(json.dumps(dependencies, indent=2) + "\n", encoding="utf-8")
     verify(OUT)
 
 def revision():
@@ -1061,6 +1072,7 @@ def config(overlay):
             "GIT_SHA": sha,
             "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "d1"),
             "DB_NAME": "kinkvault",
+            "KV_ATLAS_WORKER_PROBE": os.environ.get("KV_ATLAS_WORKER_PROBE", "0"),
             "SQL_READ_COLLECTIONS": os.environ.get("SQL_READ_COLLECTIONS", "media"),
             "SQL_FEED_DIRECT": os.environ.get("SQL_FEED_DIRECT", "1"),
             "SQL_SHADOW_COLLECTIONS": os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings"),
