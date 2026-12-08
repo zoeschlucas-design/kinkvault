@@ -1016,7 +1016,7 @@ def config(overlay):
             "PUBLIC_APP_URL": "https://kinkvault.online",
             "NATIVE_RELEASE": "1",
             "GIT_SHA": sha,
-            "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "mongo"),
+            "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "d1"),
             "DB_NAME": "kinkvault",
             "SQL_READ_COLLECTIONS": os.environ.get("SQL_READ_COLLECTIONS", "media"),
             "SQL_FEED_DIRECT": os.environ.get("SQL_FEED_DIRECT", "1"),
