@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Original app packaging for review
+
+The December 2 source is commit `2229fe33c81d0285c9621de3333a956738b9d76c`. The backend files and React source packaged by `python3 cloudflare_build.py --prepare-original` match that commit. A separate Cloudflare launcher supplies the real database health route, authenticates monitoring requests, and requires an existing MongoDB admin before the source's startup runs. The Cloudflare route remains `kinkvault.online`, and the build requires no D1 binding. Local synthetic MongoDB checks passed for public lists, media visibility, password login, and existing-admin startup preparation.
+
+The normal production build stays on the tested MongoDB-only runtime while the original package is reviewed. In the original source, public KSI search and recommendation hydration lack the later hidden-post filters. Reapplying the privacy checks is required before publishing the original package. The original Emergent AI integration also needs a verified dependency and credentials. No new account or production data was created during local tests.
+
 ## MongoDB-only production package
 
 Production builds now package MongoDB clients exclusively. The generated backend, Worker, monitoring routes, and Wrangler configuration have no D1 bindings, fallback, or database bridge actions. The build keeps the Cloudflare domain, auth, R2 media, Workers AI and Vectorize routes. This change creates a new container image so the active backend must start with the MongoDB connection. It preserves the three databases and the historical migration fixtures. Restoring the December 2 app source is a separate change.
