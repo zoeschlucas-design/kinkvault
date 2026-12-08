@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Production MongoDB activation after connectivity verification
+
+Both the Python container and the JavaScript Worker reported Atlas ready after Lucas changed the Atlas access list. Each check pinged Atlas and read the users and media collections. Lucas authorized moving production traffic to MongoDB with his current Atlas access rule. This build selects MongoDB and turns off the Worker diagnostic by default. It changes no Atlas or D1 schema or data directly. Verify the production build result, live revision, database header, and public smoke routes. The D1 fallback can be selected by setting `KV_DATABASE_BACKEND=d1` in Workers Builds and redeploying. Reconcile any writes before returning to D1.
+
 The Atlas diagnostics refresh in the background after one minute when health is requested. This lets operators recheck a changed Atlas access rule without restarting the container or switching the live database. The health endpoint continues to ping the active database and reports the diagnostic status separately.
 
 ## Atlas Worker-side probe
