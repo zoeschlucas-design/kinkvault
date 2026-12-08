@@ -103,7 +103,7 @@ class Bridge:
     ksi = backend / "ksi.py"
     ksi.write_text(ksi.read_text(encoding="utf-8").replace(
         "from remote_store import Bridge", "from cloudflare_bridge import Bridge",
-    ), encoding="utf-8")
+    ).replace("D1 vector retained", "MongoDB vector retained"), encoding="utf-8")
 
     bridge_path = out / "bridge.mjs"
     bridge = bridge_path.read_text(encoding="utf-8")
