@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Atlas Worker-side probe
+
+A read-only diagnostic runs from the JavaScript Worker while D1 serves production. The probe uses the existing `MONGO_URL` secret and checks the same database ping and collection reads as the Python container probe. It reports a fixed status in `X-KinkVault-Atlas-Worker` and Observability. The most recent status overwrites one record in Durable Object storage and expires from health after 15 minutes. Set `KV_ATLAS_WORKER_PROBE=0` in Workers Builds to disable the diagnostic. The diagnostic writes no data to Atlas or D1.
+
 ## MongoDB production cutover
 
 The first Atlas revision deployed, but its health, feed, and media requests timed out. The D1 rollback keeps MongoDB support and the restored data intact. While D1 serves traffic, the new background check pings Atlas and checks that the users and media collections can be read. Health exposes a fixed readiness category in `X-KinkVault-Atlas`. The probe writes no data and logs no URI, members, or document IDs.
