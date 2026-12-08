@@ -2,7 +2,7 @@
 
 ## Atlas Worker-side probe
 
-A read-only diagnostic can run from the JavaScript Worker while D1 serves production. The probe uses the existing `MONGO_URL` secret and checks the same database ping and collection reads as the Python container probe. Set `KV_ATLAS_WORKER_PROBE=1` in Workers Builds to run it on the existing schedule. Search Observability for `KinkVault Atlas Worker probe` and compare its status with the container's `X-KinkVault-Atlas` health header. Turn the diagnostic off after capturing the result. Logs contain only fixed status labels.
+A read-only diagnostic runs from the JavaScript Worker while D1 serves production. The probe uses the existing `MONGO_URL` secret and checks the same database ping and collection reads as the Python container probe. It reports a fixed status in `X-KinkVault-Atlas-Worker` and Observability. The most recent status overwrites one record in Durable Object storage and expires from health after 15 minutes. Set `KV_ATLAS_WORKER_PROBE=0` in Workers Builds to disable the diagnostic. The diagnostic writes no data to Atlas or D1.
 
 ## MongoDB production cutover
 
