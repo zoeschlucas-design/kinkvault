@@ -1,0 +1,161 @@
+.kv-community {
+  --kv-shell: #0b1019;
+  --kv-panel: #131c2b;
+  --kv-divider: #28354a;
+  --kv-muted: #a8b5c9;
+  --kv-link: #8dbbff;
+  background: var(--kv-shell);
+}
+
+.kv-community :is(a, button, input):focus-visible {
+  outline: 2px solid var(--kv-link);
+  outline-offset: 3px;
+}
+
+.kv-header, .kv-mobile-nav {
+  background: #0b1019f5;
+  border-color: var(--kv-divider);
+  backdrop-filter: blur(16px);
+}
+.kv-header { border-bottom-width: 1px; }
+.kv-wordmark { font-size: 1.12rem; font-weight: 800; letter-spacing: -.045em; white-space: nowrap; }
+.kv-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: .7rem;
+  flex: none;
+}
+.kv-icon-button:hover { background: var(--kv-panel); }
+.kv-desktop-sidebar { width: 14.5rem; background: #0e1521; border-right: 1px solid var(--kv-divider); }
+.kv-sidebar-nav [aria-current=page] { box-shadow: inset 0 0 0 1px #42609977; }
+.kv-skip {
+  position: fixed;
+  top: calc(.5rem + env(safe-area-inset-top));
+  left: 1rem;
+  z-index: 130;
+  padding: .6rem 1rem;
+  background: #e6eeff;
+  color: #0b1019;
+  border-radius: .5rem;
+  transform: translateY(-250%);
+}
+.kv-skip:focus { transform: none; }
+
+.kv-mobile-nav {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  border-top-width: 1px;
+  padding-inline: max(.25rem, env(safe-area-inset-left)) max(.25rem, env(safe-area-inset-right));
+}
+.kv-nav-shortcut {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  color: var(--kv-muted);
+  font-size: .65rem;
+  line-height: 1;
+  font-weight: 650;
+}
+.kv-nav-shortcut[aria-current=page], .kv-nav-create { color: var(--kv-link); }
+.kv-nav-shortcut[aria-current=page] { background: #335b962c; }
+.kv-nav-create svg { color: #fff; background: #1855c7; border-radius: .5rem; width: 1.55rem; height: 1.55rem; padding: .2rem; }
+.kv-nav-badge {
+  position: absolute;
+  top: .15rem;
+  right: 5%;
+  min-width: 1rem;
+  border-radius: 1rem;
+  padding: .18rem .2rem;
+  text-align: center;
+  background: #b42449;
+  color: #fff;
+  font-size: .59rem;
+  font-weight: 700;
+}
+.kv-drawer {
+  position: fixed;
+  margin: 0;
+  inset: 0 auto 0 0;
+  width: min(19rem, 92vw);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #0e1521;
+  color: #f2f6ff;
+  border-right: 1px solid var(--kv-divider);
+  overscroll-behavior: contain;
+}
+.kv-drawer::backdrop { background: #000a; }
+body:has(.kv-drawer[open]) { overflow: hidden; }
+
+.kv-home, .kv-explore { max-width: 100rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+.kv-home-grid { display: grid; max-width: 43rem; margin: auto; }
+.kv-home-heading, .kv-explore-heading { margin-bottom: 1.3rem; }
+.kv-home h1, .kv-explore h1 { font-size: clamp(2.05rem, 5vw, 3.4rem); line-height: 1.08; font-weight: 800; letter-spacing: -.055em; margin: 0 0 .65rem; }
+.kv-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.kv-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+  min-height: 2.5rem;
+  padding: .45rem .75rem;
+  border: 1px solid var(--kv-divider);
+  border-radius: .65rem;
+  background: #1b2739;
+  color: #e9f1ff;
+  font-size: .83rem;
+  font-weight: 650;
+}
+.kv-button:hover { border-color: #6d93cc; background: #233550; }
+.kv-button-primary { background: #1855c7; border-color: #3978e7; color: #fff; }
+.kv-button-primary:hover { background: #235fd2; }
+.kv-composer, .kv-state {
+  padding: clamp(1rem, 3vw, 1.65rem);
+  border: 1px solid var(--kv-divider);
+  border-radius: 1rem;
+  background: var(--kv-panel);
+}
+.kv-composer { background: linear-gradient(125deg, #162942, var(--kv-panel) 72%); }
+.kv-composer h2, .kv-state :is(h1, h3), .kv-feed-heading h2 { font-weight: 750; line-height: 1.25; font-size: 1.15rem; }
+.kv-composer p, .kv-explore-heading p { color: var(--kv-muted); font-size: .9rem; margin: .4rem 0 1rem; }
+.kv-feed-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .65rem; margin: 1.45rem 0 .8rem; }
+.kv-segment { display: flex; gap: .15rem; padding: .2rem; border: 1px solid var(--kv-divider); border-radius: .7rem; }
+.kv-segment button { border-radius: .45rem; min-height: 2.1rem; padding: .25rem .6rem; font-size: .8rem; color: var(--kv-muted); font-weight: 650; }
+.kv-segment button[aria-pressed=true] { background: #233a5b; color: #f2f6ff; }
+.kv-state, .kv-feed-end { text-align: center; }
+.kv-feed-end { padding: 1rem 0; color: var(--kv-muted); }
+.kv-home-rail { min-width: 0; }
+.kv-home [data-testid^="post-card-"] { background: var(--kv-panel); border-color: var(--kv-divider); border-radius: 1rem; animation: none; }
+
+.kv-explore-heading { display: grid; align-items: end; gap: .5rem 1.5rem; border-bottom: 1px solid var(--kv-divider); padding-bottom: 1.25rem; }
+.kv-explore-heading p { margin-bottom: 0; }
+.kv-explore-search { min-width: 0; scroll-margin-top: calc(5rem + env(safe-area-inset-top)); }
+.kv-explore-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding: .8rem; border: 1px solid var(--kv-divider); border-radius: .85rem; background: var(--kv-panel); }
+.kv-results-title { font-size: clamp(1.1rem, 3vw, 1.5rem); font-weight: 750; overflow-wrap: anywhere; }
+
+@media (min-width: 640px) {
+  .kv-header .kv-mobile-search { display: none; }
+}
+@media (max-width: 1023px) {
+  .kv-header .kv-desktop-messages { display: none; }
+  .kv-community .safe-main-pb { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+@media (min-width: 768px) {
+  .kv-explore-heading { grid-template-columns: 1fr minmax(16rem, 28rem); }
+}
+@media (min-width: 1024px) {
+  .kv-mobile-nav, .kv-header .kv-icon-button.lg\:hidden { display: none; }
+}
+@media (min-width: 1240px) {
+  .kv-home-grid { max-width: 67rem; grid-template-columns: minmax(0, 1fr) 19rem; gap: 1.5rem; }
+  .kv-home-rail { position: sticky; align-self: start; top: calc(4.5rem + env(safe-area-inset-top)); max-height: calc(100dvh - 5rem - env(safe-area-inset-top)); overflow-y: auto; }
+}

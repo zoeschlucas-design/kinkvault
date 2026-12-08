@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Play, Layers, Lock } from "lucide-react";
-import { mediaSrc, prefetchMedia } from "../lib/api";
+import { mediaSrc } from "../lib/api";
 import { SaveButton } from "./SaveButton";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -8,7 +8,7 @@ export const MONTHS = ["January", "February", "March", "April", "May", "June", "
 const thumbOf = (m) => mediaSrc(m.thumb_url || (m.media_type === "image" ? m.url : null));
 
 export const ArchiveTile = ({ m }) => (
-  <Link to={`/media/${m.id}`} data-testid={`archive-tile-${m.id}`} onMouseEnter={() => prefetchMedia(m.id)} onTouchStart={() => prefetchMedia(m.id)}
+  <Link to={`/media/${m.id}`} data-testid={`archive-tile-${m.id}`}
     className="group relative block aspect-square overflow-hidden rounded-lg bg-[#111] ring-1 ring-[rgb(var(--kv-glow)/calc(0.25*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] transition-shadow">
     {thumbOf(m) ? <img src={thumbOf(m)} alt={m.title || ""} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
       : <div className="w-full h-full flex items-center justify-center text-[#52525B]"><Play size={22} /></div>}
@@ -24,7 +24,7 @@ export const ArchiveTile = ({ m }) => (
 );
 
 export const ArchiveRow = ({ m }) => (
-  <Link to={`/media/${m.id}`} data-testid={`archive-row-${m.id}`} onMouseEnter={() => prefetchMedia(m.id)} onTouchStart={() => prefetchMedia(m.id)}
+  <Link to={`/media/${m.id}`} data-testid={`archive-row-${m.id}`}
     className="flex gap-4 items-center p-3 rounded-xl border border-white/[0.06] bg-[#0D0E12] hover:border-[rgb(var(--kv-glow)/0.5)] hover:bg-white/[0.03] transition-colors">
     <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-lg overflow-hidden bg-[#111]">
       {thumbOf(m) ? <img src={thumbOf(m)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />

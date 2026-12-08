@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, { avatarSrc } from "../lib/api";
@@ -8,9 +8,10 @@ import AnnouncementBar from "./AnnouncementBar";
 import { SiteTheme } from "./SiteTheme";
 import { PushPrompt } from "./PushControls";
 import InstallPrompt from "./InstallPrompt";
+import "./community.css";
 import {
   Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, UserPlus, Globe, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
+  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -24,25 +25,6 @@ function Avatar({ src, name, size = 36, testid }) {
     <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">
       {name?.[0]?.toUpperCase() || "?"}
     </div>
-  );
-}
-
-function HeaderIcon({ to, icon: Icon, label, active, badge }) {
-  return (
-    <NavLink
-      to={to}
-      data-testid={`nav-${label.toLowerCase()}`}
-      aria-label={label}
-      className="relative w-14 h-11 rounded-lg flex items-center justify-center transition-colors hover:bg-white/[0.06]"
-    >
-      <Icon size={23} className={active ? "text-[#0066FF]" : "text-[#9CA3AF]"} strokeWidth={active ? 2.4 : 2} />
-      {active && <span className="absolute bottom-0 left-2 right-2 h-[3px] bg-[#0066FF] rounded-full" />}
-      {badge > 0 && (
-        <span data-testid="nav-messages-badge" className="absolute top-1 right-2 min-w-[18px] h-[18px] px-1 bg-[#E60023] text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-          {badge > 99 ? "99+" : badge}
-        </span>
-      )}
-    </NavLink>
   );
 }
 
@@ -84,7 +66,7 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
 function NavSection({ label }) {
   return (
     <div className="flex items-center gap-2 px-3 mt-5 mb-1.5 first:mt-1">
-      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.28em] text-[#54586a]">{label}</span>
+      <span className="text-xs font-semibold tracking-wide text-slate-400">{label}</span>
       <span className="h-px flex-1 bg-white/[0.06]" />
     </div>
   );
@@ -92,12 +74,8 @@ function NavSection({ label }) {
 
 function LeftSidebar({ onNavigate }) {
   const { user } = useAuth();
-  const [tags, setTags] = useState([]);
-  useEffect(() => {
-    api.get("/tags/popular", { params: { limit: 8 } }).then(({ data }) => setTags(data)).catch(() => {});
-  }, []);
   return (
-    <nav className="flex flex-col gap-0.5 px-3 py-4">
+    <nav aria-label="Community" className="kv-sidebar-nav flex flex-col gap-0.5 px-3 py-4">
       {user && (
         <Link
           to={`/u/${user.username}`}
@@ -113,14 +91,14 @@ function LeftSidebar({ onNavigate }) {
         </Link>
       )}
 
-      <NavSection label="Discover" />
+      <NavSection label="Community" />
       <SidebarItem to="/" icon={Home} label="Home" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
       {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" accent="#00E5FF" onClick={onNavigate} />}
       <SidebarItem to="/members" icon={Users} label="Members" testid="sidebar-members" accent="#31A24C" onClick={onNavigate} />
       <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
 
-      <NavSection label="Archive" />
+      <NavSection label="Library" />
       <SidebarItem to="/archive" icon={ArchiveIcon} label="Archive" testid="sidebar-archive" accent="#00E5FF" onClick={onNavigate} />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" accent="#A855F7" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
@@ -142,18 +120,6 @@ function LeftSidebar({ onNavigate }) {
         </>
       )}
 
-      {tags.length > 0 && (
-        <>
-          <NavSection label="Trending" />
-          <div className="flex flex-wrap gap-2 px-2 pt-1">
-            {tags.map((t) => (
-              <Link key={t.tag} to={`/explore?tag=${t.tag}`} onClick={onNavigate} data-testid={`sidebar-tag-${t.tag}`} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.06] text-[#C9CAD1] text-xs font-medium hover:bg-white/10 hover:text-white transition-colors flex items-center gap-1">
-                <Hash size={11} className="text-[#4599FF]" />{t.tag}
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
     </nav>
   );
 }
@@ -172,22 +138,17 @@ function MobileBottomNav({ unread }) {
   const nav = useNavigate();
   const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile" }];
   return (
-    <nav data-testid="mobile-bottom-nav" className="md:hidden fixed bottom-0 inset-x-0 safe-bottom-nav bg-[#0B0C10] border-t border-white/[0.07] z-50 flex justify-around items-center">
+    <nav data-testid="mobile-bottom-nav" aria-label="Quick navigation" className="kv-mobile-nav fixed bottom-0 inset-x-0 safe-bottom-nav z-50">
       {items.map((it) => {
         const active = it.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(it.to.split("?")[0]) && it.to !== "/";
         const go = (e) => { if (it.auth && !user) { e.preventDefault(); nav("/login"); } };
-        if (it.center) {
-          return (
-            <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="w-12 h-12 -mt-2 rounded-full bg-[#0066FF] flex items-center justify-center text-white shadow-[0_6px_20px_rgba(0,102,255,0.5)] active:scale-95 transition-transform">
-              <PlusSquare size={24} />
-            </Link>
-          );
-        }
         return (
-          <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`} className="relative flex flex-col items-center justify-center w-14 h-full">
-            <it.icon size={22} className={active ? "text-[#0066FF]" : "text-[#8A8D99]"} />
+          <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`}
+            aria-current={active ? "page" : undefined} className={`kv-nav-shortcut${it.center ? " kv-nav-create" : ""}`}>
+            <it.icon size={20} aria-hidden="true" />
+            <span>{it.key === "profile" && !user ? "Log in" : it.label}</span>
             {it.badge && unread > 0 && (
-              <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 bg-[#E60023] text-white text-[9px] font-bold rounded-full flex items-center justify-center">{unread > 99 ? "99+" : unread}</span>
+              <span className="kv-nav-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span>
             )}
           </Link>
         );
@@ -251,7 +212,7 @@ export function RightRail() {
         <div className="flex flex-wrap gap-2">
           {tags.length === 0 && <span className="text-[#6B7280] text-sm">Nothing trending yet.</span>}
           {tags.map((t) => (
-            <Link key={t.tag} to={`/explore?tag=${t.tag}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.07] text-[#F3F4F6] text-xs font-medium hover:bg-white/10 hover:border-[#0066FF]/40 transition-colors flex items-center gap-1">
+            <Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.07] text-[#F3F4F6] text-xs font-medium hover:bg-white/10 hover:border-[#0066FF]/40 transition-colors flex items-center gap-1">
               #{t.tag}<span className="text-[#6B7280]">{t.count}</span>
             </Link>
           ))}
@@ -278,38 +239,28 @@ function Header({ unread }) {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
-  const [drawer, setDrawer] = useState(false);
-  const p = loc.pathname;
+  const drawer = useRef(null);
+  useEffect(() => { drawer.current?.close(); }, [loc.key]);
   const doLogout = async () => { await logout(); nav("/"); };
   return (
     <>
-    <header data-testid="app-header" className="sticky top-0 z-50 safe-header bg-[#0B0C10]/95 backdrop-blur-md border-b border-white/[0.07] flex items-center gap-2 px-3 sm:px-4">
+    <header data-testid="app-header" className="kv-header sticky top-0 z-50 safe-header flex items-center gap-3 px-3 sm:px-5">
       <div className="flex items-center gap-2 flex-1 min-w-0">
-        <button data-testid="mobile-menu-btn" onClick={() => setDrawer(true)} className="lg:hidden w-10 h-10 rounded-full hover:bg-white/[0.06] flex items-center justify-center text-[#F3F4F6]"><Menu size={22} /></button>
+        <button data-testid="mobile-menu-btn" type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="community-menu" onClick={() => drawer.current?.showModal()} className="kv-icon-button lg:hidden"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
           <span className="w-9 h-9 rounded-xl bg-[#0066FF] flex items-center justify-center shadow-[0_4px_16px_rgba(0,102,255,0.5)] transition-transform duration-200 group-hover:scale-105"><Flame size={19} className="text-white" fill="white" /></span>
-          <span className="hidden sm:inline font-heading text-xl tracking-tight text-[#FFFFFF]">Kink<span className="text-[#0066FF]">Vault</span></span>
+          <span className="kv-wordmark">Kink<span className="text-[#0066FF]">Vault</span></span>
         </Link>
-        <div className="hidden sm:block max-w-[280px] w-full ml-2"><SearchBox variant="nav" /></div>
       </div>
-
-      <nav className="hidden md:flex items-center gap-1 flex-1 justify-center max-w-[420px]">
-        <HeaderIcon to="/" icon={Home} label="Home" active={p === "/"} />
-        <HeaderIcon to="/explore" icon={Compass} label="Explore" active={p.startsWith("/explore")} />
-        <HeaderIcon to="/archive" icon={ArchiveIcon} label="Archive" active={p.startsWith("/archive")} />
-        {user && <HeaderIcon to="/upload" icon={PlusSquare} label="Upload" active={p.startsWith("/upload")} />}
-        {user && <HeaderIcon to="/chat" icon={MessageCircle} label="Messages" active={p.startsWith("/chat")} badge={unread} />}
-      </nav>
-
-      <div className="flex items-center gap-2 flex-1 justify-end min-w-0">
-        <Link to="/donate" data-testid="header-donate" className="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#FF2A5F] hover:bg-[#e01e50] text-white font-semibold transition-colors text-sm shadow-[0_4px_16px_rgba(255,42,95,0.4)]">
-          <Heart size={15} fill="white" /> Support
-        </Link>
+      <div className="hidden sm:block max-w-[460px] w-full"><SearchBox variant="nav" /></div>
+      <div className="flex items-center gap-1 sm:gap-2 flex-1 justify-end min-w-0">
+        <Link to="/explore#archive-search" aria-label="Search the archive" className="kv-icon-button kv-mobile-search"><Search size={20} /></Link>
+        {user && unread > 0 && <Link to="/chat" className="kv-icon-button kv-desktop-messages relative" aria-label={`Messages, ${unread} unread`}><MessageCircle size={20} /><span className="kv-nav-badge" aria-hidden="true">{unread > 99 ? "99+" : unread}</span></Link>}
         {user ? (
           <>
           <NotificationBell />
           <DropdownMenu>
-            <DropdownMenuTrigger data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#0066FF]">
+            <DropdownMenuTrigger aria-label="Account menu" data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#0066FF]">
               <Avatar src={user.avatar_url} name={user.username} size={38} testid="account-avatar" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="bg-[#0F1117] border-white/10 text-[#F3F4F6] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.6)]">
@@ -321,6 +272,8 @@ function Header({ unread }) {
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/import" data-testid="menu-import" className="cursor-pointer focus:bg-white/[0.06]"><Link2 size={16} className="mr-2" /> Import</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
                 <Link to="/import/seedr" data-testid="menu-seedr" className="cursor-pointer focus:bg-white/[0.06]"><Cloud size={16} className="mr-2" /> Seedr import</Link>
               </DropdownMenuItem>
               {(user.role === "admin" || user.role === "moderator") && (
@@ -341,17 +294,16 @@ function Header({ unread }) {
         )}
       </div>
     </header>
-    {drawer && (
-      <div className="lg:hidden fixed inset-0 z-[100]" data-testid="mobile-drawer">
-        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setDrawer(false)} />
-        <div className="absolute left-0 top-0 bottom-0 w-[280px] safe-pt bg-[#0B0C10] border-r border-white/10 shadow-[0_0_60px_rgba(0,0,0,0.9)] overflow-y-auto animate-in slide-in-from-left duration-200">
-          <div className="h-14 flex items-center px-4 border-b border-white/[0.06]">
-            <span className="font-heading text-lg text-white">Kink<span className="text-[#0066FF]">Vault</span></span>
-          </div>
-          <LeftSidebar onNavigate={() => setDrawer(false)} />
+    <dialog ref={drawer} id="community-menu" aria-labelledby="community-menu-title" className="kv-drawer" data-testid="mobile-drawer"
+      onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+      <div className="kv-drawer-inner">
+        <div className="flex items-center justify-between px-4 py-2 border-b border-white/10">
+          <h2 id="community-menu-title" className="kv-wordmark">KinkVault</h2>
+          <button type="button" className="kv-icon-button" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={22} /></button>
         </div>
+        <LeftSidebar onNavigate={() => drawer.current?.close()} />
       </div>
-    )}
+    </dialog>
     </>
   );
 }
@@ -388,6 +340,10 @@ function VerifyBanner() {
 
 export default function Layout({ children }) {
   const { user } = useAuth();
+  return <CommunityLayout key={JSON.stringify(user?.id ?? null)} user={user}>{children}</CommunityLayout>;
+}
+
+function CommunityLayout({ children, user }) {
   const [unread, setUnread] = useState(0);
   useEffect(() => {
     if (!user) { setUnread(0); return; }
@@ -399,17 +355,18 @@ export default function Layout({ children }) {
   }, [user]);
 
   return (
-    <div className="min-h-screen">
+    <div className="kv-community min-h-screen">
+      <a href="#main-content" className="kv-skip">Skip to content</a>
       <AnnouncementBar />
       <SiteTheme />
       <PushPrompt />
       <Header unread={unread} />
       <VerifyBanner />
       <div className="flex">
-        <aside className="hidden lg:block w-[256px] xl:w-[268px] shrink-0 sticky safe-sticky-rail bg-[#0B0C10] border-r border-white/[0.07] overflow-y-auto custom-scrollbar">
+        <aside className="kv-desktop-sidebar hidden lg:block shrink-0 sticky safe-sticky-rail overflow-y-auto custom-scrollbar">
           <LeftSidebar />
         </aside>
-        <main className="relative z-[1] flex-1 min-w-0 pb-20 md:pb-8 safe-main-pb">{children}</main>
+        <main id="main-content" tabIndex={-1} className="relative z-[1] flex-1 min-w-0 pb-20 lg:pb-8 safe-main-pb">{children}</main>
       </div>
       <MobileBottomNav unread={unread} />
       <InstallPrompt />

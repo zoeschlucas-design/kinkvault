@@ -4279,21 +4279,27 @@ async def get_feed(request: Request, exclude: str = "", limit: int = 8,
     return await _attach_liked(ranked, cu)
 
 
+def _public_discovery_media():
+    return {field: {"$ne": True} for field in ("is_deleted", "hidden", "is_private")}
+
+
 @api_router.get("/search/suggest")
 async def search_suggest(q: str = "", limit: int = 8):
-    q = q.strip().lower()
+    q = q.strip().lower()[:80]
     if len(q) < 1:
         return {"tags": [], "titles": []}
+    limit = max(1, min(limit, 25))
+    pattern = re.escape(q)
     tag_rows = await db.media.aggregate([
-        {"$match": {"is_deleted": {"$ne": True}, "tags": {"$regex": f"^{q}", "$options": "i"}}},
+        {"$match": {**_public_discovery_media(), "tags": {"$regex": f"^{pattern}", "$options": "i"}}},
         {"$unwind": "$tags"},
-        {"$match": {"tags": {"$regex": f"^{q}", "$options": "i"}}},
+        {"$match": {"tags": {"$regex": f"^{pattern}", "$options": "i"}}},
         {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
         {"$limit": limit},
     ]).to_list(limit)
     title_rows = await db.media.find(
-        {"is_deleted": {"$ne": True}, "title": {"$regex": q, "$options": "i"}},
+        {**_public_discovery_media(), "title": {"$regex": pattern, "$options": "i"}},
         {"title": 1},
     ).limit(limit).to_list(limit)
     return {
@@ -4303,8 +4309,9 @@ async def search_suggest(q: str = "", limit: int = 8):
 
 @api_router.get("/tags/popular")
 async def popular_tags(limit: int = 30):
+    limit = max(1, min(limit, 50))
     pipeline = [
-        {"$match": {"is_deleted": {"$ne": True}}},
+        {"$match": _public_discovery_media()},
         {"$unwind": "$tags"},
         {"$group": {"_id": "$tags", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},

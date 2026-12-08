@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams, useLocation, Link } from "react-router-dom";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
@@ -20,20 +20,26 @@ export default function Explore() {
 
 function ExploreGrid({ viewer }) {
   const [params, setParams] = useSearchParams();
+  const { hash, key: locationKey } = useLocation();
+  const searchArea = useRef(null);
+  useEffect(() => {
+    if (hash === "#archive-search") searchArea.current?.querySelector("input")?.focus();
+  }, [hash, locationKey]);
   const { user } = useAuth();
   const q = params.get("q") || "";
   const tag = params.get("tag") || "";
-  const [feed, setFeed] = useState(params.get("feed") === "following" ? "following" : "all"); // all | following
-  const [viewMode, setViewMode] = useState(params.get("view") === "fyp" ? "fyp" : "grid"); // grid | fyp
+  const feed = params.get("feed") === "following" ? "following" : "all";
+  const viewMode = params.get("view") === "fyp" ? "fyp" : "grid";
+  const verifiedOnly = params.get("verified") === "1";
   const [mediaType, setMediaType] = useState("");
-  const [verifiedOnly, setVerifiedOnly] = useState(params.get("verified") === "1");
-  useEffect(() => {
-    if ((params.get("verified") === "1") === verifiedOnly) return;
+  const changeFilter = (key, value) => {
     const next = new URLSearchParams(params);
-    if (verifiedOnly) next.set("verified", "1"); else next.delete("verified");
-    setParams(next, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verifiedOnly]);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  };
+  const setFeed = (value) => changeFilter("feed", value === "following" ? value : "");
+  const setViewMode = (value) => changeFilter("view", value === "fyp" ? value : "");
   const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "recent");
   const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
@@ -48,7 +54,7 @@ function ExploreGrid({ viewer }) {
   const request = useRef(null);
   const offset = useRef(0);
   const paginating = useRef(false);
-  const showFYP = viewMode === "fyp" && !(q || tag);
+  const showFYP = viewMode === "fyp" && !(q || tag) && hash !== "#archive-search";
 
   const buildParams = useCallback((skip) => ({
     q, tag, media_type: mediaType, sort, skip, limit: PAGE,
@@ -143,7 +149,6 @@ function ExploreGrid({ viewer }) {
   }, [loadError, loadMore]);
 
   const heading = q ? `Search · ${q}` : tag ? `#${tag}` : feed === "following" ? "Following" : "Explore";
-  const showHero = !q && !tag && feed === "all";
   const searching = !!(q || tag);
 
   if (showFYP) {
@@ -170,32 +175,17 @@ function ExploreGrid({ viewer }) {
   }
 
   return (
-    <div className="min-h-screen">
-      {showHero && (
-        <div className="relative overflow-hidden border-b border-white/[0.07]">
-          <div className="absolute inset-0 opacity-[0.16]" style={{ backgroundImage: "radial-gradient(60% 80% at 75% 0%, #0066FF, transparent 60%)" }} />
-          <div className="absolute inset-0 opacity-[0.10]" style={{ backgroundImage: "radial-gradient(50% 60% at 10% 100%, #00E5FF, transparent 55%)" }} />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#020202] via-[#020202]/70 to-transparent" />
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-16 sm:pt-28 sm:pb-24 relative">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] backdrop-blur px-3.5 py-1.5 mb-7">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_10px_#00E5FF] animate-pulse" />
-              <span className="font-mono text-[10px] tracking-[0.25em] text-white/70 uppercase">Uncensored · Indexed · 18+</span>
-            </div>
-            <h1 className="font-heading text-6xl sm:text-8xl lg:text-[8.5rem] uppercase tracking-[-0.04em] leading-[0.82] text-white">
-              The wall<br />of{" "}
-              <span className="bg-gradient-to-r from-[#00E5FF] via-[#3b9cff] to-[#0066FF] bg-clip-text text-transparent">kink</span>
-            </h1>
-            <p className="text-[#9aa0aa] mt-7 max-w-xl text-base sm:text-lg leading-relaxed">
-              Every photo, set and film — preserved, understood and instantly searchable. A living archive of queer erotic history. <span className="text-white/85">Preservation, not just porn.</span>
-            </p>
-            <div className="mt-9 max-w-2xl">
-              <SearchBox variant="hero" />
-            </div>
-          </div>
+    <div className="kv-explore">
+      <header className="kv-explore-heading">
+        <div>
+          <h1>Explore</h1>
+          <p>Browse photos, videos, and tags from the archive.</p>
         </div>
-      )}
-
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-16">
+        <div id="archive-search" ref={searchArea} className="kv-explore-search">
+          <SearchBox key={q} variant="hero" initialValue={q} />
+        </div>
+      </header>
+      <div className="kv-explore-results">
         {user && !q && !tag && (
           <div className="flex items-center gap-2 mb-6">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
@@ -203,16 +193,9 @@ function ExploreGrid({ viewer }) {
           </div>
         )}
 
-        <div className="mb-5">
+        <div className="kv-explore-toolbar">
           <div className="flex items-center gap-3">
-            <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">The Collection</span>
-            <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
-          </div>
-        </div>
-
-        <div className="sticky top-16 z-30 flex flex-wrap items-center justify-between gap-4 mb-8 rounded-2xl border border-white/[0.07] bg-[#0A0A0C]/80 backdrop-blur-xl px-5 py-3.5 shadow-[0_12px_34px_-14px_rgba(0,0,0,0.9)]">
-          <div className="flex items-center gap-3">
-            <h2 data-testid="feed-heading" className="font-heading text-2xl sm:text-3xl uppercase tracking-tight text-white">{heading}</h2>
+            <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
             {(q || tag) && (
               <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[#00E5FF] border border-white/10 hover:border-[#00E5FF] px-3 py-1.5 rounded-full transition-colors">
                 Clear ✕
@@ -220,8 +203,8 @@ function ExploreGrid({ viewer }) {
             )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> FYP Feed</Filter>}
-            <Filter active={verifiedOnly} onClick={() => setVerifiedOnly((v) => !v)} testid="filter-verified"><BadgeCheck size={14} /> Verified archivists only</Filter>
+            {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> Swipe view</Filter>}
+            <Filter active={verifiedOnly} onClick={() => changeFilter("verified", verifiedOnly ? "" : "1")} testid="filter-verified"><BadgeCheck size={14} /> Verified only</Filter>
             <FilterSelect
               label="Type"
               value={mediaType}
@@ -281,20 +264,20 @@ function ExploreGrid({ viewer }) {
           <div className="text-center py-32">
             {verifiedOnly ? (
               <div data-testid="verified-empty">
-                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">No verified archives here yet</p>
-                <p className="text-[#52525B] text-sm mb-6">Nothing from verified archivists matches these filters.</p>
+                <p className="text-xl font-semibold text-slate-100 mb-3">No verified archives here yet</p>
+                <p className="text-slate-400 text-sm mb-6">Nothing from verified archivists matches these filters.</p>
                 <button data-testid="verified-empty-show-all" onClick={() => setVerifiedOnly(false)} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
               </div>
             ) : feed === "following" ? (
               <>
-                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Your feed is empty</p>
-                <p className="text-[#52525B] text-sm mb-6">Follow some creators to see their drops here.</p>
+                <p className="text-xl font-semibold text-slate-100 mb-3">Your feed is empty</p>
+                <p className="text-slate-400 text-sm mb-6">Follow some creators to see their drops here.</p>
                 <button onClick={() => setFeed("all")} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Explore creators</button>
               </>
             ) : (
               <>
-                <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">Nothing archived yet</p>
-                <p className="text-[#52525B] text-sm mb-6">Be the first to preserve something.</p>
+                <p className="text-xl font-semibold text-slate-100 mb-3">Nothing archived yet</p>
+                <p className="text-slate-400 text-sm mb-6">Be the first to preserve something.</p>
                 <Link to="/upload" className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Upload Media</Link>
               </>
             )}
@@ -389,6 +372,8 @@ function Tab({ active, onClick, children, testid }) {
   return (
     <button
       data-testid={testid}
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`flex items-center gap-2 px-5 py-2.5 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 ${
         active ? "text-white border-[#0066FF]" : "text-[#52525B] border-transparent hover:text-[#A1A1AA]"
