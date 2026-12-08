@@ -6,7 +6,7 @@ Start from the MongoDB-only `cloudflare-performance` production line. Keep the l
 | --- | --- | --- | --- | --- |
 | KV-007 Infrastructure audit and cleanup | 1, 6 | Production inventory, final approval | Map bindings and dependencies, reconcile dashboard, review deletion manifest and recovery before removal | Repository map started in PROJECT_STATE.md |
 | KV-017 System diagnostics | 1 | KV-007 | Actionable endpoint, database, media, job and resource checks with no private data in reports | Read-only deployment check passed live on the current revision |
-| KV-019 Integrity and recovery | 1 | KV-007, KV-017 | Verify a current backup and rehearse restore. Detect orphaned files, duplicates, invalid references and failed indexing. Review ambiguous repairs | Historical archive checksum and gzip integrity reverified. Current Atlas restore point unverified |
+| KV-019 Integrity and recovery | 1 | KV-007, KV-017 | Verify a current backup and rehearse restore. Detect orphaned files, duplicates, invalid references and failed indexing. Review ambiguous repairs | Historical archive verified and bounded MongoDB check rehearsed locally. Current Atlas restore point and production integrity run pending |
 | KV-023 Configuration rollback | 1 | KV-007, KV-019 | Version settings and migrations. Rehearse application and configuration rollback with data intact | Pending |
 | KV-001 AI metadata repair | 2 | KV-017 | Verify title, description and tagging separately and through uploads, including persistence and failures | Pending |
 | KV-002 Site performance | 2 | KV-017, baseline | Measure cold and warm mobile and desktop. Target LCP <2.5 s, INP <200 ms, CLS <0.1 and routine APIs <300 ms where feasible | Pending |
@@ -33,3 +33,5 @@ Start from the MongoDB-only `cloudflare-performance` production line. Keep the l
 The last independently confirmed public revision was `5ba47e0` with MongoDB health, non-empty public lists, signed-out account rejection and Google OAuth initiation. The baseline script captures status, revision, elapsed time and list counts without persisting response content. It does not measure browser vitals or cold starts.
 
 The release gate also verifies a public thumbnail with `--media`. The first warm sample measured homepage 133 ms, feed 474 ms, and media list 311 ms. Run the check with `python3 scripts/production_check.py --revision <deployed-sha>` and the existing requests dependency. Next, reconcile Cloudflare and Atlas inventory with read access, verify the latest recoverable Atlas backup, and measure cold and browser performance before optimizing.
+
+Post-upgrade regression takes priority within Phase 1. MongoDB health passed while feed, media and other collection-backed routes returned HTTP 500. The exact next step is to identify the exception category in Cloudflare Observability. See PROJECT_STATE.md.

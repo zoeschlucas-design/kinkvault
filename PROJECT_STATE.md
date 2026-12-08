@@ -1,5 +1,13 @@
 # KinkVault — project state
 
+## Post-upgrade verification
+
+The live revision still reports `5ba47e0` and HTTP 200 MongoDB health. On the post-upgrade check, feed and media returned HTTP 500 at limits 1 and 8, and tags, announcement and concepts also returned HTTP 500. The homepage, Google sign-in redirect and signed-out conversations check still returned their expected statuses. The cause is unverified. A MongoDB ping does not establish that application queries succeed.
+
+Use Cloudflare Observability for `kinkvault-cloud-preview` and correlate a fresh feed request with `KinkVault backend read failed`. Inspect the exception category and sanitized stack before changing the Atlas connection, user permissions or cluster configuration. Check the current Atlas restore point separately. This branch does not change the live runtime.
+
+`scripts/mongo_integrity.py` reports bounded, read-only counts for missing or invalid comment and like references, repeated like pairs within the sample, and malformed media records. A local MongoDB rehearsal passed with synthetic valid and broken records. Production execution needs authorized read access via `MONGO_URL` and `DB_NAME`. An empty finding count is limited to the sample and cannot prove global integrity or object availability.
+
 ## Modernization Phase 1 checkpoint
 
 The last verified production build is `5ba47e00bdbfd410134f588481ffae2cb1133962` on `cloudflare-performance`. Health confirmed MongoDB. The homepage loaded, feed and media returned eight items each, signed-out account requests returned 401, and Google sign-in redirected to Google. A fresh release check confirmed the revision and six expected responses. One warm, signed-out sample from Codex measured 133 ms homepage, 241 ms health, 474 ms feed, and 311 ms media-list response. A later run passed all six checks and retrieved a byte from a public thumbnail (HTTP 206). An individual thumbnail request took 527 ms. The December 2 archive still matches Emergent’s SHA-256 and passes gzip integrity. This historical backup was previously restored locally, and the current Atlas backup and member session remain unverified.
