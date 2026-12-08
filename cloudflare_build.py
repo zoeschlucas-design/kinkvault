@@ -847,7 +847,7 @@ def _install_ksi(out):
     spec.loader.exec_module(module)
     module.install(out, replace_once, ROOT)
 
-def prepare(mongo_only=False):
+def prepare(mongo_only=False, original_app=False):
     if not ARCHIVE.is_file():
         raise SystemExit("Upload the original native production ZIP to this branch first.")
     if hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()!=EXPECTED_SHA:
@@ -982,10 +982,14 @@ exec npx wrangler deploy --keep-vars --message "$message"
     dependencies["dependencies"]["mongodb"] = "6.21.0"
     package.write_text(json.dumps(dependencies, indent=2) + "\n", encoding="utf-8")
     verify(OUT)
-    if mongo_only:
+    if mongo_only or original_app:
         from cloudflare.mongo_runtime import install_mongo_runtime
 
         install_mongo_runtime(OUT)
+    if original_app:
+        from cloudflare.original_app import install_original_app
+
+        install_original_app(ROOT, OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
@@ -1174,6 +1178,7 @@ def build():
     print("KinkVault cloud build prepared. Existing runtime secrets must remain on the Worker.")
 
 if __name__=="__main__":
-    if "--prepare-mongo-only" in sys.argv:prepare(mongo_only=True)
+    if "--prepare-original" in sys.argv:prepare(original_app=True)
+    elif "--prepare-mongo-only" in sys.argv:prepare(mongo_only=True)
     elif "--prepare-only" in sys.argv:prepare()
     else:build()
