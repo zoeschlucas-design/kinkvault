@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -18,13 +18,22 @@ import { VerificationRequest } from "../components/VerificationRequest";
 
 export default function Profile() {
   const { username } = useParams();
-  const cacheKey = `profile:${username}`;
-  const nav = useNavigate();
   const { user, setUser } = useAuth();
+  const scope = JSON.stringify([user?.id, username]);
+  return <ProfileContent key={scope} username={username} user={user} setUser={setUser} />;
+}
+
+function ProfileContent({ username, user, setUser }) {
+  const nav = useNavigate();
+  const cacheKey = `profile:${user?.id || "guest"}:${username}`;
   const [profile, setProfile] = useState(null);
   const [connKind, setConnKind] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState(null);
+  const [postsStatus, setPostsStatus] = useState("loading");
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((value) => value + 1);
   const [editing, setEditing] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [uname, setUname] = useState("");
@@ -38,24 +47,46 @@ export default function Profile() {
   const [reblogs, setReblogs] = useState(null);
   const [bookmarks, setBookmarks] = useState(null);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    restored.current = false;
+    setTab("posts");
+    setTagged(null);
+    setReblogs(null);
+    setBookmarks(null);
+    setProfile(null);
     setLoading(true);
-    try {
-      const { data } = await api.get(`/users/${username}`);
-      setProfile(data);
-      setDisplayName(data.display_name || "");
-      setUname(data.username || "");
-      setBio(data.bio || "");
-      const { data: m } = await api.get("/media", { params: { author: username, limit: 60 } });
-      setItems(m);
-    } catch {
-      setProfile(false);
-    } finally {
-      setLoading(false);
-    }
-  }, [username]);
-
-  useEffect(() => { restored.current = false; setTab("posts"); setTagged(null); setReblogs(null); setBookmarks(null); load(); }, [load]);
+    setProfileError(null);
+    setPostsStatus("loading");
+    setItems([]);
+    const load = async () => {
+      try {
+        const { data } = await api.get(`/users/${username}`, { signal });
+        if (signal.aborted) return;
+        setProfile(data);
+        setDisplayName(data.display_name || "");
+        setUname(data.username || "");
+        setBio(data.bio || "");
+        setLoading(false);
+      } catch (error) {
+        if (signal.aborted) return;
+        setProfileError(error.response?.status === 404 ? "missing" : "unavailable");
+        setLoading(false);
+        return;
+      }
+      try {
+        const { data } = await api.get("/media", { params: { author: username, limit: 60 }, signal });
+        if (signal.aborted) return;
+        setItems(data);
+        setPostsStatus("ready");
+      } catch {
+        if (!signal.aborted) setPostsStatus("unavailable");
+      }
+    };
+    load();
+    return () => controller.abort();
+  }, [username, user?.id, attempt]);
   useEffect(() => {
     if (tab !== "tagged" || tagged) return;
     api.get("/media", { params: { tagged: username, limit: 60 } }).then(({ data }) => setTagged(data)).catch(() => setTagged([]));
@@ -78,7 +109,7 @@ export default function Profile() {
       restored.current = true;
     }
   }, [loading, items.length, cacheKey]);
-  useFeedCache(cacheKey, items);
+  useFeedCache(cacheKey, null);
 
   const follow = async () => {
     if (!user) return;
@@ -134,7 +165,8 @@ export default function Profile() {
   };
 
   if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
-  if (!profile) return <div className="text-center py-32 font-heading text-3xl text-[#2A2A2E]">User not found</div>;
+  if (profileError === "missing") return <div className="text-center py-32 font-heading text-3xl text-[#2A2A2E]">User not found</div>;
+  if (!profile) return <div className="text-center py-32" role="status">Couldn’t load this profile. <button type="button" className="underline" onClick={retry}>Try again</button></div>;
 
   const isMe = user && user.id === profile.id;
   const bannerItem = items.find((i) => i.thumb_url || i.url);
@@ -248,6 +280,10 @@ export default function Profile() {
         </div>
         {tab !== "posts" && extra[tab] === null ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
+        ) : tab === "posts" && postsStatus === "loading" ? (
+          <div role="status" aria-label="Loading posts" className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
+        ) : tab === "posts" && postsStatus === "unavailable" ? (
+          <p role="status" className="text-center py-20">Couldn’t load posts. <button type="button" className="underline" onClick={retry}>Try again</button></p>
         ) : shown.length === 0 ? (
           <p data-testid={`profile-empty-${tab}`} className="text-center py-20 font-heading text-2xl text-[#2A2A2E]">{EMPTY[tab]}</p>
         ) : (

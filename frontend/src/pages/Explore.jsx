@@ -13,6 +13,12 @@ const PAGE = 24;
 const SCROLL_CACHE = {};
 
 export default function Explore() {
+  const { user } = useAuth();
+  const viewer = user?.id || "guest";
+  return <ExploreGrid key={viewer} viewer={viewer} />;
+}
+
+function ExploreGrid({ viewer }) {
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   const q = params.get("q") || "";
@@ -36,7 +42,13 @@ export default function Explore() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [retry, setRetry] = useState(0);
   const sentinel = useRef(null);
+  const request = useRef(null);
+  const offset = useRef(0);
+  const paginating = useRef(false);
+  const showFYP = viewMode === "fyp" && !(q || tag);
 
   const buildParams = useCallback((skip) => ({
     q, tag, media_type: mediaType, sort, skip, limit: PAGE,
@@ -44,39 +56,44 @@ export default function Explore() {
     ...(verifiedOnly ? { verified: true } : {}),
   }), [q, tag, mediaType, sort, feed, verifiedOnly]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setHasMore(true);
-    try {
-      const { data } = await api.get("/media", { params: buildParams(0) });
-      setItems(data);
-      setHasMore(data.length === PAGE);
-    } finally {
-      setLoading(false);
-    }
-  }, [buildParams]);
-
-  const cacheKey = JSON.stringify(buildParams(0));
+  const cacheKey = JSON.stringify([viewer, buildParams(0)]);
 
   // Restore a cached grid + scroll on mount (e.g. returning from a media page);
   // otherwise fetch. Filter changes produce a new cacheKey and fetch fresh.
   useEffect(() => {
+    if (showFYP) return;
+    const controller = new AbortController();
+    request.current = controller;
+    paginating.current = false;
+    setLoadingMore(false);
+    setLoadError(null);
     const cached = SCROLL_CACHE[cacheKey];
     if (cached && cached.items?.length) {
       setItems(cached.items);
       setHasMore(cached.hasMore);
+      offset.current = cached.offset;
       setLoading(false);
-      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, cached.scrollY || 0)));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!controller.signal.aborted) window.scrollTo(0, cached.scrollY || 0);
+      }));
     } else {
-      load();
+      setItems([]);
+      setHasMore(true);
+      setLoading(true);
+      offset.current = 0;
+      api.get("/media", { params: buildParams(0), signal: controller.signal })
+        .then(({ data }) => {
+          if (controller.signal.aborted) return;
+          offset.current = data.length;
+          setItems(data);
+          setHasMore(data.length === PAGE);
+          SCROLL_CACHE[cacheKey] = { items: data, hasMore: data.length === PAGE, offset: offset.current };
+        })
+        .catch(() => { if (!controller.signal.aborted) setLoadError("initial"); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey]);
-
-  // keep the cache fresh as the grid grows / user scrolls
-  useEffect(() => {
-    if (items.length) SCROLL_CACHE[cacheKey] = { ...(SCROLL_CACHE[cacheKey] || {}), items, hasMore };
-  }, [items, hasMore, cacheKey]);
+    return () => controller.abort();
+  }, [buildParams, cacheKey, retry, showFYP]);
   useEffect(() => {
     const onScroll = () => { SCROLL_CACHE[cacheKey] = { ...(SCROLL_CACHE[cacheKey] || {}), scrollY: window.scrollY }; };
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -92,34 +109,42 @@ export default function Explore() {
   }, []);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || loading || !hasMore) return;
+    const signal = request.current?.signal;
+    if (!signal || signal.aborted || paginating.current || loading || !hasMore || loadError === "initial") return;
+    paginating.current = true;
     setLoadingMore(true);
+    setLoadError(null);
     try {
-      const { data } = await api.get("/media", { params: buildParams(items.length) });
-      setItems((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        return [...prev, ...data.filter((d) => !seen.has(d.id))];
-      });
+      const { data } = await api.get("/media", { params: buildParams(offset.current), signal });
+      if (signal.aborted) return;
+      offset.current += data.length;
+      const merged = [...new Map([...items, ...data].map((item) => [item.id, item])).values()];
+      setItems(merged);
       setHasMore(data.length === PAGE);
+      SCROLL_CACHE[cacheKey] = { ...SCROLL_CACHE[cacheKey], items: merged, hasMore: data.length === PAGE, offset: offset.current };
+    } catch {
+      if (!signal.aborted) setLoadError("more");
     } finally {
-      setLoadingMore(false);
+      if (!signal.aborted) {
+        paginating.current = false;
+        setLoadingMore(false);
+      }
     }
-  }, [loadingMore, loading, hasMore, buildParams, items.length]);
+  }, [loading, hasMore, loadError, buildParams, cacheKey, items]);
 
   useEffect(() => {
     const el = sentinel.current;
-    if (!el) return;
+    if (!el || loadError) return;
     const obs = new IntersectionObserver((entries) => {
       if (entries[0].isIntersecting) loadMore();
     }, { rootMargin: "600px" });
     obs.observe(el);
     return () => obs.disconnect();
-  }, [loadMore]);
+  }, [loadError, loadMore]);
 
   const heading = q ? `Search · ${q}` : tag ? `#${tag}` : feed === "following" ? "Following" : "Explore";
   const showHero = !q && !tag && feed === "all";
   const searching = !!(q || tag);
-  const showFYP = viewMode === "fyp" && !searching;
 
   if (showFYP) {
     return (
@@ -250,6 +275,8 @@ export default function Explore() {
 
         {loading ? (
           <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>
+        ) : loadError === "initial" ? (
+          <p role="status" className="text-center py-20">Couldn’t load Explore. <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>Try again</button></p>
         ) : items.length === 0 ? (
           <div className="text-center py-32">
             {verifiedOnly ? (
@@ -279,6 +306,7 @@ export default function Explore() {
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
               {loadingMore && <Loader2 className="animate-spin text-[#0066FF]" size={24} />}
+              {loadError === "more" && <button type="button" className="underline" onClick={loadMore}>Retry loading more posts</button>}
               {!hasMore && (
                 <span className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.3em] text-[#3a3a3e]">
                   <span className="h-px w-8 bg-[#D4AF37]/40" /> end of the archive <span className="h-px w-8 bg-[#D4AF37]/40" />

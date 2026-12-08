@@ -9,7 +9,11 @@ import { Loader2, Sparkles } from "lucide-react";
 export default function ForYou() {
   const { user } = useAuth();
   const pkey = `foryou:${user?.id || "anon"}`;
-  const cached = readFeedCache("foryou");
+  return <Recommendations key={pkey} pkey={pkey} />;
+}
+
+function Recommendations({ pkey }) {
+  const cached = readFeedCache(pkey);
   const stored = cached?.data ? null : readPersisted(pkey);
   const [data, setData] = useState(cached?.data || stored || null);
   const [loading, setLoading] = useState(!cached?.data && !stored);
@@ -22,7 +26,7 @@ export default function ForYou() {
       .catch(() => setData((d) => d || { items: [], interest: [] }))
       .finally(() => { setLoading(false); setRefreshing(false); });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useFeedCache("foryou", data?.items || [], true, { data });
+  useFeedCache(pkey, data?.items || [], true, { data });
 
   const [more, setMore] = useState(false);
   const sentinel = useRef(null);

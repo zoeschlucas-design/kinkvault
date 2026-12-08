@@ -10,6 +10,11 @@ const PAGE = 8;
 
 export default function FeedFYP({ mediaType = "", following = false }) {
   const { user } = useAuth();
+  const session = JSON.stringify([user?.id, mediaType, following]);
+  return <FeedSlides key={session} user={user} mediaType={mediaType} following={following} />;
+}
+
+function FeedSlides({ user, mediaType, following }) {
   const nav = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -17,46 +22,63 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   const [hasMore, setHasMore] = useState(true);
   const [muted, setMuted] = useState(true);
   const [active, setActive] = useState(0);
+  const [loadError, setLoadError] = useState(null);
+  const [retry, setRetry] = useState(0);
   const scrollRef = useRef(null);
   const seenRef = useRef(new Set());
+  const request = useRef(null);
+  const paginating = useRef(false);
 
-  const fetchBatch = useCallback(async (reset) => {
+  const fetchBatch = useCallback(async (reset, signal) => {
     const exclude = reset ? "" : Array.from(seenRef.current).slice(-200).join(",");
-    const { data } = await api.get("/feed", { params: { exclude, limit: PAGE, media_type: mediaType, following } });
+    const { data } = await api.get("/feed", { params: { exclude, limit: PAGE, media_type: mediaType, following }, signal });
     return data;
   }, [mediaType, following]);
 
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    request.current = controller;
     setLoading(true);
+    setLoadError(null);
     seenRef.current = new Set();
-    fetchBatch(true).then((data) => {
-      if (!alive) return;
+    fetchBatch(true, signal).then((data) => {
+      if (signal.aborted) return;
       data.forEach((d) => seenRef.current.add(d.id));
       setItems(data);
       setHasMore(data.length === PAGE);
       setActive(0);
-    }).finally(() => alive && setLoading(false));
-    return () => { alive = false; };
-  }, [fetchBatch]);
+    }).catch(() => { if (!signal.aborted) setLoadError("initial"); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [fetchBatch, retry]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
+    const signal = request.current?.signal;
+    if (!signal || signal.aborted || loading || !items.length || paginating.current || !hasMore) return;
+    paginating.current = true;
     setLoadingMore(true);
+    setLoadError(null);
     try {
-      const data = await fetchBatch(false);
+      const data = await fetchBatch(false, signal);
+      if (signal.aborted) return;
       const fresh = data.filter((d) => !seenRef.current.has(d.id));
       fresh.forEach((d) => seenRef.current.add(d.id));
       setItems((prev) => [...prev, ...fresh]);
       setHasMore(data.length === PAGE && fresh.length > 0);
+    } catch {
+      if (!signal.aborted) setLoadError("more");
     } finally {
-      setLoadingMore(false);
+      if (!signal.aborted) {
+        paginating.current = false;
+        setLoadingMore(false);
+      }
     }
-  }, [loadingMore, hasMore, fetchBatch]);
+  }, [loading, items.length, hasMore, fetchBatch]);
 
   useEffect(() => {
-    if (active >= items.length - 3) loadMore();
-  }, [active, items.length, loadMore]);
+    if (!loadError && active >= items.length - 3) loadMore();
+  }, [active, items.length, loadError, loadMore]);
 
   const like = async (item, idx) => {
     if (!user) return nav("/login");
@@ -85,6 +107,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
   };
 
   if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
+  if (loadError === "initial") return <p role="status" className="text-center py-32">Couldn’t load the feed. <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>Try again</button></p>;
 
   if (items.length === 0) return (
     <div className="flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
@@ -118,6 +141,7 @@ export default function FeedFYP({ mediaType = "", following = false }) {
       {loadingMore && (
         <div className="h-16 flex items-center justify-center"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
       )}
+      {loadError === "more" && <button type="button" className="block mx-auto py-4 underline" onClick={loadMore}>Retry loading more posts</button>}
     </div>
   );
 }
@@ -204,6 +228,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
             src={mediaSrc(item.url)}
             poster={item.thumb_url ? mediaSrc(item.thumb_url) : undefined}
             muted={muted}
+            preload={active ? "metadata" : "none"}
             loop
             playsInline
             onClick={handleClick}
@@ -211,7 +236,7 @@ function Slide({ item, index, active, muted, setMuted, setActive, user, onLike, 
             data-testid={`fyp-video-${index}`}
           />
         ) : (
-          <img src={mediaSrc(item.thumb_url || item.url)} alt={item.ai_caption || item.title} loading="lazy" decoding="async" onDoubleClick={(e) => doLike(e)} className="h-full w-full object-contain" />
+          <img src={mediaSrc(item.thumb_url || item.url)} alt={item.ai_caption || item.title} loading={active ? "eager" : "lazy"} decoding="async" onDoubleClick={(e) => doLike(e)} className="h-full w-full object-contain" />
         )}
 
         {/* double-tap heart bursts */}
