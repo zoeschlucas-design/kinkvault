@@ -490,10 +490,12 @@ elif os.environ.get('KV_CLOUD_PREVIEW') == '1':
         '''    result = await db.command("ping")
     response.headers["X-KinkVault-Database"] = database_backend
     if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":
-        response.headers["X-KinkVault-Atlas"] = atlas_readiness
+        response.headers["X-KinkVault-Atlas"] = schedule_atlas_readiness()
 ''')
     replace_once(server, '@app.on_event("startup")\nasync def native_startup():',
         '''atlas_readiness = "pending"
+atlas_checked_at = float("-inf")
+atlas_readiness_task = None
 
 
 def check_atlas_readiness():
@@ -522,15 +524,25 @@ def check_atlas_readiness():
 
 
 async def run_atlas_readiness():
-    global atlas_readiness
+    global atlas_readiness, atlas_checked_at
     atlas_readiness = await asyncio.to_thread(check_atlas_readiness)
+    atlas_checked_at = asyncio.get_running_loop().time()
     logger.info("KinkVault Atlas readiness: %s", atlas_readiness)
+
+
+def schedule_atlas_readiness():
+    global atlas_readiness_task
+    if asyncio.get_running_loop().time() - atlas_checked_at < 60:
+        return atlas_readiness
+    if atlas_readiness_task is None or atlas_readiness_task.done():
+        atlas_readiness_task = asyncio.create_task(run_atlas_readiness())
+    return "pending"
 
 
 @app.on_event("startup")
 async def native_startup():
     if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":
-        asyncio.create_task(run_atlas_readiness())''')
+        schedule_atlas_readiness()''')
     replace_once(server, "    client.close()\n",
         "    client.close()\n    if database_backend == 'mongo':\n        sync_client.close()\n")
     replace_once(server, "        await run_in_threadpool(_refresh_legacy_embeddings)",
@@ -861,7 +873,7 @@ def prepare():
       return new Response('disabled');
     }
     const latest = await this.ctx.storage.get('atlas-worker-probe-do');
-    if (latest && Date.now() - latest.checkedAt <= 15 * 60 * 1000) {
+    if (latest && Date.now() - latest.checkedAt <= 60 * 1000) {
       return new Response(latest.status);
     }
     if (!this.atlasProbeTask) {

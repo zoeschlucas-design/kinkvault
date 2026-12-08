@@ -1,5 +1,7 @@
 # KinkVault — project state
 
+The Atlas diagnostics refresh in the background after one minute when health is requested. This lets operators recheck a changed Atlas access rule without restarting the container or switching the live database. The health endpoint continues to ping the active database and reports the diagnostic status separately.
+
 ## Atlas Worker-side probe
 
 A read-only diagnostic runs from the JavaScript Worker while D1 serves production. The probe uses the existing `MONGO_URL` secret and checks the same database ping and collection reads as the Python container probe. It reports a fixed status in `X-KinkVault-Atlas-Worker` and Observability. The backend's Durable Object runs the probe on demand and stores one status for 15 minutes. This uses the internal fetch interface so the Worker can read the result without a dashboard session. Set `KV_ATLAS_WORKER_PROBE=0` in Workers Builds to disable the diagnostic. The diagnostic writes no data to Atlas or D1.
