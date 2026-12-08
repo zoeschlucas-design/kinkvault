@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## MongoDB production cutover
+
+Lucas authorized the switch to the restored Atlas database and confirmed the Worker secret was created. This build sets the production database backend to MongoDB. The health response includes the backend name after a successful database ping. The cutover is complete only when the live revision matches and health, homepage, feed, and media checks pass. Google sign-in and R2 delivery still need live verification.
+
+To roll back through Workers Builds, set `KV_DATABASE_BACKEND=d1` in the build environment and redeploy. A rollback commit must explicitly set the generated runtime variable to `d1` because Wrangler preserves existing vars. Reconcile any live MongoDB writes before returning to D1.
+
 ## MongoDB rollback preview
 
 The generated Cloudflare backend supports `KV_DATABASE_BACKEND=mongo` and defaults to `d1`. The MongoDB path reuses the original application's Motor and PyMongo clients for async requests and background work. It requires a Worker secret named `MONGO_URL` and a runtime variable named `DB_NAME`. The health endpoint pings the selected database. The SQL feed path, D1 warming, and legacy embedding refresh are skipped in MongoDB mode. The preview host and MongoDB mode bypass the shared list cache.
