@@ -1,5 +1,23 @@
 # KinkVault — project state
 
+## Modernization Phase 1 checkpoint
+
+The last verified production build is `5ba47e00bdbfd410134f588481ffae2cb1133962` on `cloudflare-performance`. Health confirmed MongoDB. The homepage loaded, feed and media returned eight items each, signed-out account requests returned 401, and Google sign-in redirected to Google. This does not verify a logged-in session, live media bytes, performance, or a current Atlas backup.
+
+| Resource | Repository configuration and dependency |
+| --- | --- |
+| Domain and Worker | `kinkvault.online` routes to `kinkvault-cloud-preview`. Workers Builds generates the Wrangler configuration and packages the backend and frontend. |
+| Container and Durable Object | One `Backend` instance behind `BACKEND`. API traffic and scheduled jobs use this backend. |
+| Database | MongoDB Atlas using Worker secret `MONGO_URL` and database variable `DB_NAME`. Older D1 databases are retained for recovery. The production package declares no D1 binding or KV namespace. |
+| Media | R2 `BUCKET` supplies the authenticated object bridge. The backend also references R2 runtime credentials for media operations. |
+| Search and AI | `VECTORS` points to the existing KSI v1 index. `AI` supplies model inference. |
+| Jobs | Five-minute cron warms the backend and dispatches to `kinkvault-native-jobs`, with a separate dead-letter queue. |
+| Credentials | Worker secret references support database access, JWT and sessions, Google OAuth, private bridge requests and storage. Account-level inventory and secret presence remain to be checked without reading values. |
+
+`scripts/production_check.py` adds a read-only release gate. Local fixtures verified successful responses, revision mismatch detection and empty-list detection. The infrastructure check verified the generated domain and the absence of D1 and KV bindings. [MODERNIZATION_ROADMAP.md](MODERNIZATION_ROADMAP.md) tracks all 23 objectives.
+
+Automatic approval review could not execute the live network check because the account reached its usage limit. Resume by running the release gate from a network-enabled runner, validating real media delivery and a member session, then recording endpoint timings, the Cloudflare account inventory and the current Atlas backup. No production change was made in this phase.
+
 ## MongoDB-only production package
 
 Production builds now package MongoDB clients exclusively. The generated backend, Worker, monitoring routes, and Wrangler configuration have no D1 bindings, fallback, or database bridge actions. The build keeps the Cloudflare domain, auth, R2 media, Workers AI and Vectorize routes. This change creates a new container image so the active backend must start with the MongoDB connection. It preserves the three databases and the historical migration fixtures. Restoring the December 2 app source is a separate change.
