@@ -1,0 +1,170 @@
+"""Remove the legacy database runtime from the generated production artifact."""
+
+import json
+import re
+
+
+def replace_block(source, start, end, replacement=""):
+    first = source.index(start)
+    last = source.index(end, first + len(start))
+    return source[:first] + replacement + source[last:]
+
+
+def install_mongo_runtime(out):
+    backend = out / "backend"
+    server_path = backend / "server.py"
+    server = server_path.read_text(encoding="utf-8")
+    server = server.replace("from sql_compat import SQLStore, AsyncDB\n", "")
+    server = replace_block(
+        server, "database_backend = os.environ", "# Transactional email",
+        """from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo import MongoClient
+
+mongo_url = os.environ['MONGO_URL']
+mongo_database = os.environ['DB_NAME']
+if not mongo_url or not mongo_database:
+    raise RuntimeError('MongoDB requires MONGO_URL and DB_NAME')
+client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
+sync_client = MongoClient(mongo_url, serverSelectionTimeoutMS=5000, tz_aware=True)
+db = client[mongo_database]
+
+""",
+    )
+    server = server.replace(
+        "return sync_client[mongo_database] if database_backend == 'mongo' else store",
+        "return sync_client[mongo_database]",
+    )
+    server = replace_block(
+        server, "async def _feed_rank(", '    """TikTok-style For-You ranking',
+        "async def _feed_rank(cu, exclude_ids, limit, extra_query):\n",
+    )
+    server = server.replace(
+        "    if direct is None:\n        pool = await _candidate_pool(query, cap=1500)\n"
+        "        if not pool:\n            return []\n",
+        "    pool = await _candidate_pool(query, cap=1500)\n    if not pool:\n        return []\n",
+    )
+    server = server.replace(
+        '            if direct is None:\n                liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)\n'
+        '            else:\n                liked_media = await run_in_threadpool(direct.liked_media, lids)\n',
+        '            liked_media = await db.media.find({"_id": {"$in": lids}}).to_list(300)\n',
+    )
+    server = server.replace(
+        "    if direct is not None:\n        pool = await run_in_threadpool(direct.candidates, query, tag_weights)\n"
+        "        if not pool:\n            return []\n", "",
+    )
+    server = server.replace(
+        "    if direct is not None:\n        return await run_in_threadpool(direct.documents, ranked, query)\n", "",
+    )
+    server = replace_block(
+        server, '    response.headers["X-KinkVault-Database"]', '\n\n# ---------------------------------------------------------------------------\n# Password reset',
+        '    response.headers["X-KinkVault-Database"] = "mongo"\n'
+        '    return {"ok": bool(result.get("ok")), "mode": "cloudflare-native"}\n',
+    )
+    server = replace_block(server, "def _refresh_legacy_embeddings():", "_native_cron_lock=")
+    server = server.replace(
+        "        if database_backend == 'd1':\n            await run_in_threadpool(_refresh_legacy_embeddings)\n", "",
+    )
+    server = replace_block(server, 'atlas_readiness = "pending"', '@app.on_event("startup")')
+    server = server.replace(
+        '    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        schedule_atlas_readiness()\n', "",
+    )
+    server = server.replace("    if database_backend == 'mongo':\n        sync_client.close()\n", "    sync_client.close()\n")
+    server = server.replace(
+        '"server", "remote_store", "sql_compat", "sql_read", "indexed_read", "hot_sql"', '"server", "cloudflare_bridge"',
+    )
+    server = replace_block(
+        server, "        if type(error) is RuntimeError and error.args",
+        '        marker = " ".join([marker, *frames[-3:]])',
+    )
+    server_path.write_text(server, encoding="utf-8")
+
+    # KSI still needs the authenticated Vectorize bridge.
+    (backend / "cloudflare_bridge.py").write_text(
+        """import os
+
+import requests
+
+
+class Bridge:
+    def __init__(self):
+        self.url = os.environ['KV_BRIDGE_URL'].rstrip('/') + '/__internal'
+        self.headers = {'Authorization': 'Bearer ' + os.environ['KV_BRIDGE_TOKEN']}
+
+    def call(self, action, data):
+        response = requests.post(
+            self.url + '/' + action, json=data, headers=self.headers,
+            timeout=(15, 120), allow_redirects=False,
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f'Cloudflare bridge {action} HTTP {response.status_code}')
+        return response.json()
+""", encoding="utf-8",
+    )
+    ksi = backend / "ksi.py"
+    ksi.write_text(ksi.read_text(encoding="utf-8").replace(
+        "from remote_store import Bridge", "from cloudflare_bridge import Bridge",
+    ).replace("D1 vector retained", "MongoDB vector retained"), encoding="utf-8")
+
+    bridge_path = out / "bridge.mjs"
+    bridge = bridge_path.read_text(encoding="utf-8")
+    bridge = bridge[bridge.index("const json="):]
+    bridge = replace_block(bridge, "const encoder=", "function ksiIndex")
+    bridge = replace_block(bridge, "const validCollection=", "export async function bridge")
+    bridge = replace_block(bridge, " const data=await req.json();", " if(path==='ai-license')", " const data = await req.json();\n")
+    bridge = replace_block(bridge, " if(path==='health')", " return json({error:'not found'},404);\n }catch")
+    bridge_path.write_text(bridge, encoding="utf-8")
+
+    worker_path = out / "worker.mjs"
+    worker = worker_path.read_text(encoding="utf-8")
+    worker = worker.replace("import {checkAtlasFromWorker} from './atlas-worker-probe.mjs';\n", "")
+    worker = replace_block(worker, "  async fetch(request) {", " defaultPort=")
+    worker = re.sub(r"\b(?:SQL_[A-Z_]+|KV_DATABASE_BACKEND):env\.\w+\|\|''?,", "", worker)
+    worker = worker.replace("KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',", "")
+    worker = replace_block(
+        worker, "  const records=(await env.RECOVERED", "\n }\n if(path==='/__preview/logout'",
+        """  const target = new URL('/api/health', req.url);
+  const health = await proxyBackend(env, new Request(target));
+  return j({mode:'private-preview', database:'mongo', ok:health.ok}, health.status);""",
+    )
+    worker = worker.replace("Database changes are stored in the persistent overlay;", "Database changes are stored in MongoDB;")
+    worker_path.write_text(worker, encoding="utf-8")
+
+    monitor_path = out / "monitor.mjs"
+    monitor = monitor_path.read_text(encoding="utf-8")
+    monitor = replace_block(
+        monitor, "   const start=Date.now();", "\n }\n if(path==='/__monitor/stats')",
+        """   const backend = getContainer(env.BACKEND, 'owner-preview');
+   const health = await backend.fetch(new Request('https://kinkvault.online/api/health'));
+   if (!health.ok) return reply({ok:false}, 503);
+   return reply({ok:true, Database:'MongoDB', Backend:'Cloudflare Native', snapshot_only:false});""",
+    )
+    monitor_path.write_text(monitor, encoding="utf-8")
+
+    warm_path = out / "warm-worker.mjs"
+    warm = warm_path.read_text(encoding="utf-8")
+    warm = replace_block(warm, "import {getContainer}", "export * from")
+    warm = replace_block(
+        warm, "    const key =", "    // Start the container",
+        """    return withRevision(await original.fetch.call(original, req, env, ctx), env);
+  },
+  async scheduled(event, env, ctx) {
+""",
+    )
+    warm_path.write_text(warm, encoding="utf-8")
+
+    for name in ("sql_compat.py", "remote_store.py", "sql_read.py", "sql_shadow.py",
+                 "sql_mirror.py", "sql_feed.py", "indexed_read.py", "hot_sql.py", "extended_json.py"):
+        (backend / name).unlink()
+    for name in ("sql-mirror.mjs", "sql-read.mjs", "sql-feed.mjs", "atlas-worker-probe.mjs",
+                 "expected.json", "receipts.sql", "public-cache.mjs"):
+        (out / name).unlink()
+
+    package = out / "package.json"
+    config = json.loads(package.read_text(encoding="utf-8"))
+    del config["dependencies"]["mongodb"]
+    package.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+    for path in (server_path, worker_path, bridge_path, monitor_path, warm_path, ksi):
+        code = path.read_text(encoding="utf-8")
+        if re.search(r"env\.(RECOVERED|PREVIEW\.|SQL\.)|\b(sql_compat|remote_store|sql_feed|database_backend|D1)\b", code):
+            raise RuntimeError(f"Legacy database dependency still present in {path.name}")

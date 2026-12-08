@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## MongoDB-only production package
+
+Production builds now package MongoDB clients exclusively. The generated backend, Worker, monitoring routes, and Wrangler configuration have no D1 bindings, fallback, or database bridge actions. The build keeps the Cloudflare domain, auth, R2 media, Workers AI and Vectorize routes. This change creates a new container image so the active backend must start with the MongoDB connection. It preserves the three databases and the historical migration fixtures. Restoring the December 2 app source is a separate change.
+
+Local tests exercised the MongoDB package against synthetic data, including health, feed, media visibility, password login, and the authenticated R2 and AI bridge.
+
 ## Production MongoDB activation after connectivity verification
 
 Both the Python container and the JavaScript Worker reported Atlas ready after Lucas changed the Atlas access list. Each check pinged Atlas and read the users and media collections. Lucas authorized moving production traffic to MongoDB with his current Atlas access rule. This build selects MongoDB and turns off the Worker diagnostic by default. It changes no Atlas or D1 schema or data directly. Verify the production build result, live revision, database header, and public smoke routes. The D1 fallback can be selected by setting `KV_DATABASE_BACKEND=d1` in Workers Builds and redeploying. Reconcile any writes before returning to D1.

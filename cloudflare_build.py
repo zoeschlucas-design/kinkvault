@@ -7,8 +7,6 @@ That script runs wrangler deploy --keep-vars --message "$GIT_SHA".
 Workers Builds currently calls `cd .cloud-native && npx wrangler deploy --keep-vars`.
 Point the deploy command at deploy.sh so the version message carries the git SHA.
 The GIT_SHA var and X-KinkVault-Revision header are in the generated config either way.
-Set KV_OVERLAY_D1_ID to the existing kinkvault-preview-edits-dec04 UUID,
-or grant the build token D1 list access for automatic discovery.
 Never store application secrets in Git; keep existing Worker secrets.
 """
 import hashlib, json, os, pathlib, shutil, subprocess, sys, uuid, zipfile
@@ -849,7 +847,7 @@ def _install_ksi(out):
     spec.loader.exec_module(module)
     module.install(out, replace_once, ROOT)
 
-def prepare():
+def prepare(mongo_only=False):
     if not ARCHIVE.is_file():
         raise SystemExit("Upload the original native production ZIP to this branch first.")
     if hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()!=EXPECTED_SHA:
@@ -984,6 +982,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
     dependencies["dependencies"]["mongodb"] = "6.21.0"
     package.write_text(json.dumps(dependencies, indent=2) + "\n", encoding="utf-8")
     verify(OUT)
+    if mongo_only:
+        from cloudflare.mongo_runtime import install_mongo_runtime
+
+        install_mongo_runtime(OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
@@ -1091,18 +1093,18 @@ def verify(out):
     if "SQL_READ_COLLECTIONS" not in os.environ and generated["vars"].get("SQL_READ_COLLECTIONS")!="media":
         raise RuntimeError("Deployed config must enable SQL reads for media only")
 
-def config(overlay):
-    overlay=str(uuid.UUID(overlay))
-    if overlay==BASE:raise RuntimeError("Overlay cannot be recovered database")
+def config(overlay=None):
+    if overlay is not None:
+        overlay=str(uuid.UUID(overlay))
+        if overlay==BASE:raise RuntimeError("Overlay cannot be recovered database")
     sha=revision()
-    return {
+    result = {
         "name":"kinkvault-cloud-preview","account_id":ACCOUNT,"main":"warm-worker.mjs",
         "compatibility_date":"2026-12-01","workers_dev":True,"preview_urls":False,
         "assets":{"directory":"./frontend/build","binding":"ASSETS","not_found_handling":"single-page-application","run_worker_first":True},
         "containers":[{"class_name":"Backend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1}],
         "durable_objects":{"bindings":[{"name":"BACKEND","class_name":"Backend"}]},
         "migrations":[{"tag":"v1","new_sqlite_classes":["Backend"]}],
-        "d1_databases":[{"binding":"RECOVERED","database_name":"kinkvault-recovery-dec02","database_id":BASE},{"binding":"PREVIEW","database_name":"kinkvault-preview-edits-dec04","database_id":overlay},{"binding":"SQL","database_name":"kinkvault-sql","database_id":"c31d8612-6372-4762-a14d-39aa6abd3d38"}],
         "r2_buckets":[{"binding":"BUCKET","bucket_name":"kinkvault"}],
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
@@ -1112,12 +1114,7 @@ def config(overlay):
             "PUBLIC_APP_URL": "https://kinkvault.online",
             "NATIVE_RELEASE": "1",
             "GIT_SHA": sha,
-            "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "mongo"),
             "DB_NAME": "kinkvault",
-            "KV_ATLAS_WORKER_PROBE": os.environ.get("KV_ATLAS_WORKER_PROBE", "0"),
-            "SQL_READ_COLLECTIONS": os.environ.get("SQL_READ_COLLECTIONS", "media"),
-            "SQL_FEED_DIRECT": os.environ.get("SQL_FEED_DIRECT", "1"),
-            "SQL_SHADOW_COLLECTIONS": os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings"),
         },
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
@@ -1125,24 +1122,31 @@ def config(overlay):
         # on the top-level config and are not copied into the preview.
         "previews":{}
     }
+    if overlay is not None:
+        # Historical migration test fixture only. Production calls config() without an overlay.
+        result["d1_databases"] = [
+            {"binding":"RECOVERED","database_name":"kinkvault-recovery-dec02","database_id":BASE},
+            {"binding":"PREVIEW","database_name":"kinkvault-preview-edits-dec04","database_id":overlay},
+            {"binding":"SQL","database_name":"kinkvault-sql","database_id":"c31d8612-6372-4762-a14d-39aa6abd3d38"},
+        ]
+        result["vars"].update({
+            "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "mongo"),
+            "KV_ATLAS_WORKER_PROBE": os.environ.get("KV_ATLAS_WORKER_PROBE", "0"),
+            "SQL_READ_COLLECTIONS": os.environ.get("SQL_READ_COLLECTIONS", "media"),
+            "SQL_FEED_DIRECT": os.environ.get("SQL_FEED_DIRECT", "1"),
+            "SQL_SHADOW_COLLECTIONS": os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings"),
+        })
+    return result
 
 def run(*args,cwd=OUT,env=None):
     subprocess.run(args,cwd=cwd,env=env,check=True)
 
 def build():
-    prepare()
+    prepare(mongo_only=True)
     run("node","--check","worker.mjs")
     run("node","--check","warm-worker.mjs")
     run("npm","install","--no-audit","--no-fund")
-    overlay=os.environ.get("KV_OVERLAY_D1_ID")
-    if not overlay:
-        env=dict(os.environ,CLOUDFLARE_ACCOUNT_ID=ACCOUNT)
-        out=subprocess.check_output(["npx","wrangler","d1","list","--json"],cwd=OUT,env=env,text=True)
-        rows=json.loads(out)
-        ids={r["name"]:r.get("uuid") or r.get("id") for r in rows}
-        if ids.get("kinkvault-recovery-dec02")!=BASE:raise RuntimeError("Recovered database identity mismatch")
-        overlay=ids["kinkvault-preview-edits-dec04"]
-    generated=config(overlay)
+    generated=config()
     if generated["vars"].get("NATIVE_RELEASE")!="1" or not generated["vars"].get("GIT_SHA"):
         raise RuntimeError("Revision stamp missing from Wrangler config")
     if generated["name"]!="kinkvault-cloud-preview":
@@ -1170,5 +1174,6 @@ def build():
     print("KinkVault cloud build prepared. Existing runtime secrets must remain on the Worker.")
 
 if __name__=="__main__":
-    if "--prepare-only" in sys.argv:prepare()
+    if "--prepare-mongo-only" in sys.argv:prepare(mongo_only=True)
+    elif "--prepare-only" in sys.argv:prepare()
     else:build()
