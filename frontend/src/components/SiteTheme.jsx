@@ -28,12 +28,23 @@ const HolidayBackground = ({ holiday, density }) => {
 
 export const SiteTheme = () => {
   const loc = useLocation();
-  const [theme, setTheme] = useState({ glow_color: "#00E5FF", holiday: "auto" });
+  const [theme, setTheme] = useState({ glow_color: "#00E5FF", holiday: "none" });
   useEffect(() => {
-    api.get("/site-theme").then(({ data }) => setTheme(data)).catch(() => {});
-    const onChange = (e) => setTheme(e.detail);
+    const controller = new AbortController();
+    const onChange = (e) => {
+      controller.abort();
+      setTheme(e.detail);
+    };
     window.addEventListener("kv-theme", onChange);
-    return () => window.removeEventListener("kv-theme", onChange);
+    api.get("/site-theme", { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setTheme(data);
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      window.removeEventListener("kv-theme", onChange);
+    };
   }, []);
   useEffect(() => {
     const r = document.documentElement;
