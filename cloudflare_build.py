@@ -487,7 +487,50 @@ elif os.environ.get('KV_CLOUD_PREVIEW') == '1':
         '    if os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status',
         '    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status')
     replace_once(server, '    result = await db.command("ping")\n',
-        '    result = await db.command("ping")\n    response.headers["X-KinkVault-Database"] = database_backend\n')
+        '''    result = await db.command("ping")
+    response.headers["X-KinkVault-Database"] = database_backend
+    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":
+        response.headers["X-KinkVault-Atlas"] = atlas_readiness
+''')
+    replace_once(server, '@app.on_event("startup")\nasync def native_startup():',
+        '''atlas_readiness = "pending"
+
+
+def check_atlas_readiness():
+    from pymongo import MongoClient
+    from pymongo.errors import ConfigurationError, InvalidURI, OperationFailure, PyMongoError
+
+    uri = os.environ.get("MONGO_URL")
+    name = os.environ.get("DB_NAME")
+    if not uri or not name:
+        return "missing-config"
+    try:
+        with MongoClient(uri, connect=False, serverSelectionTimeoutMS=5000,
+                         connectTimeoutMS=3000, timeoutMS=5000) as probe:
+            target = probe[name]
+            target.command("ping")
+            for collection in (target.users, target.media):
+                if collection.find_one({}, {"_id": 1}) is None:
+                    return "missing-data"
+    except (ConfigurationError, InvalidURI, ValueError):
+        return "invalid-config-or-dns"
+    except OperationFailure as error:
+        return "auth-failed" if error.code in (13, 18, 8000) else "operation-failed"
+    except PyMongoError:
+        return "network-or-driver-error"
+    return "ready"
+
+
+async def run_atlas_readiness():
+    global atlas_readiness
+    atlas_readiness = await asyncio.to_thread(check_atlas_readiness)
+    logger.info("KinkVault Atlas readiness: %s", atlas_readiness)
+
+
+@app.on_event("startup")
+async def native_startup():
+    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":
+        asyncio.create_task(run_atlas_readiness())''')
     replace_once(server, "    client.close()\n",
         "    client.close()\n    if database_backend == 'mongo':\n        sync_client.close()\n")
     replace_once(server, "        await run_in_threadpool(_refresh_legacy_embeddings)",

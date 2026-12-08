@@ -2,6 +2,8 @@
 
 ## MongoDB production cutover
 
+The first Atlas revision deployed, but its health, feed, and media requests timed out. The D1 rollback keeps MongoDB support and the restored data intact. While D1 serves traffic, the new background check pings Atlas and checks that the users and media collections can be read. Health exposes a fixed readiness category in `X-KinkVault-Atlas`. The probe writes no data and logs no URI, members, or document IDs.
+
 Lucas authorized the switch to the restored Atlas database and confirmed the Worker secret was created. This build sets the production database backend to MongoDB. The health response includes the backend name after a successful database ping. The cutover is complete only when the live revision matches and health, homepage, feed, and media checks pass. Google sign-in and R2 delivery still need live verification.
 
 To roll back through Workers Builds, set `KV_DATABASE_BACKEND=d1` in the build environment and redeploy. A rollback commit must explicitly set the generated runtime variable to `d1` because Wrangler preserves existing vars. Reconcile any live MongoDB writes before returning to D1.
