@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Recovery after Atlas tier upgrade
+
+Workers Builds completed PR #29 at 14:31 UTC on December 8. The previously reported port-8080 error was logged at 14:26 UTC, before this release. The Worker briefly reported HTTP 503 during rollout. The live release check later passed on `f218d35a2f2cc2017066f7d1db896a6121ae9f96` with MongoDB readiness, eight feed items, eight media items, thumbnail HTTP 206, signed-out conversations HTTP 401, and Google OAuth initiation. One warm sample measured 236 ms homepage, 226 ms health, 440 ms feed, and 1,026 ms media-list response including thumbnail verification. The connection string and Atlas access list were not modified by this deployment. The original stall's exact cause is unverified.
+
 ## Post-upgrade verification
 
 The live revision still reports `5ba47e0` and HTTP 200 MongoDB health. On the post-upgrade check, feed and media returned HTTP 500 at limits 1 and 8, and tags, announcement and concepts also returned HTTP 500. The homepage, Google sign-in redirect and signed-out conversations check still returned their expected statuses. The cause is unverified. A MongoDB ping does not establish that application queries succeed.
