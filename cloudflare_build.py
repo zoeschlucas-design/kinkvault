@@ -486,6 +486,8 @@ elif os.environ.get('KV_CLOUD_PREVIEW') == '1':
     replace_once(server,
         '    if os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status',
         '    if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":\n        shadow_status')
+    replace_once(server, '    result = await db.command("ping")\n',
+        '    result = await db.command("ping")\n    response.headers["X-KinkVault-Database"] = database_backend\n')
     replace_once(server, "    client.close()\n",
         "    client.close()\n    if database_backend == 'mongo':\n        sync_client.close()\n")
     replace_once(server, "        await run_in_threadpool(_refresh_legacy_embeddings)",
@@ -1009,7 +1011,17 @@ def config(overlay):
         "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
-        "vars":{"PREVIEW_URL":"https://kinkvault-cloud-preview.zoeschlucas.workers.dev","PUBLIC_APP_URL":"https://kinkvault.online","NATIVE_RELEASE":"1","GIT_SHA":sha,"SQL_READ_COLLECTIONS":os.environ.get("SQL_READ_COLLECTIONS", "media"),"SQL_FEED_DIRECT":os.environ.get("SQL_FEED_DIRECT", "1"),"SQL_SHADOW_COLLECTIONS":os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings")},
+        "vars":{
+            "PREVIEW_URL": "https://kinkvault-cloud-preview.zoeschlucas.workers.dev",
+            "PUBLIC_APP_URL": "https://kinkvault.online",
+            "NATIVE_RELEASE": "1",
+            "GIT_SHA": sha,
+            "KV_DATABASE_BACKEND": os.environ.get("KV_DATABASE_BACKEND", "mongo"),
+            "DB_NAME": "kinkvault",
+            "SQL_READ_COLLECTIONS": os.environ.get("SQL_READ_COLLECTIONS", "media"),
+            "SQL_FEED_DIRECT": os.environ.get("SQL_FEED_DIRECT", "1"),
+            "SQL_SHADOW_COLLECTIONS": os.environ.get("SQL_SHADOW_COLLECTIONS", "site_settings"),
+        },
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
         # is empty on purpose: routes, cron, and production data bindings stay
