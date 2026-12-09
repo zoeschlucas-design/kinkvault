@@ -5,6 +5,7 @@ import { ScheduleControl } from "../components/ScheduleControl";
 import { OnlineDot } from "../components/OnlineDot";
 import { DownloadButton } from "../components/DownloadButton";
 import { SaveButton } from "../components/SaveButton";
+import { visionErrorMessage } from "../lib/visionStatus";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -133,12 +134,9 @@ function MediaDetailView({ id, user }) {
           toast.success("AI metadata updated");
           return;
         }
-        if (["unreadable", "no_metadata", "failed"].includes(data.ai_metadata_status)) {
-          toast.error({
-            unreadable: "Couldn’t read a photo or video frame",
-            no_metadata: "The AI model returned no usable metadata",
-            failed: "Couldn’t complete AI analysis",
-          }[data.ai_metadata_status]);
+        const failure = visionErrorMessage(data.ai_metadata_status);
+        if (failure) {
+          toast.error(failure);
           return;
         }
       }

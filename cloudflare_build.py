@@ -860,6 +860,8 @@ def prepare(mongo_only=False):
         "frontend/src/components/SearchBox.jsx",
         "frontend/src/pages/Feed.jsx",
         "frontend/src/pages/MediaDetail.jsx",
+        "frontend/src/components/VisionDiagnostic.jsx",
+        "frontend/src/lib/visionStatus.js",
         "frontend/src/components/SiteTheme.jsx",
         "frontend/src/components/FeedFYP.jsx",
         "frontend/src/pages/Profile.jsx",
@@ -870,6 +872,14 @@ def prepare(mongo_only=False):
         "frontend/src/pages/ConceptPage.jsx",
     ):
         shutil.copyfile(ROOT / component, OUT / component)
+    admin = OUT / "frontend/src/pages/Admin.jsx"
+    admin_text = admin.read_text(encoding="utf-8")
+    content_start = admin_text.index("function Content() {")
+    progress = admin_text.index("      <BackfillProgress", content_start)
+    admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n' +
+                     admin_text[:progress] + '      <VisionDiagnostic />\n' + admin_text[progress:],
+                     encoding="utf-8")
+
     # The native archive has no donation route or email verification banner.
     layout = OUT / "frontend/src/components/Layout.jsx"
     layout_source = layout.read_text(encoding="utf-8")
@@ -1013,6 +1023,7 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.mongo_runtime import install_mongo_runtime
 
         shutil.copy(ROOT / "cloudflare" / "ai_metadata.py", OUT / "backend" / "ai_metadata.py")
+        shutil.copy(ROOT / "cloudflare" / "vision-errors.mjs", OUT / "vision-errors.mjs")
         install_mongo_runtime(OUT)
 
 def revision():

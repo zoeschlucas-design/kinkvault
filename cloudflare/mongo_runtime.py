@@ -147,9 +147,9 @@ async def health(response: StarletteResponse):
             sync.media.update_one({**eligible, "title": doc.get("title")}, {"$set": {"title": title}})
         return bool(sync.media.update_one(eligible, update).matched_count)
     except Exception as error:
-        logger.warning("KinkVault vision analysis failed: %s", type(error).__name__)
+        logger.warning("KinkVault vision analysis failed: %s", workers_ai.vision_failure(error))
         try:
-            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "failed"}})
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": workers_ai.vision_failure(error)}})
         except PyMongoError:
             logger.warning("Could not persist vision failure status")
         if raise_errors:
@@ -193,13 +193,52 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
         return {"ok": False, "status": "no_metadata"}
     except Exception as error:
         logger.warning("KinkVault synthetic vision probe failed: %s", type(error).__name__)
-        return {"ok": False, "status": "inference_failed"}
+        return {"ok": False, "status": workers_ai.vision_failure(error)}
 
 
 # ---- KSI (KinkVault Semantic Index)""",
         1,
     )
     server_path.write_text(server, encoding="utf-8")
+
+    workers_ai_path = backend / "workers_ai.py"
+    workers_ai = workers_ai_path.read_text(encoding="utf-8")
+    workers_ai = workers_ai.replace("def _call(kind,payload):", """VISION_FAILURES = {
+    'invalid_input', 'timeout', 'model_unavailable', 'account_limit', 'capacity',
+    'model_terms', 'provider_error', 'bridge_auth', 'inference_failed',
+}
+
+
+class VisionFailure(RuntimeError):
+    def __init__(self, category):
+        self.category = category
+        super().__init__(category)
+
+
+def vision_failure(error):
+    if isinstance(error, VisionFailure):
+        return error.category
+    if isinstance(error, (requests.Timeout, TimeoutError)):
+        return 'timeout'
+    return 'inference_failed'
+
+
+def _call(kind,payload):""", 1)
+    workers_ai = workers_ai.replace(
+        "    if not r.ok:raise RuntimeError('Workers AI HTTP '+str(r.status_code))",
+        """    if not r.ok:
+        if kind == 'vision':
+            if r.status_code in (401, 403):
+                raise VisionFailure('bridge_auth')
+            try:
+                reason = r.json().get('error')
+            except (ValueError, AttributeError):
+                reason = None
+            raise VisionFailure(reason if isinstance(reason, str) and reason in VISION_FAILURES else 'provider_error')
+        raise RuntimeError('Workers AI HTTP '+str(r.status_code))""",
+        1,
+    )
+    workers_ai_path.write_text(workers_ai, encoding="utf-8")
 
     # KSI still needs the authenticated Vectorize bridge.
     (backend / "cloudflare_bridge.py").write_text(
@@ -235,6 +274,18 @@ class Bridge:
     bridge = replace_block(bridge, "const validCollection=", "export async function bridge")
     bridge = replace_block(bridge, " const data=await req.json();", " if(path==='ai-license')", " const data = await req.json();\n")
     bridge = replace_block(bridge, " if(path==='health')", " return json({error:'not found'},404);\n }catch")
+    bridge = 'import { visionFailure } from "./vision-errors.mjs";\n' + bridge
+    bridge = bridge.replace(
+        "  const result=await env.AI.run(models[data.kind],input);return json({result});",
+        """  try {
+   const result = await env.AI.run(models[data.kind], input);
+   return json({result});
+  } catch (error) {
+   if (data.kind !== 'vision') throw error;
+   return json({error: visionFailure(error)}, 502);
+  }""",
+        1,
+    )
     bridge_path.write_text(bridge, encoding="utf-8")
 
     worker_path = out / "worker.mjs"

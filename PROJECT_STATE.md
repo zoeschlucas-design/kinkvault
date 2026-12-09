@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-001 distinguish Workers AI failures
+
+After PR #36 went live, a member-authorized metadata request queued and failed. The Worker bridge previously flattened every inference exception into a generic 503. This patch passes only documented, allowlisted failure categories to the container and adds an admin vision test under Content & AI. It sends a synthetic image and does not expose provider error text or member data. Live bridge routing was reachable and rejected unauthenticated calls. Generated bridge and Python-client tests passed with simulated provider replies. The provider's live reason, including whether its model terms were accepted, remains unverified. Next, deploy the diagnostic and run one signed-in synthetic probe before changing models or settings.
+
 ## Released UI and KV-001 metadata diagnostics
 
 PR #32 is live at `5a3920a42ec867af022863fe322c31460fc9460d`. The production Worker build succeeded, and homepage, MongoDB health, feed and media all returned 200 with the matching revision. The separate benchmark Worker check on the production branch failed as expected for a different Worker and branch.
