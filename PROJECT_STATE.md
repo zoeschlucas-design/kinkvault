@@ -1,5 +1,16 @@
 # KinkVault — project state
 
+## KSI search latency (Dec 9): #74, #76, #77
+
+Live and verified for each merge: the live revision matched the merge SHA, the four smoke checks returned 200, and a live search worked. Measured with scripts/ksi_live_probe.py --passes 2 (16 queries, signed out). Pass 1 is the first time each query is seen after a fresh container; pass 2 repeats them.
+- Before (#73): p50 995 ms, p95 1112 ms.
+- #74 (592d9ac): POST /api/ksi/search sends a Server-Timing header with per-step durations (embed, vector, keyword, concept, rerank, ksi, hydrate, fallback, attach, stories, app, and the cache flags). It carries no text and no ids. Query embeddings are cached in memory for 15 minutes. The keyword index is built at startup and refreshed in the background. Profile: rerank p50 312 ms against a 350 ms timeout, vector 149 ms, uncached embed about 260 to 510 ms. Probe after: pass 1 p50 880 / p95 1040, pass 2 p50 809 / p95 843.
+- #76 (b844d88): the reranker runs off the request path with a 2 s timeout, and its order is cached for the same query, filters and candidates for 15 minutes. Repeat searches get the reranked order at no cost, and the number of rerank calls is unchanged. KSI_RERANK_SYNC=1 restores the inline rerank. Stories search now runs beside retrieval. Probe: pass 1 p50 624 / p95 899, pass 2 p50 435 / p95 518.
+- #77 (20b4e6f): a search waits at most 450 ms (KSI_SEMANTIC_BUDGET_MS) for embed plus vector. A slower leg answers with keyword and concept results and finishes in the background, caching the embedding and the vector neighbours. Up to 150 concept labels are warmed at startup (about 750 tokens per boot). Probe on a fresh container: pass 1 p50 542 / p95 701, pass 2 p50 318 / p95 344. Offline eval is unchanged: core nDCG@10 0.994, NL 0.988, privacy leaks 0. Trade-off: a brand-new query whose embed plus vector takes longer than 450 ms gets keyword and concept results the first time. The lexical proxy went from 0.994 to 0.981 on pass 1.
+
+### bge-m3 v2 index: not rolled out
+The account has a single Vectorize index, kinkvault-ksi-bge-v1, created 2026-12-05. v2 needs a new Vectorize index (kinkvault-ksi-bge-m3-v2) plus 3 metadata indexes, which is a new resource on usage-billed Vectorize, so it waits for Lucas. Estimated cost: the embedding backfill is about $0.06 for lead passages only, or about $0.23 for four passages (bge-m3 list price; the free daily neurons may cover it). Storage is about 12,300 to 49,000 vectors × 1024 dimensions, roughly 13M to 50M stored dimensions, which is pennies a month above the included allowance. The live v1 index holds only 859 vectors, so most of the library has no vector. A full v1 re-embed with bge-large is about $1.00 and still truncates at 512 tokens, so v2 is the better use of that money.
+
 ## Admin AI and dashboard (Dec 9): #68 to #70
 
 All three are live. For each, the live revision matched the merge SHA, the four smoke checks returned 200, and the new admin routes answered 401 when signed out. Before #68 those routes returned 404. Code: cloudflare/admin_ops.py, applied after the security patch; the UI is frontend/src/components/AdminOps.jsx.
