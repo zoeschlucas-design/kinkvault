@@ -274,11 +274,11 @@ def _patch_ksi(out, replace_once):
     return [{"media_id": mid, "score": round(f, 3), "semantic": rec["semantic"],
              "matched_concepts": rec["concepts"]} for f, mid, rec in ranked[:limit]], matched
 """,
-        """def search(sync_db, query, limit=20, blocked_ids=None, staff=False, filters=None):
+        """def search(sync_db, query, limit=20, blocked_ids=None, staff=False, filters=None, timing=None):
     \"\"\"Hybrid retrieval. Vector neighbors, exact keyword hits, and ontology concepts
     are fused, privacy-filtered, then reranked. The result shape is unchanged.\"\"\"
     from ksi_query import run_search
-    return run_search(sync_db, query, limit, blocked_ids or (), staff=staff, filters=filters)
+    return run_search(sync_db, query, limit, blocked_ids or (), staff=staff, filters=filters, timing=timing)
 """)
     replace_once(out / "backend/ksi.py",
         """    # Phase 3b: store a semantic text embedding of the item for vector search.
@@ -388,22 +388,27 @@ async def public_ksi_search(req: AiSearchReq, request: Request):
             "interpreted": {"tags": expanded, "keywords": []}, "count": len(items)}
 ''',
         '''@api_router.post("/ksi/search")
-async def public_ksi_search(req: AiSearchReq, request: Request):
+async def public_ksi_search(req: AiSearchReq, request: Request, response: StarletteResponse):
     """KSI search: natural-language filters, then vector + keyword + concepts, then a second access check."""
     cu = await optional_user(request)
     q = (req.query or "").strip()
     if not q:
         return {"items": [], "stories": [], "concepts": []}
     blocked = await _blocked_pair_ids(str(cu["_id"])) if cu else set()
+    t_route = time.perf_counter()
+    timing = {}
     parsed = ksi_nl.parse(q)
     text, nl_filters = parsed["query"], (parsed["filters"] or None)
     if text:
-        results, expanded = await run_in_threadpool(ksi.search, sync_db(), text, 60, blocked, False, nl_filters)
+        results, expanded = await run_in_threadpool(ksi.search, sync_db(), text, 60, blocked, False, nl_filters, timing)
     else:
         results, expanded = [], []
+    t_step = time.perf_counter()
     docs = await _media_by_ids([r["media_id"] for r in results])
     docs = _ksi_keep(docs, blocked, set())
+    timing["hydrate"] = int((time.perf_counter() - t_step) * 1000)
     seen = {str(d["_id"]) for d in docs}
+    t_step = time.perf_counter()
     if len(docs) < 40:
         base = {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}}
         if nl_filters and nl_filters.get("media_type"):
@@ -427,12 +432,20 @@ async def public_ksi_search(req: AiSearchReq, request: Request):
     if nl_filters and nl_filters.get("sort"):
         by_id = {str(d["_id"]): d for d in docs}
         docs = [by_id[i] for i in ksi_rank.apply_sort(list(by_id), by_id, nl_filters["sort"])]
+    timing["fallback"] = int((time.perf_counter() - t_step) * 1000)
+    t_step = time.perf_counter()
     items = await _attach_liked(docs[:60], cu)
+    timing["attach"] = int((time.perf_counter() - t_step) * 1000)
+    t_step = time.perf_counter()
     stories = await _search_stories(text, limit=12) if text else []
     stories = _ksi_keep(
         [{"author_id": s.get("author_id"), "is_deleted": False, "is_private": False, "hidden": False, "_story": s} for s in stories],
         blocked, await _ksi_banned([s.get("author_id") for s in stories]))
     stories = [row["_story"] for row in stories]
+    timing["stories"] = int((time.perf_counter() - t_step) * 1000)
+    timing["app"] = int((time.perf_counter() - t_route) * 1000)
+    # Durations only (no query text, no ids), so the header is harmless to show publicly.
+    response.headers["Server-Timing"] = ", ".join(f"{k};dur={int(v)}" for k, v in timing.items() if isinstance(v, (int, float)))
     return {"items": items, "stories": stories, "concepts": expanded,
             "interpreted": {"tags": expanded, "keywords": [], "filters": parsed["chips"], "query": text}, "count": len(items)}
 ''')
@@ -443,6 +456,14 @@ async def public_ksi_search(req: AiSearchReq, request: Request):
         """    return {"ok": True, "queued": "all" if all else eff_limit}
 """,
         """    return {"ok": True, "queued": "all" if all else eff_limit}
+
+
+@app.on_event("startup")
+async def _ksi_warm_keywords():
+    try:
+        ksi_query.keyword_index().warm(sync_db())
+    except Exception:
+        logger.warning("ksi keyword warm skipped")
 
 
 @api_router.post("/admin/ksi/embed-backfill")
