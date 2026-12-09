@@ -1185,6 +1185,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
 
         install_category_runtime(ROOT, OUT)
 
+        from cloudflare.duplicate_runtime import install_duplicates
+
+        install_duplicates(ROOT, OUT)
+
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
     if not sha:
