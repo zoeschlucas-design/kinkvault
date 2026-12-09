@@ -1,0 +1,516 @@
+"""KV-018: reliability for the existing background jobs, installed into the generated backend.
+
+The shared runner _run_backfill keeps its signature, so every existing job (AI data config,
+untitled backfill, thumbnails, pixel scan and delete, super-resolution, duplicate hashing) gets:
+  - retries with exponential backoff and a max attempt count (dead-letter after that),
+  - a heartbeat, so a job whose worker died in a restart is marked stopped (interrupted)
+    instead of staying "running" forever, and Stop works on it,
+  - every item stored in backfill_job_items, so an interrupted or paused job can Resume and
+    the failed items can be listed and retried,
+  - a global concurrency limit and a per-job cost cap that pauses the job.
+Each replaced block must match exactly once so an upstream change fails the build.
+"""
+import shutil
+
+RUNNER = r'''
+# ---- Background job reliability (KV-018)
+import job_reliability
+
+_JOB_LIVE = set()
+_JOB_LIVE_LOCK = threading.Lock()
+_JOB_CONF = {"at": 0.0, "value": None}
+
+
+def _job_settings(sync=None):
+    """Settings document, cached for 15 seconds."""
+    now = time.time()
+    if _JOB_CONF["value"] is None or now - _JOB_CONF["at"] > 15:
+        try:
+            doc = (sync or sync_db()).job_settings.find_one({"_id": "jobs"}) or {}
+        except Exception:
+            doc = {}
+        _JOB_CONF.update(at=now, value=job_reliability.clean_settings(doc))
+    return _JOB_CONF["value"]
+
+
+class _JobSlots:
+    """Limit on items being processed at once across all jobs."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.used = 0
+
+    def acquire(self, limit):
+        with self.cond:
+            while self.used >= max(1, limit()):
+                self.cond.wait(5)
+            self.used += 1
+
+    def release(self):
+        with self.cond:
+            self.used = max(0, self.used - 1)
+            self.cond.notify()
+
+
+_JOB_SLOTS = _JobSlots()
+
+
+def _job_store_items(sync, job_id, payload):
+    """Keep every item so the job can resume and failures can be listed. A failure here never stops the job."""
+    try:
+        now = datetime.now(timezone.utc)
+        for i in range(0, len(payload), 1000):
+            sync.backfill_job_items.insert_many([
+                {"job_id": job_id, "id": m["id"], "status": "pending", "attempts": 0, "item": m, "created_at": now}
+                for m in payload[i:i + 1000]], ordered=False)
+        sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"resumable": True}})
+    except Exception as e:
+        logger.warning(f"job items not stored for {job_id}: {e}")
+        sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"resumable": False}})
+
+
+def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
+                  auto_retry: bool = False, resume: bool = False, carry: list = None):
+    """Run worker(item) -> True | reason over payload with live progress, a heartbeat, retries with
+    backoff (max attempts from the job settings), a concurrency limit and a cost cap. Permanent
+    failures ("PERM:") are never retried. Items that use up their attempts are left in the failed
+    list (dead letter) for the admin to retry. Stop is the cancel flag; a cost cap pauses the job."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import time as _t
+    sync = sync_db()
+    conf = _job_settings(sync)
+    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1, "est_cost_usd": 1, "cost_cap_override": 1}) or {}
+    kind = job.get("kind", "")
+    max_workers = max(1, min(int(max_workers or 1), conf["max_concurrent_items"]))
+    limit = job_reliability.attempt_limit(conf["max_attempts"], auto_retry)
+    lock = threading.Lock()
+    retry_q = []
+    attempts = {}
+    hint = {"wait": 0}
+    cap = job.get("cost_cap_override")
+    state = {"paused": None, "cost": float(job.get("est_cost_usd") or 0), "cap": conf["cost_cap_usd"] if cap is None else float(cap)}
+    for m in (carry or []):
+        attempts[m["id"]] = int(m.pop("_attempts", 0) or 0)
+        retry_q.append(m)
+    with _JOB_LIVE_LOCK:
+        _JOB_LIVE.add(job_id)
+    stop_beat = threading.Event()
+
+    def beat():
+        while not stop_beat.wait(job_reliability.HEARTBEAT_SECONDS):
+            try:
+                sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"updated_at": datetime.now(timezone.utc)}})
+            except Exception:
+                pass
+
+    threading.Thread(target=beat, daemon=True).start()
+    sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {
+        "worker": getattr(worker, "__name__", ""), "params": {"workers": max_workers, "pace": pace_seconds, "auto_retry": bool(auto_retry)},
+        "status": "running", "updated_at": datetime.now(timezone.utc)}})
+    if not resume:
+        _job_store_items(sync, job_id, payload)
+
+    def halted():
+        return bool(state["paused"]) or _job_cancelled(sync, job_id)
+
+    def attempt(m):
+        try:
+            r = worker(m)
+            if r is True:
+                return True, ""
+            return False, str(r) if r else "processing failed"
+        except Exception as e:
+            logger.error(f"Backfill item failed {m.get('id')}: {e}")
+            mm = re.search(r"retry in (?:(\d+)h)?(?:(\d+)m)?([\d.]+)?s", str(e))
+            if mm:
+                secs = int(mm.group(1) or 0) * 3600 + int(mm.group(2) or 0) * 60 + float(mm.group(3) or 0)
+                hint["wait"] = max(hint["wait"], min(int(secs) + 15, 3 * 3600))
+            return False, _ai_reason(e)
+
+    def one(m, rnd):
+        if halted():
+            return
+        _JOB_SLOTS.acquire(lambda: _job_settings(sync)["max_concurrent_items"])
+        try:
+            ok, reason = attempt(m)
+        finally:
+            _JOB_SLOTS.release()
+        permanent = reason.startswith(_PERM)
+        reason = reason[len(_PERM):] if permanent else reason
+        now = datetime.now(timezone.utc)
+        n = attempts.get(m["id"], 0) + 1
+        attempts[m["id"]] = n
+        dead = (not ok) and (not permanent) and n >= limit
+        if rnd == 0:
+            upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1}, "$set": {"updated_at": now}}
+            if not ok:
+                upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
+                                            "media_type": m.get("media_type", "image"), "reason": reason,
+                                            "attempts": n, "permanent": permanent, "dead": dead}}
+            sync.backfill_jobs.update_one({"job_id": job_id}, upd)
+        elif ok:
+            sync.backfill_jobs.update_one({"job_id": job_id}, {
+                "$inc": {"failed": -1, "recovered": 1}, "$pull": {"skipped": {"id": m["id"]}},
+                "$set": {"updated_at": now}})
+        else:
+            sync.backfill_jobs.update_one({"job_id": job_id, "skipped.id": m["id"]}, {
+                "$set": {"skipped.$.reason": reason, "skipped.$.permanent": permanent, "skipped.$.dead": dead,
+                         "skipped.$.attempts": n, "updated_at": now}})
+        if ok:
+            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {"status": "done", "attempts": n, "done_at": now}, "$unset": {"reason": ""}})
+            c = job_reliability.item_cost(kind, m.get("media_type", "image"))
+            if c:
+                with lock:
+                    state["cost"] += c
+                    over = job_reliability.cap_reached(state["cost"], state["cap"])
+                sync.backfill_jobs.update_one({"job_id": job_id}, {"$inc": {"est_cost_usd": c}})
+                if over and not state["paused"]:
+                    state["paused"] = "cost_cap"
+                    sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"paused_reason": "cost_cap", "cost_cap_usd": state["cap"]}})
+        else:
+            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {
+                "status": "failed", "attempts": n, "reason": reason, "permanent": permanent, "dead": dead, "failed_at": now}})
+            if not permanent and not dead:
+                with lock:
+                    retry_q.append(m)
+
+    def run_pass(items, rnd, workers, pace):
+        if pace > 0 or workers <= 1:
+            for m in items:
+                if halted():
+                    return
+                one(m, rnd)
+                if pace > 0:
+                    _t.sleep(pace)
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                list(ex.map(lambda m: one(m, rnd), items))
+
+    try:
+        first = list(retry_q) if carry else []
+        if carry:
+            retry_q.clear()
+        run_pass(payload, 0, max_workers, pace_seconds)
+        retry_q.extend(first)
+        rnd = 1
+        while retry_q and rnd < limit and not halted():
+            wait = job_reliability.backoff_seconds(rnd, hint["wait"])
+            hint["wait"] = 0
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {
+                "status": "retrying", "retry_round": rnd, "retry_pending": len(retry_q),
+                "next_retry_at": (datetime.now(timezone.utc) + timedelta(seconds=wait)).isoformat(),
+                "updated_at": datetime.now(timezone.utc)}})
+            for _ in range(int(wait // 3)):
+                if halted():
+                    break
+                _t.sleep(3)
+            if halted():
+                break
+            items = list(retry_q)
+            retry_q.clear()
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "running", "retry_pending": len(items)}})
+            run_pass(items, rnd, 1, max(pace_seconds, 2.0))
+            rnd += 1
+    finally:
+        stop_beat.set()
+        final = "stopped" if halted() else "done"
+        sync.backfill_jobs.update_one(
+            {"job_id": job_id},
+            {"$set": {"status": final, "retry_pending": 0, "updated_at": datetime.now(timezone.utc)}},
+        )
+        with _JOB_LIVE_LOCK:
+            _JOB_LIVE.discard(job_id)
+
+
+'''
+
+ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
+    """A job whose worker is gone (container restart, crash) keeps status running forever.
+    Mark it stopped and interrupted once its heartbeat is stale, so Stop and the progress
+    panel finish and Resume is offered. A job that this process is running is never touched."""
+    sync = sync or sync_db()
+    now = datetime.now(timezone.utc)
+    with _JOB_LIVE_LOCK:
+        live = list(_JOB_LIVE)
+    base = {"status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
+    changed = 0
+    cutoffs = [({**base, "cancel": True, "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}}, False)]
+    slow = list(job_reliability.SLOW_KIND_STALE_SECONDS)
+    cutoffs.append(({**base, "kind": {"$nin": slow + list(job_reliability.SELF_MANAGED_KINDS)}, "updated_at": {"$lt": now - timedelta(seconds=job_reliability.STALE_SECONDS)}}, True))
+    for kind, secs in job_reliability.SLOW_KIND_STALE_SECONDS.items():
+        cutoffs.append(({**base, "kind": kind, "updated_at": {"$lt": now - timedelta(seconds=secs)}}, True))
+    for query, interrupted in cutoffs:
+        fields = {"status": "stopped", "retry_pending": 0, "updated_at": now}
+        if interrupted:
+            fields.update(interrupted=True, interrupted_at=now)
+        changed += sync.backfill_jobs.update_many(query, {"$set": fields}).modified_count
+    return changed
+
+
+@api_router.post("/admin/backfill-stop/{job_id}")
+async def admin_backfill_stop(job_id: str, staff: dict = Depends(require_staff)):
+    res = await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cancel": True}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Job not found")
+    await run_in_threadpool(_jobs_mark_stale)
+    job = await db.backfill_jobs.find_one({"job_id": job_id}, {"status": 1, "interrupted": 1})
+    return {"ok": True, "status": (job or {}).get("status"), "interrupted": bool((job or {}).get("interrupted"))}
+
+
+@api_router.get("/admin/backfill-active")
+async def admin_backfill_active(staff: dict = Depends(require_staff)):
+    await run_in_threadpool(_jobs_mark_stale)
+    rows = await db.backfill_jobs.find(
+        {"status": {"$in": ["running", "retrying"]}, "cancel": {"$ne": True}},
+        {"_id": 0, "job_id": 1, "kind": 1}).sort([("created_at", -1)]).limit(10).to_list(10)
+    return rows
+
+
+@api_router.get("/admin/backfill-status/{job_id}")
+async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff)):
+    await run_in_threadpool(_jobs_mark_stale)
+    j = await db.backfill_jobs.find_one({"job_id": job_id}, {"_id": 0})
+    if not j:
+        raise HTTPException(status_code=404, detail="Job not found")
+    for k in ("created_at", "updated_at", "interrupted_at"):
+        if isinstance(j.get(k), datetime):
+            j[k] = j[k].isoformat()
+    return j
+
+
+def _job_worker(name):
+    fn = globals().get(name or "")
+    return fn if callable(fn) and str(name).endswith("_worker") else None
+
+
+def _job_start(job_id, items, job, carry=None, resume=False):
+    worker = _job_worker(job.get("worker"))
+    params = job.get("params") or {}
+    threading.Thread(target=_run_backfill, args=(job_id, items, worker, params.get("workers", 1), params.get("pace", 0.0),
+                                                 params.get("auto_retry", False), resume, carry), daemon=True).start()
+
+
+def _job_resume(job_id, extra_cost=0.0, auto=False):
+    """Continue an interrupted or paused job with its unfinished items. Returns (http status, detail or count)."""
+    sync = sync_db()
+    job = sync.backfill_jobs.find_one({"job_id": job_id})
+    if not job:
+        return 404, "Job not found"
+    _jobs_mark_stale(sync)
+    job = sync.backfill_jobs.find_one({"job_id": job_id})
+    if job.get("status") != "stopped":
+        return 409, "This job is not stopped."
+    with _JOB_LIVE_LOCK:
+        if job_id in _JOB_LIVE:
+            return 409, "This job is still winding down."
+    if not job.get("resumable") or not _job_worker(job.get("worker")):
+        return 409, "This job cannot be resumed. Start it again from its own button; finished items are skipped."
+    pending = [r["item"] for r in sync.backfill_job_items.find({"job_id": job_id, "status": "pending"})]
+    carry = []
+    for r in sync.backfill_job_items.find({"job_id": job_id, "status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}}):
+        carry.append({**r["item"], "_attempts": r.get("attempts", 0)})
+    if not pending and not carry:
+        return 409, "Nothing is left to do in this job."
+    clash = sync.backfill_jobs.find_one({"kind": job.get("kind"), "status": {"$in": ["running", "retrying"]}, "job_id": {"$ne": job_id}}, {"job_id": 1})
+    if clash:
+        return 409, "Another job of this kind is running."
+    conf = _job_settings(sync)
+    unset = {"cancel": "", "paused_reason": "", "interrupted": ""}
+    fields = {"status": "running", "resumed_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)}
+    if job.get("paused_reason") == "cost_cap":
+        cap = job.get("cost_cap_override", conf["cost_cap_usd"])
+        est = float(job.get("est_cost_usd") or 0)
+        if job_reliability.cap_reached(est, cap):
+            if extra_cost <= 0:
+                return 409, "Cost cap reached (about $%.2f of $%.2f). Resume with more allowance." % (est, cap)
+            fields["cost_cap_override"] = round(est + extra_cost, 2)
+    sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": fields, "$unset": unset})
+    _job_start(job_id, pending, job, carry=carry, resume=True)
+    return 200, len(pending) + len(carry)
+
+
+def _jobs_ensure_indexes():
+    sync = sync_db()
+    sync.backfill_job_items.create_index([("job_id", 1), ("status", 1)])
+    sync.backfill_job_items.create_index("created_at", expireAfterSeconds=30 * 86400)
+
+
+def _jobs_auto_resume():
+    """Free jobs that a deploy interrupted start again by themselves. Jobs that spend AI credits wait for the admin."""
+    time.sleep(60)
+    sync = sync_db()
+    since = datetime.now(timezone.utc) - timedelta(hours=6)
+    for job in sync.backfill_jobs.find({"status": "stopped", "interrupted": True, "resumable": True, "auto_resumed": {"$ne": True},
+                                        "cancel": {"$ne": True}, "kind": {"$in": list(job_reliability.AUTO_RESUME_KINDS)},
+                                        "interrupted_at": {"$gt": since}}, {"job_id": 1}):
+        claimed = sync.backfill_jobs.update_one({"job_id": job["job_id"], "auto_resumed": {"$ne": True}}, {"$set": {"auto_resumed": True}})
+        if claimed.modified_count:
+            code, detail = _job_resume(job["job_id"], auto=True)
+            logger.info(f"auto-resume {job['job_id']}: {code} {detail}")
+
+
+def _jobs_startup():
+    try:
+        _jobs_ensure_indexes()
+        sync = sync_db()
+        # Nothing of this process is running yet, so any job with no heartbeat for 45 s belonged to a worker that is gone.
+        now = datetime.now(timezone.utc)
+        sync.backfill_jobs.update_many(
+            {"status": {"$in": ["running", "retrying"]},
+             "kind": {"$nin": list(job_reliability.SLOW_KIND_STALE_SECONDS) + list(job_reliability.SELF_MANAGED_KINDS)},
+             "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}},
+            {"$set": {"status": "stopped", "interrupted": True, "interrupted_at": now, "retry_pending": 0, "updated_at": now}})
+        threading.Thread(target=_jobs_auto_resume, daemon=True).start()
+    except Exception as e:
+        logger.warning(f"job startup sweep skipped: {e}")
+
+
+app.add_event_handler("startup", _jobs_startup)
+
+
+def _no_store_jobs(response):
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+@api_router.get("/admin/jobs")
+async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    """Recent background jobs with status, failures, estimated cost and what can be done next."""
+    _no_store_jobs(response)
+    await run_in_threadpool(_jobs_mark_stale)
+    rows = await db.backfill_jobs.find({}, {"_id": 0, "skipped": 0}).sort("created_at", -1).limit(25).to_list(25)
+    out = []
+    day_cost = 0.0
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    for j in rows:
+        state = job_reliability.label(j)
+        pending = 0
+        if j.get("status") == "stopped" and j.get("resumable"):
+            pending = await db.backfill_job_items.count_documents({"job_id": j["job_id"], "$or": [
+                {"status": "pending"}, {"status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}}]})
+        dead = await db.backfill_job_items.count_documents({"job_id": j["job_id"], "status": "failed"}) if j.get("failed") else 0
+        created = j.get("created_at")
+        if isinstance(created, datetime) and created.replace(tzinfo=created.tzinfo or timezone.utc) > since:
+            day_cost += float(j.get("est_cost_usd") or 0)
+        out.append({"job_id": j["job_id"], "kind": j.get("kind"), "state": state, "status": j.get("status"),
+                    "total": j.get("total", 0), "processed": j.get("processed", 0), "failed": j.get("failed", 0),
+                    "failed_items": dead, "recovered": j.get("recovered", 0), "pending": pending,
+                    "est_cost_usd": round(float(j.get("est_cost_usd") or 0), 4), "retry_round": j.get("retry_round"),
+                    "resumable": bool(j.get("resumable")) and bool(_job_worker(j.get("worker"))),
+                    "created_at": created.isoformat() if isinstance(created, datetime) else created,
+                    "updated_at": j["updated_at"].isoformat() if isinstance(j.get("updated_at"), datetime) else j.get("updated_at"),
+                    "retry_of": j.get("retry_of")})
+    return {"ok": True, "jobs": out, "settings": _job_settings(), "cost_last_24h_usd": round(day_cost, 4)}
+
+
+class JobSettingsReq(BaseModel):
+    max_attempts: Optional[int] = None
+    max_concurrent_items: Optional[int] = None
+    cost_cap_usd: Optional[float] = None
+
+
+@api_router.post("/admin/jobs/settings")
+async def admin_jobs_settings(req: JobSettingsReq, admin: dict = Depends(require_admin)):
+    update = {k: v for k, v in req.dict().items() if v is not None}
+    merged = job_reliability.clean_settings({**_job_settings(), **update})
+    await db.job_settings.update_one({"_id": "jobs"}, {"$set": merged}, upsert=True)
+    _JOB_CONF["value"] = None
+    return {"ok": True, "settings": merged}
+
+
+@api_router.get("/admin/jobs/{job_id}/failures")
+async def admin_job_failures(job_id: str, response: StarletteResponse, admin: dict = Depends(require_admin)):
+    """The failed (dead-letter) items of one job."""
+    _no_store_jobs(response)
+    rows = await db.backfill_job_items.find({"job_id": job_id, "status": "failed"}, {"_id": 0, "item": 1, "reason": 1, "attempts": 1, "permanent": 1, "dead": 1}) \
+        .limit(500).to_list(500)
+    return {"ok": True, "items": [{"id": r["item"].get("id"), "title": r["item"].get("title") or "Untitled",
+                                   "media_type": r["item"].get("media_type", "image"), "reason": r.get("reason"),
+                                   "attempts": r.get("attempts", 0), "permanent": bool(r.get("permanent")),
+                                   "gave_up": bool(r.get("dead"))} for r in rows]}
+
+
+class JobRetryReq(BaseModel):
+    include_permanent: bool = False
+
+
+@api_router.post("/admin/jobs/{job_id}/retry-failed")
+async def admin_job_retry_failed(job_id: str, req: JobRetryReq, admin: dict = Depends(require_admin)):
+    """Run the failed items of a finished job again as a new job. Items that already succeeded are never repeated."""
+    job = await db.backfill_jobs.find_one({"job_id": job_id})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.get("status") in ("running", "retrying"):
+        raise HTTPException(status_code=409, detail="This job is still running.")
+    if not job.get("resumable") or not _job_worker(job.get("worker")):
+        raise HTTPException(status_code=409, detail="This job did not keep its item list, so its failures cannot be retried here.")
+    query = {"job_id": job_id, "status": "failed"}
+    if not req.include_permanent:
+        query["permanent"] = {"$ne": True}
+    items = [r["item"] async for r in db.backfill_job_items.find(query)]
+    if not items:
+        return {"ok": True, "queued": 0}
+    if await db.backfill_jobs.find_one({"kind": job.get("kind"), "status": {"$in": ["running", "retrying"]}}, {"job_id": 1}):
+        raise HTTPException(status_code=409, detail="Another job of this kind is running.")
+    new_id = await run_in_threadpool(_create_backfill_job, job.get("kind"), len(items), "sequential")
+    await db.backfill_jobs.update_one({"job_id": new_id}, {"$set": {"retry_of": job_id}})
+    _job_start(new_id, items, job)
+    return {"ok": True, "queued": len(items), "job_id": new_id}
+
+
+class JobResumeReq(BaseModel):
+    extra_cost_usd: float = 0.0
+
+
+@api_router.post("/admin/jobs/{job_id}/resume")
+async def admin_job_resume(job_id: str, req: JobResumeReq, admin: dict = Depends(require_admin)):
+    """Continue an interrupted (restart) or cost-paused job with only its unfinished items."""
+    code, detail = await run_in_threadpool(_job_resume, job_id, max(0.0, min(req.extra_cost_usd, 1000.0)))
+    if code != 200:
+        raise HTTPException(status_code=code, detail=detail)
+    return {"ok": True, "queued": detail, "job_id": job_id}
+
+
+'''
+
+START_RUN = "def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0, auto_retry: bool = False):\n"
+END_RUN = "def _thumb_worker(m):\n"
+START_EP = '@api_router.post("/admin/backfill-stop/{job_id}")\n'
+END_EP = '@api_router.get("/admin/data-config-missing")\n'
+
+
+def _once(source, old, new, label):
+    if source.count(old) != 1:
+        raise RuntimeError(f"Job reliability patch target changed: {label} ({source.count(old)} matches)")
+    return source.replace(old, new, 1)
+
+
+def _replace_between(source, start, end, new, label):
+    _once(source, start, start, label + " start")
+    _once(source, end, end, label + " end")
+    a = source.index(start)
+    b = source.index(end, a)
+    return source[:a] + new + source[b:]
+
+
+def patch_server(server):
+    server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
+    return _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
+
+
+def patch_admin(admin_text):
+    admin_text = _once(admin_text, 'import DuplicateFinder from "../components/DuplicateFinder";\n',
+                       'import DuplicateFinder from "../components/DuplicateFinder";\n'
+                       'import JobsPanel from "../components/JobsPanel";\n', "admin import")
+    return _once(admin_text, "      <DuplicateFinder />\n", "      <DuplicateFinder />\n      <JobsPanel />\n", "admin slot")
+
+
+def install_job_reliability(root, out):
+    backend = out / "backend"
+    shutil.copy(root / "cloudflare" / "job_reliability.py", backend / "job_reliability.py")
+    server = backend / "server.py"
+    server.write_text(patch_server(server.read_text(encoding="utf-8")), encoding="utf-8")
+    shutil.copy(root / "frontend" / "src" / "components" / "JobsPanel.jsx",
+                out / "frontend" / "src" / "components" / "JobsPanel.jsx")
+    admin = out / "frontend" / "src" / "pages" / "Admin.jsx"
+    admin.write_text(patch_admin(admin.read_text(encoding="utf-8")), encoding="utf-8")

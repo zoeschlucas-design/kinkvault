@@ -1,5 +1,24 @@
 # KinkVault — project state
 
+## KV-013 duplicate detection
+
+Released in PR #54 (merge ff72cec12856d2ea6ce6e99b8ba6d7c195108add). The live X-KinkVault-Revision matched that SHA, and /, /api/health, /api/feed, /api/media and a thumbnail file returned 200. The new admin routes answer 401 without a session.
+
+- Admin → Content & AI → Hash media for duplicates, then Find duplicates (strength Strict 3, Normal 6, Loose 10 bits of pHash). Exact copies share a SHA-256 of the file (the existing file_hash field). Near copies share a pHash (DCT, 64 bits) within the Hamming threshold and a dHash that roughly agrees. Videos hash frames at 20, 50 and 80 percent with FFmpeg and must have lengths within 15 percent. Photo and video sets, and images versus videos, are never compared.
+- Hashing is a registered background job (kind dupehash): one file at a time, low priority, idempotent, stoppable with the shared Stop control, no AI cost. New uploads are hashed after their thumbnail and AI pass by one low-priority thread. Hashes live on the media document (dup, file_hash, file_size).
+- Review shows thumbnails, uploader, date, size, similarity and a suggested keeper (highest resolution, then oldest). The admin picks the copy to keep and confirms. Removal is a soft delete (is_deleted, deleted_at, deleted_by_cleanup) with a dup_cleanup_audit record and a Restore button; stored files are kept. The server recomputes groups first, so only true copies of the kept post can be removed and the keeper is never removed. A group can be hidden as not duplicates (dup_dismissed).
+- All routes use require_admin and answer Cache-Control private, no-store. Tests are in tests/test_duplicate_detection.py. Sanity check on 300 live public thumbnails: 16 near-identical pairs at thresholds 3, 6 and 10 alike. Grouping 12,500 items took about 3 seconds.
+
+## KV-018 background job reliability
+
+The shared runner _run_backfill (same signature, so every existing job benefits) is replaced at build time by cloudflare/job_runtime.py. Jobs: AI data config, ai and retag, titles, thumbnails, untitled, pixel scan and delete, super-resolution, duplicate hashing. The category re-sort has its own loop and only gets the stale-job handling. Super-resolution (kind enhance) keeps its own durable state and self-resume from PR #50, so this runner leaves its jobs alone.
+
+- Retries: transient failures are retried in rounds with exponential backoff (30 s doubling to 10 min, or the provider's retry-after hint), up to Max attempts (default 8; jobs that never asked for auto-retry stop at 3). Permanent failures (PERM:) are not retried. Items that use up their attempts stay in the failed list (dead letter).
+- Idempotency: every item is stored in backfill_job_items (30 day TTL) with its status. Resume and Retry failed run only unfinished or failed items, and the workers still skip posts they already finished (sr.status, dup.v, ai_analyzed).
+- Restart bug: Stop only set cancel and waited for the worker thread to write stopped, so a job whose container restarted stayed running and the panel stuck on Stopping. Each running job now writes a heartbeat (updated_at every 10 s). The stop, active, status and jobs endpoints mark a job stopped and interrupted when its heartbeat is stale (2 minutes, 45 seconds once Stop was pressed, 10 minutes for the category re-sort) and no worker in this process owns it. The container also does this at startup. The old panels see an ordinary stopped job. Interrupted jobs show a Resume button; free jobs (duplicate hashing, pixel scan) restart on their own one minute after a restart. Jobs that spend AI credits, super-resolution and deletes wait for the admin.
+- Limits: Items at once (default 4) applies across all jobs. Cost cap per job (default 10 USD, estimated at 0.0004 per image and 3x per video for AI kinds) pauses the job; Resume asks how much more to allow.
+- Admin → Content & AI → Background jobs lists the last 25 jobs with state, progress, failures, estimated cost and the settings; Retry failed and View failures are there. Routes are admin-only (require_admin), the three existing job routes keep require_staff. Tests: tests/test_job_reliability.py (needs mongomock).
+
 ## Retired text model replaced (stories, search, chat)
 
 Cloudflare retired @cf/meta/llama-3.1-8b-instruct-fp8 on 2026-11-20, and the REST API now answers HTTP 410 "Model has been deprecated" for it. Every shared text call went through the bridge's "text" kind, which used that model: story title, summary, tags and category (story_ai), natural-language search expansion (ai_features.expand_search_query), and AI chat (ai_features). The bridge's "text" kind and the workers_ai TEXT_MODEL label now use @cf/meta/llama-3.1-8b-instruct-fp8-fast, the same cheap model the category re-sort uses. It answered HTTP 200 from the box with a valid JSON search expansion. Vision tagging (Mistral Small 3.1, Llama 3.2 vision fallback) is unchanged.
