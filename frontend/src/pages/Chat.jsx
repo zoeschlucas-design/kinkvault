@@ -284,7 +284,7 @@ function Thread({ convId, onActivity }) {
         </div>
       )}
 
-      <form onSubmit={sendText} className="flex items-end gap-2 p-3 border-t border-white/10 shrink-0 bg-[#182132]">
+      <form onSubmit={sendText} className="kv-chat-composer flex items-end gap-2 p-3 border-t border-white/10 shrink-0 bg-[#182132]">
         <input ref={fileRef} type="file" accept="image/*" className="hidden" data-testid="chat-file-input" onChange={(e) => { sendImage(e.target.files[0]); e.target.value = ""; }} />
         <button type="button" data-testid="chat-image-btn" onClick={() => fileRef.current?.click()} className="w-10 h-10 rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[var(--kv-link)] hover:bg-white/10 transition-colors shrink-0" aria-label="Send photo"><ImagePlus size={20} /></button>
         <textarea

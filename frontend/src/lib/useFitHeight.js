@@ -24,7 +24,8 @@ export const useFitHeight = ({ lockScroll = true } = {}) => {
       const stripShown = strip && getComputedStyle(strip).display !== "none";
       const nav = document.querySelector('[data-testid="mobile-bottom-nav"]');
       const navShown = nav && getComputedStyle(nav).display !== "none";
-      const keyboardOpen = vv && window.innerHeight - vv.height > 120;
+      const typing = document.documentElement.hasAttribute("data-kv-typing") && window.innerWidth < 1024;
+      const keyboardOpen = !!vv && (window.innerHeight - vv.height > 120 || typing);
       if (!stripShown && !navShown && !keyboardOpen) {
         // Desktop: no bottom pill, leave the stylesheet height alone.
         setH((prev) => (prev === null ? prev : null));
@@ -67,6 +68,7 @@ export const useFitHeight = ({ lockScroll = true } = {}) => {
     window.addEventListener("resize", schedule);
     window.addEventListener("orientationchange", schedule);
     window.addEventListener("kv-holiday", schedule);
+    window.addEventListener("kv-keyboard", schedule);
     vv?.addEventListener("resize", schedule);
     vv?.addEventListener("scroll", schedule);
 
@@ -83,6 +85,7 @@ export const useFitHeight = ({ lockScroll = true } = {}) => {
       window.removeEventListener("resize", schedule);
       window.removeEventListener("orientationchange", schedule);
       window.removeEventListener("kv-holiday", schedule);
+      window.removeEventListener("kv-keyboard", schedule);
       vv?.removeEventListener("resize", schedule);
       vv?.removeEventListener("scroll", schedule);
       if (lockScroll) document.body.style.overflow = prevOverflow;

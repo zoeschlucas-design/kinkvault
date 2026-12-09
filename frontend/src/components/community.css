@@ -367,3 +367,11 @@ div:has(> .kv-admin-flow) > :is(section, div) label input[type=checkbox] { width
 /* Compact selects/inputs in Admin > Content & AI (e.g. duplicate match strength) */
 div:has(> .kv-admin-flow) > :is(section, div) .kv-input { min-height: 32px; width: auto; max-width: 100%; padding: 0 10px; font-size: var(--kv-fs-xs); border-radius: var(--kv-r-pill, 999px); }
 div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
+
+/* Typing / keyboard open: hide the floating pill and its strip so the composer sits right above the keyboard. */
+@media (max-width: 1023px) {
+  html[data-kv-typing] .kv-mobile-nav,
+  html[data-kv-typing] .kv-bottom-nav-strip { display: none; }
+  /* hardware keyboard or no resize: keep the composer clear of the home indicator */
+  html[data-kv-typing]:not([data-kv-keyboard]) .kv-chat-composer { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+}
