@@ -1,5 +1,20 @@
 # KinkVault — project state
 
+## Fast home feed on Atlas, the "SQL feed switch" (KV-002, Dec 9)
+
+Which database the feed reads: production is MongoDB Atlas only (live /api/health answers X-KinkVault-Database: mongo). The mongo-only build (cloudflare/mongo_runtime.py) deletes sql_feed.py, sql-feed.mjs and the D1 adapters from the artifact, so SQL_FEED_DIRECT and SQL_READ_COLLECTIONS have no effect on the live site. The Dec 7 notes below about media reads from kinkvault-sql describe the retired D1 line. D1 (kinkvault-sql) stays as a historical resource and backup and was not touched.
+
+What changed (cloudflare/fast_feed.py, installed by cloudflare/fast_feed_runtime.py after the job runtime): _feed_rank keeps the same query, 1500 cap, scoring formula, T=3 weighted sampling and author diversify. Only its inputs got cheaper:
+- Candidate pool: same query and created_at sort, but projects only the eight fields the scorer and diversify read (created_at, views, likes_count, comments_count, tags, category, featured, author_id). The public pool is kept 20 s in this container's memory, keyed by the full visibility query (including the per-viewer hidden and undiscoverable author exclusions), and it holds 300 extra posts so the scroll exclusion list is applied exactly. Over 300 excluded ids falls back to a direct projected query.
+- Viewer signals: likes, liked posts' tags and category, and the last 400 watch events load with projections and are kept 30 s in memory per viewer id. A like or unlike clears that viewer's entry. Nothing goes to a shared cache or a log.
+- Only the final page (8 to 20 posts) loads full documents, re-applying the visibility query, so a post hidden, deleted or made private after the pool was cached is dropped.
+- Indexes (additive, created in a background thread at startup, skipped when an index with the same keys exists): media created_at; media_type+created_at; tags+created_at; author_id+created_at; likes user_id; watch_events viewer_id+updated_at; follows follower_id. Atlas builds these online. Set KV_FAST_FEED_INDEXES=0 to skip them. No data is deleted or rewritten.
+- Flag: KV_FAST_FEED (default 1). Turn the fast path off by setting KV_FAST_FEED=0 as a Workers Builds variable and redeploying; the legacy loads are kept verbatim in fast_feed.legacy_signals and _candidate_pool.
+
+Tests: tests/test_fast_feed.py (needs mongomock) compares the legacy and fast candidate sets, order, fields, viewer signals and the built scorer's scores on a 2,200-post fixture with deleted, hidden and private posts, author exclusions, Following, tag and type filters and 0, 40, 299 and 450 excluded ids; checks hydrate order and visibility recheck, cache reuse, per-viewer signals, the flag and index idempotence; and checks the built _feed_rank still has the formula, sampling and diversify.
+
+Latency. Local (scripts/feed_bench.py, local MongoDB 7.0, 12,000 synthetic posts, 40 runs; p50/p95 ms): signed out legacy 36/48 without indexes, 19.5/24 with indexes; fast 11.7/13.6 cold, 3.7/5.0 warm. Signed in legacy 64.6/76.1 without indexes, 30.7/43.2 with; fast 19.4/22.2 cold, 3.6/5.1 warm. Pool data per request fell from about 4 MB to 0.4 MB (0 on a warm cache); that transfer is what costs most between the container and Atlas. Live before (signed out /api/feed, 30 requests, time to first byte from the box): p50 436 ms, p95 701 ms on aa30b0b.
+
 ## KSI upgrade (Dec 9): #62 to #65
 
 All four parts are live and were each checked on the live site: the X-KinkVault-Revision header matched the merge SHA and /, /api/health, /api/feed and /api/media returned 200.
