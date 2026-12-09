@@ -51,16 +51,17 @@ export default function Feed() {
   const following = !!user && selection === user.id;
   return (
     <div className="kv-home" data-testid="home-dashboard">
+      <header className="kv-home-heading">
+        <h1>Home</h1>
+        <p>New posts from the KinkVault community.</p>
+        <nav aria-label="Discover more" className="kv-actions">
+          <Link to="/explore" className="kv-button" data-testid="dash-quick-explore"><Compass size={17} /> Explore</Link>
+          {user && <Link to="/foryou" className="kv-button" data-testid="dash-quick-foryou"><Sparkles size={17} /> For You</Link>}
+          <Link to="/stories" className="kv-button" data-testid="dash-quick-stories"><BookOpen size={17} /> Stories</Link>
+        </nav>
+      </header>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
-          <header className="kv-home-heading">
-            <h1>Home</h1>
-            <nav aria-label="Discover more" className="kv-actions">
-              <Link to="/explore" className="kv-button" data-testid="dash-quick-explore"><Compass size={17} /> Explore</Link>
-              {user && <Link to="/foryou" className="kv-button" data-testid="dash-quick-foryou"><Sparkles size={17} /> For You</Link>}
-              <Link to="/stories" className="kv-button" data-testid="dash-quick-stories"><BookOpen size={17} /> Stories</Link>
-            </nav>
-          </header>
           {!loading && <Composer user={user} />}
           <div className="kv-feed-heading">
             <h2>Community feed</h2>

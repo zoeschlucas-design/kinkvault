@@ -22,13 +22,13 @@ import {
 function Avatar({ src, name, size = 36, testid }) {
   if (src) return <img data-testid={testid} src={avatarSrc(src)} alt={name} style={{ width: size, height: size }} className="rounded-full object-cover bg-[#161922]" />;
   return (
-    <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold">
+    <div data-testid={testid} style={{ width: size, height: size }} className="rounded-full kv-avatar-fallback flex items-center justify-center font-semibold">
       {name?.[0]?.toUpperCase() || "?"}
     </div>
   );
 }
 
-function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClick }) {
+function SidebarItem({ to, icon: Icon, label, testid, onClick }) {
   const loc = useLocation();
   const [path, query] = to.split("?");
   const queryMatch = (isActive) => {
@@ -43,30 +43,18 @@ function SidebarItem({ to, icon: Icon, label, testid, accent = "#0066FF", onClic
       onClick={onClick}
       data-testid={testid}
       end={to === "/"}
-      className={({ isActive: rawActive }) => { const isActive = queryMatch(rawActive); return (
-        `group relative flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors ${
-          isActive ? "bg-[#0066FF]/[0.12] text-white" : "text-[#9CA3AF] hover:bg-white/[0.05] hover:text-white"
-        }`); }
-      }
+      className={({ isActive }) => `kv-sidebar-link${queryMatch(isActive) ? " kv-sidebar-active" : ""}`}
     >
-      {({ isActive: rawActive }) => { const isActive = queryMatch(rawActive); return (
-        <>
-          <span
-            className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-[3px] rounded-r-full transition-opacity duration-200"
-            style={{ background: accent, opacity: isActive ? 1 : 0 }}
-          />
-          <Icon size={20} style={{ color: isActive ? accent : undefined }} className="shrink-0" />
-          <span className="text-[15px] font-semibold tracking-tight truncate">{label}</span>
-        </>
-      ); }}
+      <Icon size={18} aria-hidden="true" />
+      <span>{label}</span>
     </NavLink>
   );
 }
 
 function NavSection({ label }) {
   return (
-    <div className="flex items-center gap-2 px-3 mt-5 mb-1.5 first:mt-1">
-      <span className="text-xs font-semibold tracking-wide text-slate-400">{label}</span>
+    <div className="kv-sidebar-section">
+      <span className="kv-sidebar-label">{label}</span>
       <span className="h-px flex-1 bg-white/[0.06]" />
     </div>
   );
@@ -92,31 +80,31 @@ function LeftSidebar({ onNavigate }) {
       )}
 
       <NavSection label="Community" />
-      <SidebarItem to="/" icon={Home} label="Home" testid="sidebar-home" accent="#0066FF" onClick={onNavigate} />
-      <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" accent="#F1A817" onClick={onNavigate} />
-      {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" accent="#00E5FF" onClick={onNavigate} />}
-      <SidebarItem to="/members" icon={Users} label="Members" testid="sidebar-members" accent="#31A24C" onClick={onNavigate} />
-      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" accent="#00E5FF" onClick={onNavigate} />
+      <SidebarItem to="/" icon={Home} label="Home" testid="sidebar-home" onClick={onNavigate} />
+      <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" onClick={onNavigate} />
+      {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" onClick={onNavigate} />}
+      <SidebarItem to="/members" icon={Users} label="Members" testid="sidebar-members" onClick={onNavigate} />
+      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" onClick={onNavigate} />
 
       <NavSection label="Library" />
-      <SidebarItem to="/archive" icon={ArchiveIcon} label="Archive" testid="sidebar-archive" accent="#00E5FF" onClick={onNavigate} />
-      <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" accent="#A855F7" onClick={onNavigate} />
-      <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" accent="#00E5FF" onClick={onNavigate} />
-      {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" accent="#00E5FF" onClick={onNavigate} />}
-      {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" accent="#31A24C" onClick={onNavigate} />}
-      <SidebarItem to="/donate" icon={Heart} label="Support KinkVault" testid="sidebar-donate" accent="#FF2A5F" onClick={onNavigate} />
+      <SidebarItem to="/archive" icon={ArchiveIcon} label="Archive" testid="sidebar-archive" onClick={onNavigate} />
+      <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" onClick={onNavigate} />
+      <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" onClick={onNavigate} />
+      {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" onClick={onNavigate} />}
+      {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" onClick={onNavigate} />}
+      <SidebarItem to="/donate" icon={Heart} label="Support KinkVault" testid="sidebar-donate" onClick={onNavigate} />
 
       {user && <NavSection label="Create" />}
-      {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" accent="#E60023" onClick={onNavigate} />}
-      {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" accent="#A855F7" onClick={onNavigate} />}
-      {user && <SidebarItem to="/import/seedr" icon={Cloud} label="Seedr import" testid="sidebar-seedr" accent="#00E5FF" onClick={onNavigate} />}
-      {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" accent="#14B8A6" onClick={onNavigate} />}
-      {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" accent="#0066FF" onClick={onNavigate} />}
+      {user && <SidebarItem to="/upload" icon={UploadIcon} label="Upload" testid="sidebar-upload" onClick={onNavigate} />}
+      {user && <SidebarItem to="/import" icon={Link2} label="Import from URL" testid="sidebar-import" onClick={onNavigate} />}
+      {user && <SidebarItem to="/import/seedr" icon={Cloud} label="Seedr import" testid="sidebar-seedr" onClick={onNavigate} />}
+      {user && <SidebarItem to="/import?mode=drive" icon={HardDrive} label="Google Drive" testid="sidebar-drive" onClick={onNavigate} />}
+      {user && <SidebarItem to="/chat" icon={MessageCircle} label="Messages" testid="sidebar-messages" onClick={onNavigate} />}
 
       {user && (user.role === "admin" || user.role === "moderator") && (
         <>
           <NavSection label="Admin" />
-          <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" accent="#E60023" onClick={onNavigate} />
+          <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" onClick={onNavigate} />
         </>
       )}
 
@@ -177,7 +165,7 @@ function SuggestedPeople() {
   const visible = people.filter((p) => !followed[p.id]);
   if (visible.length === 0) return null;
   return (
-    <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl p-5" data-testid="rail-suggested-people">
+    <div className="kv-rail-panel p-5" data-testid="rail-suggested-people">
       <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#0066FF]" /> People to follow</h3>
       <div className="flex flex-col gap-3">
         {visible.map((p) => (
@@ -207,7 +195,7 @@ export function RightRail() {
   return (
     <div className="flex flex-col gap-4 py-4">
       <SuggestedPeople />
-      <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl p-5">
+      <div className="kv-rail-panel p-5">
         <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#FF2A5F]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">
           {tags.length === 0 && <span className="text-[#6B7280] text-sm">Nothing trending yet.</span>}
@@ -218,11 +206,11 @@ export function RightRail() {
           ))}
         </div>
       </div>
-      <div className="bg-[#0F1117] border border-white/[0.07] rounded-2xl overflow-hidden">
+      <div className="kv-rail-panel overflow-hidden">
         <AdSlot />
       </div>
       <p className="px-2 text-[11px] text-[#6B7280] leading-relaxed">
-        <Link to="/about" data-testid="rail-about-link" className="text-[#7fe9ff] hover:text-white transition-colors">KinkVault</Link> · a living archive of queer erotic history · 18+ only · all content is community-submitted.
+        <Link to="/about" data-testid="rail-about-link" className="kv-rail-link">KinkVault</Link> · a living archive of queer erotic history · 18+ only · all content is community-submitted.
       </p>
     </div>
   );
@@ -248,8 +236,8 @@ function Header({ unread }) {
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <button data-testid="mobile-menu-btn" type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="community-menu" onClick={() => drawer.current?.showModal()} className="kv-icon-button lg:hidden"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
-          <span className="w-9 h-9 rounded-xl bg-[#0066FF] flex items-center justify-center shadow-[0_4px_16px_rgba(0,102,255,0.5)] transition-transform duration-200 group-hover:scale-105"><Flame size={19} className="text-white" fill="white" /></span>
-          <span className="kv-wordmark">Kink<span className="text-[#0066FF]">Vault</span></span>
+          <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
+          <span className="kv-wordmark">Kink<span>Vault</span></span>
         </Link>
       </div>
       <div className="hidden sm:block max-w-[460px] w-full"><SearchBox variant="nav" /></div>
@@ -289,7 +277,7 @@ function Header({ unread }) {
         ) : (
           <>
             <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-lg text-[#F3F4F6] font-semibold hover:bg-white/[0.06] transition-colors text-sm">Log in</Link>
-            <Link to="/register" data-testid="header-join" className="px-4 py-2 rounded-lg bg-[#0066FF] hover:bg-[#0055CC] text-white font-semibold transition-colors text-sm">Join</Link>
+            <Link to="/register" data-testid="header-join" className="kv-button kv-button-primary">Join</Link>
           </>
         )}
       </div>

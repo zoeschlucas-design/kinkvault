@@ -38,7 +38,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
   const hasSuggest = suggest.tags.length > 0 || suggest.titles.length > 0;
 
   return (
-    <div ref={boxRef} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} className={`relative ${isHero ? "max-w-2xl" : "flex-1 max-w-xl"}`}>
+    <div ref={boxRef} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} className={`kv-search relative ${isHero ? "max-w-2xl" : "flex-1 max-w-xl"}`}>
       <form role="search" onSubmit={submit}>
         <div className="relative">
           <Search className={`absolute ${isHero ? "left-4" : "left-3"} top-1/2 -translate-y-1/2 text-[#52525B]`} size={isHero ? 20 : 16} />
@@ -58,7 +58,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
             }}
             onFocus={() => setOpen(true)}
             placeholder={isHero ? "Search titles and tags" : "Search the archive"}
-            className={`w-full bg-[#141414] border border-[#1C1C1F] text-white focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl ${
+            className={`w-full border focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl ${
               isHero ? "text-base pl-12 pr-24 py-3" : "text-sm pl-10 pr-4 py-2.5"
             }`}
           />
@@ -71,7 +71,7 @@ export default function SearchBox({ variant = "nav", initialValue = "" }) {
       </form>
 
       {open && value.trim() && (
-        <div data-testid="search-suggestions" className="absolute z-50 left-0 right-0 mt-1 bg-[#0A0A0A] border border-[#1C1C1F] shadow-[0_10px_40px_rgba(0,0,0,0.6)] max-h-80 overflow-y-auto">
+        <div data-testid="search-suggestions" className="absolute z-50 left-0 right-0 mt-1 border shadow-[0_10px_40px_rgba(0,0,0,0.6)] max-h-80 overflow-y-auto">
           {loading && !hasSuggest && (
             <div className="flex items-center gap-2 px-4 py-3 text-[#52525B] font-mono text-xs"><Loader2 size={13} className="animate-spin" /> Searching…</div>
           )}

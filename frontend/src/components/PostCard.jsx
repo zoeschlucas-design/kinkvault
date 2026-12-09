@@ -85,7 +85,7 @@ export default function PostCard({ item: initial }) {
   const name = item.author_username;
 
   return (
-    <article data-testid={`post-card-${item.id}`} className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl overflow-hidden mb-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
+    <article data-testid={`post-card-${item.id}`} className="kv-post-card overflow-hidden mb-4">
       {/* header */}
       <div className="flex items-center justify-between p-3 sm:p-4">
         <Link to={`/u/${name}`} data-testid={`post-author-${item.id}`} className="flex items-center gap-3 group min-w-0">
@@ -93,7 +93,7 @@ export default function PostCard({ item: initial }) {
           {item.author_avatar ? (
             <img data-testid={`post-avatar-${item.id}`} src={avatarSrc(item.author_avatar)} alt={name} className="w-11 h-11 rounded-full object-cover bg-[#141414] shrink-0" />
           ) : (
-            <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
+            <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full kv-avatar-fallback flex items-center justify-center font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
           )}
           <OnlineDot username={name} />
           </span>

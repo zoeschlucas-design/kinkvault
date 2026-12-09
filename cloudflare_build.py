@@ -853,6 +853,7 @@ def prepare(mongo_only=False):
     for component in (
         "frontend/src/components/ArchiveParts.jsx",
         "frontend/src/components/community.css",
+        "frontend/src/components/editorial-leather.webp",
         "frontend/src/components/Layout.jsx",
         "frontend/src/components/MediaCard.jsx",
         "frontend/src/components/PostCard.jsx",

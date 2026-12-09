@@ -176,7 +176,7 @@ function ExploreGrid({ viewer }) {
 
   return (
     <div className="kv-explore">
-      <header className="kv-explore-heading">
+      <header className="kv-explore-heading kv-explore-masthead">
         <div>
           <h1>Explore</h1>
           <p>Browse photos, videos, and tags from the archive.</p>
@@ -187,7 +187,7 @@ function ExploreGrid({ viewer }) {
       </header>
       <div className="kv-explore-results">
         {user && !q && !tag && (
-          <div className="flex items-center gap-2 mb-6">
+          <div className="kv-explore-tabs">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
             <Tab active={feed === "following"} onClick={() => setFeed("following")} testid="feed-tab-following"><Users size={14} /> Following</Tab>
           </div>
@@ -284,7 +284,7 @@ function ExploreGrid({ viewer }) {
           </div>
         ) : (
           <>
-            <div className="columns-2 md:columns-3 lg:columns-4 gap-3 sm:gap-5" data-testid="media-grid">
+            <div className="columns-2 md:columns-3 lg:columns-4 gap-3 sm:gap-4" data-testid="media-grid">
               {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">

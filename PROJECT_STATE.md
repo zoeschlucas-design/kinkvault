@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## KV-010 editorial redesign and Workers AI inventory
+
+PR #32 adds a graphite and copper palette, serif page headings, an original compressed WebP masthead, redesigned profile covers and identity panels, and gallery captions visible on touch screens. Gallery links and bookmark controls are separate keyboard targets. Scope includes Home, Explore, shared navigation, profiles, and shared cards. The generated MongoDB production frontend builds locally. Chromium layout and flow checks use synthetic data at 320, 390, 768 and 1440 px. An owner-only preview uses synthetic data. Production deployment remains pending.
+
+The MongoDB release package already routes metadata vision, story analysis, search assistance, AI chat, image generation, KSI embeddings and reranking through Workers AI. The admin AI health method checks bridge configuration only. Next, use a bounded synthetic inference check and an upload metadata check from the deployed Worker before changing provider settings. The current upscalers use Pillow and FFmpeg resizing in the Cloudflare container. True super-resolution still needs a suitable model and separate validation. Keep the existing embedding model and index until a compatible migration has been measured.
+
 ## KV-010 and KV-022 community UI and discovery privacy
 
 Redesigned Home, Explore and shared navigation. Home offers All posts and Following through the existing MongoDB feed scorer, plus explicit error recovery and pagination. Desktop discovery is separate from the feed, and mobile has labeled tabs, an accessible drawer, and direct access to search. Removed duplicate navigation, duplicate trending requests, and speculative detail requests on feed and gallery interactions. Search filters are shareable through the URL. Media detail distinguishes unavailable posts from retryable errors.
