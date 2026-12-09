@@ -1,31 +1,109 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500&family=JetBrains+Mono:wght@400;500;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap');
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Blue Vault design tokens (PRISM spec, Dec 9 2026). Fonts load from public/index.html. */
 :root {
-  --bg: #0B101D;
-  --surface: #182132;
-  --surface-2: #1B2437;
-  --primary: #0066FF;
-  --primary-hover: #0052CC;
-  --primary-glow: rgba(0, 102, 255, 0.35);
-  --accent-neon: #38BDF8;
-  --text: #F1F5F9;
-  --text-2: #94A3B8;
-  --muted: #64748B;
-  --border: rgba(255, 255, 255, 0.08);
+  /* ink and surfaces (deep navy) */
+  --kv-ink: #050914;
+  --kv-bg: #0A1020;
+  --kv-sidebar: #0C1426;
+  --kv-surface: #111B30;
+  --kv-surface-2: #17243F;
+  --kv-surface-3: #1F3057;
+  --kv-input: #0D1526;
+
+  /* lines */
+  --kv-line: rgba(150, 185, 255, 0.14);
+  --kv-border-strong: #4F6797;
+  --kv-rim: rgba(255, 255, 255, 0.16);
+  --kv-rim-hi: rgba(255, 255, 255, 0.28);
+
+  /* brand: #0066FF is a fill only, always with white text */
+  --kv-primary: #0066FF;
+  --kv-primary-hover: #0052D6;
+  --kv-primary-press: #0043B0;
+  --kv-primary-soft: rgba(0, 102, 255, 0.18);
+  --kv-primary-glow: rgba(0, 102, 255, 0.35);
+  --kv-link: #6AA8FF;
+  --kv-ice: #A9D3FF;
+  --kv-violet: #B3A8FF;
+  --kv-violet-fill: #5B47E0;
+  --kv-focus: #8CC4FF;
+
+  /* text */
+  --kv-text: #EEF3FC;
+  --kv-text-2: #B9C6DC;
+  --kv-muted: #8FA0BD;
+
+  /* status */
+  --kv-success: #4ADE9A;
+  --kv-danger: #FF7B97;
+  --kv-danger-solid: #E01E50;
+
+  /* type */
+  --kv-font-display: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --kv-font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --kv-fs-xs: 0.75rem;
+  --kv-fs-sm: 0.8125rem;
+  --kv-fs-md: 0.875rem;
+  --kv-fs-base: 1rem;
+  --kv-fs-lg: 1.125rem;
+  --kv-display-sm: 1.5rem;
+  --kv-display-md: 2rem;
+  --kv-display-lg: clamp(2.5rem, 10vw, 3.5rem);
+  --kv-display-xl: clamp(3rem, 5vw, 4.5rem);
+
+  /* spacing (4px base) */
+  --kv-s1: 4px; --kv-s2: 8px; --kv-s3: 12px; --kv-s4: 16px; --kv-s5: 20px;
+  --kv-s6: 24px; --kv-s8: 32px; --kv-s10: 40px; --kv-s14: 56px; --kv-s18: 72px;
+  --kv-tap: 44px;
+
+  /* radii */
+  --kv-r-sm: 10px; --kv-r-md: 14px; --kv-r-lg: 20px; --kv-r-xl: 28px; --kv-r-pill: 999px;
+
+  /* glass: alphas are floors, do not lower */
+  --kv-glass-card: linear-gradient(135deg, rgba(255,255,255,0.06), rgba(255,255,255,0) 45%), rgba(6, 11, 24, 0.92);
+  --kv-glass-feature: linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0) 50%), rgba(6, 11, 24, 0.80);
+  --kv-glass-chrome: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0)), rgba(6, 11, 24, 0.95);
+  --kv-glass-sheet: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0)), rgba(6, 11, 24, 0.90);
+  --kv-glass-auth: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0)), rgba(6, 11, 24, 0.94);
+  --kv-glass-toast: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0)), rgba(6, 11, 24, 0.95);
+  --kv-scrim: rgba(0, 0, 0, 0.55);
+  --kv-blur-chrome: 24px;
+  --kv-blur-sheet: 28px;
+  --kv-shadow-card: 0 18px 40px -16px rgba(0,0,0,0.7), inset 0 1px 0 var(--kv-rim-hi), inset 0 -1px 0 rgba(255,255,255,0.05);
+
+  /* aurora: brightest point stays #053B90 */
+  --kv-aurora:
+    radial-gradient(circle at 14% 0%, rgba(0, 102, 255, 0.46), transparent 40%),
+    radial-gradient(circle at 96% 28%, rgba(106, 168, 255, 0.20), transparent 34%),
+    radial-gradient(circle at 8% 92%, rgba(91, 71, 224, 0.22), transparent 42%);
+
+  /* legacy names kept as aliases until no page uses them */
+  --bg: var(--kv-bg);
+  --surface: var(--kv-surface);
+  --surface-2: var(--kv-surface-2);
+  --primary-hover: var(--kv-primary-hover);
+  --primary-glow: var(--kv-primary-glow);
+  --accent-neon: var(--kv-link);
+  --text: var(--kv-text);
+  --text-2: var(--kv-text-2);
 }
 
-* { border-color: var(--border); }
+* { border-color: var(--kv-line); }
+
+/* page colour lives on html so the fixed aurora (z-index -1) shows through a transparent body */
+html { background-color: var(--kv-bg); }
+#root::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--kv-aurora); }
 
 html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
-  background-color: #0B101D;
-  color: var(--text);
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: transparent;
+  color: var(--kv-text);
+  font-family: var(--kv-font-body);
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.005em;
   touch-action: pan-x pan-y;
@@ -41,26 +119,30 @@ img, video { max-width: 100%; }
 @media (min-width: 1024px) { .media-fit-detail-strip { max-height: calc(100dvh - 13rem); } }
 h1, h2, h3 { overflow-wrap: anywhere; }
 
-::selection { background: var(--primary); color: #fff; }
+::selection { background: var(--kv-primary); color: #fff; }
 
-/* geometric sans display face — modern, bold */
-.font-heading { font-family: 'Outfit', sans-serif; letter-spacing: -0.02em; font-weight: 800; }
-.font-serif { font-family: 'Playfair Display', Georgia, serif; }
-.font-serif-italic { font-family: 'Playfair Display', Georgia, serif; font-style: italic; }
-.font-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+/* UI headings stay sans; the serif is reserved for display classes */
+.font-heading { font-family: var(--kv-font-body); letter-spacing: -0.02em; font-weight: 800; }
+.font-serif { font-family: var(--kv-font-display); }
+.font-serif-italic { font-family: var(--kv-font-display); font-style: italic; }
+.font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.kv-display { font-family: var(--kv-font-display); font-weight: 400; letter-spacing: -0.012em; line-height: 1.04; overflow-wrap: anywhere; }
+.kv-display em, .kv-accent { font-style: italic; color: var(--kv-ice); }
+.kv-overline { font-size: var(--kv-fs-xs); font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--kv-ice); }
+.kv-meta { font-size: var(--kv-fs-sm); color: var(--kv-muted); }
 .text-bone { color: #ECE6D8; }
 .text-gold { color: #C9A227; }
-.bg-ink { background-color: #0B101D; }
+.bg-ink { background-color: var(--kv-bg); }
 
 /* ---- Tumblr navy palette remap: repaints the whole app in one pass ----
    Escaped-class selectors match ONLY the base utility token, never hover:/focus: variants. */
 .bg-\[\#08090C\], .bg-\[\#0B0C10\], .bg-\[\#0B0B0D\], .bg-\[\#0A0A0C\],
-.bg-\[\#030303\], .bg-\[\#020202\], .bg-\[\#0B0A08\], .bg-\[\#141518\] { background-color: #0B101D !important; }
-.bg-\[\#0A0A0A\], .bg-\[\#0F1117\], .bg-\[\#121214\] { background-color: #182132 !important; }
-.bg-\[\#141414\], .bg-\[\#161922\] { background-color: #1B2437 !important; }
-.bg-\[\#1C1C1F\] { background-color: #1E2A3F !important; }
-.bg-\[\#2A2A2E\] { background-color: #26324A !important; }
-.border-\[\#1C1C1F\], .border-\[\#0A0A0A\] { border-color: rgba(255,255,255,0.09) !important; }
+.bg-\[\#030303\], .bg-\[\#020202\], .bg-\[\#0B0A08\], .bg-\[\#141518\] { background-color: var(--kv-bg) !important; }
+.bg-\[\#0A0A0A\], .bg-\[\#0F1117\], .bg-\[\#121214\] { background-color: var(--kv-surface) !important; }
+.bg-\[\#141414\], .bg-\[\#161922\] { background-color: var(--kv-surface-2) !important; }
+.bg-\[\#1C1C1F\] { background-color: var(--kv-surface-2) !important; }
+.bg-\[\#2A2A2E\] { background-color: var(--kv-surface-3) !important; }
+.border-\[\#1C1C1F\], .border-\[\#0A0A0A\] { border-color: var(--kv-rim) !important; }
 
 /* electric-blue glow on primary buttons */
 button[class*="bg-[#0066FF]"]:not(:disabled) { box-shadow: 0 4px 16px var(--primary-glow); }
@@ -80,32 +162,32 @@ input[class*="bg-[#121214]"], textarea[class*="bg-[#121214]"] {
 }
 
 .surface-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 1rem;
+  background: var(--kv-glass-card);
+  border: 1px solid var(--kv-rim);
+  border-radius: var(--kv-r-lg);
   box-shadow: 0 10px 30px -16px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
-.overline { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent-neon); }
+.overline { font-family: var(--kv-font-body); font-weight: 700; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.2em; color: var(--accent-neon); }
 .hairline { height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.09), transparent); }
 
 a, button { transition: color .2s ease, background-color .2s ease, border-color .2s ease, transform .15s ease, box-shadow .2s ease; }
 button:active:not(:disabled) { transform: scale(0.97); }
 
 .glow-primary { box-shadow: 0 0 22px var(--primary-glow); }
-.glass { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); background: rgba(11, 16, 29, 0.82); }
+.glass { backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); background: var(--kv-glass-sheet); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 .custom-scrollbar::-webkit-scrollbar { width: 8px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: #243049; border-radius: 9999px; }
-.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #2F3C57; }
-.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #243049 transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: #26375C; border-radius: 9999px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #33497A; }
+.custom-scrollbar { scrollbar-width: thin; scrollbar-color: #26375C transparent; }
 
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: #243049; border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: var(--primary); }
+::-webkit-scrollbar-thumb { background: #26375C; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--kv-primary); }
 
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(16px); }
@@ -124,26 +206,26 @@ button:active:not(:disabled) { transform: scale(0.97); }
 
 @layer base {
   :root {
-    --background: 222 45% 8%;
-    --foreground: 210 30% 96%;
-    --card: 219 35% 15%;
-    --card-foreground: 210 30% 96%;
-    --popover: 220 38% 11%;
-    --popover-foreground: 210 30% 96%;
+    --background: 224 52% 8%;
+    --foreground: 219 70% 96%;
+    --card: 221 48% 13%;
+    --card-foreground: 219 70% 96%;
+    --popover: 222 52% 10%;
+    --popover-foreground: 219 70% 96%;
     --primary: 216 100% 50%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 220 25% 18%;
-    --secondary-foreground: 210 30% 96%;
-    --muted: 220 22% 17%;
-    --muted-foreground: 215 20% 65%;
-    --accent: 220 25% 20%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 344 100% 58%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 220 22% 20%;
-    --input: 220 22% 20%;
-    --ring: 216 100% 50%;
-    --radius: 0.85rem;
+    --secondary: 221 47% 17%;
+    --secondary-foreground: 219 70% 96%;
+    --muted: 221 47% 17%;
+    --muted-foreground: 218 26% 65%;
+    --accent: 222 47% 23%;
+    --accent-foreground: 219 70% 96%;
+    --destructive: 345 76% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 40% 28%;
+    --input: 220 31% 45%;
+    --ring: 211 100% 77%;
+    --radius: 1.25rem;
   }
 }
 

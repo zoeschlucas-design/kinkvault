@@ -24,6 +24,43 @@ def replace_once(path, old, new):
         raise RuntimeError(f"Unexpected native source: {path.name}")
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
+def blue_vault_shell(out):
+    """Blue Vault theme: fonts, browser colour and sign-in styling. Classes only;
+    the sign-in fields, handlers, Google sign-in and routes are unchanged."""
+    replace_once(out / "frontend/public/index.html",
+                 '<meta name="theme-color" content="#08090C" />',
+                 '<meta name="theme-color" content="#0A1020" />')
+    replace_once(out / "frontend/public/index.html",
+                 '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@600&display=swap" rel="stylesheet" />',
+                 '<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap" rel="stylesheet" />')
+    auth = out / "frontend/src/pages/Auth.jsx"
+    source = auth.read_text(encoding="utf-8")
+    swaps = [
+        ("""    <div className="pointer-events-none absolute inset-0 opacity-[0.12] bg-cover bg-center" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&q=70&w=1200')" }} />\n""", ""),
+        ("bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent", "text-[#6AA8FF]"),
+        ('className="border border-white/10 bg-[#0A0A0A] p-8 rounded-2xl shadow-[0_30px_80px_-30px_rgba(0,0,0,1),inset_0_1px_0_rgba(255,255,255,0.05)]"', 'className="kv-auth-panel p-8"'),
+        ('const inputCls = "w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl";',
+         'const inputCls = "kv-input transition-colors";'),
+        ('const btnCls = "w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-3.5 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2";',
+         'const btnCls = "kv-button kv-button-primary w-full min-h-[52px] uppercase tracking-[0.14em] text-sm disabled:opacity-50";'),
+        ('className="flex items-center justify-center gap-2 border border-[#1C1C1F] text-[#A1A1AA] hover:text-white hover:border-[#2A2A2E] transition-colors py-2.5 font-mono text-xs uppercase rounded-lg"',
+         'className="kv-button w-full"'),
+        ("border border-[#00E5FF] text-[#ff6666]", "border border-[#FF7B97] text-[#FF7B97]"),
+        ("bg-[#00E5FF] text-black", "bg-[#0066FF] text-white"),
+        ("hover:bg-[#00c9e0]", "hover:bg-[#0052D6]"),
+        ("hover:text-[#00c9e0]", "hover:text-[#A9D3FF]"),
+        ("bg-[#00E5FF]/15", "bg-[#0066FF]/20"),
+        ("text-[#00E5FF]", "text-[#6AA8FF]"),
+        ("text-[#A1A1AA]", "text-[#B9C6DC]"),
+        ("text-[#52525B]", "text-[#8FA0BD]"),
+        ("bg-[#1C1C1F]", "bg-[#4F6797]/40"),
+    ]
+    for old, new in swaps:
+        if old not in source:
+            raise RuntimeError("Unexpected native sign-in source")
+        source = source.replace(old, new)
+    auth.write_text(source, encoding="utf-8")
+
 def optimize(out):
     # Keep the approved Loader2 spinner while /health retries through a cold boot.
     # Show the existing outage screen only after that window. No auth changes.
@@ -851,6 +888,12 @@ def prepare(mongo_only=False):
                 z.extract(info,OUT)
     optimize(OUT)
     for component in (
+        "frontend/src/index.css",
+        "frontend/src/components/AgeGate.jsx",
+        "frontend/src/components/ActivityStatus.jsx",
+        "frontend/src/components/PushControls.jsx",
+        "frontend/src/components/VerifiedSpotlight.jsx",
+        "frontend/src/pages/Members.jsx",
         "frontend/src/components/ArchiveParts.jsx",
         "frontend/src/components/community.css",
         "frontend/src/components/editorial-leather.webp",
@@ -873,6 +916,7 @@ def prepare(mongo_only=False):
         "frontend/src/pages/ConceptPage.jsx",
     ):
         shutil.copyfile(ROOT / component, OUT / component)
+    blue_vault_shell(OUT)
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
     # Untitled-post jobs share the background progress panel and its Stop button.

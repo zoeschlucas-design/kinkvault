@@ -4,8 +4,8 @@ import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
 import { VerifiedSpotlight } from "../components/VerifiedSpotlight";
-import { RightRail } from "../components/Layout";
-import { ArrowUpRight, BookOpen, Compass, ImagePlus, Link2, Loader2, Sparkles } from "lucide-react";
+import { PrivacyCallout, RightRail } from "../components/Layout";
+import { ArrowUpRight, BookOpen, Compass, ImagePlus, Link2, Loader2, Sparkles, Users } from "lucide-react";
 
 const PAGE = 8;
 const railQuery = "(min-width: 1240px)";
@@ -51,20 +51,22 @@ export default function Feed() {
   const following = !!user && selection === user.id;
   return (
     <div className="kv-home" data-testid="home-dashboard">
-      <header className="kv-home-heading">
-        <h1>Home</h1>
-        <p>New posts from the KinkVault community.</p>
-        <nav aria-label="Discover more" className="kv-actions">
-          <Link to="/explore" className="kv-button" data-testid="dash-quick-explore"><Compass size={17} /> Explore</Link>
-          {user && <Link to="/foryou" className="kv-button" data-testid="dash-quick-foryou"><Sparkles size={17} /> For You</Link>}
-          <Link to="/stories" className="kv-button" data-testid="dash-quick-stories"><BookOpen size={17} /> Stories</Link>
-        </nav>
+      <header className="kv-home-heading kv-hero">
+        <p className="kv-overline">Queer kink &amp; fetish archive · 18+</p>
+        <h1>Welcome to the <em>vault</em></h1>
+        <p>New posts from the KinkVault community. Discover and preserve queer kink and fetish culture.</p>
       </header>
+      <nav aria-label="Discover more" className="kv-quick-grid">
+        <Link to="/members" className="kv-quick" data-testid="dash-quick-members"><span className="kv-quick-icon"><Users size={18} aria-hidden="true" /></span>Members</Link>
+        <Link to="/explore" className="kv-quick" data-testid="dash-quick-explore"><span className="kv-quick-icon"><Compass size={18} aria-hidden="true" /></span>Explore</Link>
+        <Link to={user ? "/foryou" : "/login"} className="kv-quick" data-testid="dash-quick-foryou"><span className="kv-quick-icon"><Sparkles size={18} aria-hidden="true" /></span>For You</Link>
+        <Link to="/stories" className="kv-quick" data-testid="dash-quick-stories"><span className="kv-quick-icon"><BookOpen size={18} aria-hidden="true" /></span>Stories</Link>
+      </nav>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
           {!loading && <Composer user={user} />}
           <div className="kv-feed-heading">
-            <h2>Community feed</h2>
+            <h2>{!user ? "Community feed" : following ? "From people you follow" : "Curated for you"}</h2>
             {user && (
               <div role="group" aria-label="Community feed filters" className="kv-segment">
                 <button type="button" aria-pressed={!following} onClick={() => setSelection(null)}>All posts</button>
@@ -73,9 +75,11 @@ export default function Feed() {
             )}
           </div>
           {!desktop && <VerifiedSpotlight />}
+          {!desktop && !user && <PrivacyCallout />}
           {loading ? <FeedSpinner label="Loading the feed" /> : <FeedPosts key={JSON.stringify([user?.id, following])} following={following} />}
         </div>
         {desktop && <aside className="kv-home-rail" aria-label="Community discovery">
+          <PrivacyCallout />
           <VerifiedSpotlight />
           <RightRail />
         </aside>}

@@ -6,12 +6,13 @@ import SearchBox from "./SearchBox";
 import NotificationBell from "./NotificationBell";
 import AnnouncementBar from "./AnnouncementBar";
 import { SiteTheme } from "./SiteTheme";
-import { PushPrompt } from "./PushControls";
+import { PushPrompt, PushToggle } from "./PushControls";
+import { ActivityToggle } from "./ActivityStatus";
 import InstallPrompt from "./InstallPrompt";
 import "./community.css";
 import {
   Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart,
+  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -64,17 +65,21 @@ function LeftSidebar({ onNavigate }) {
   const { user } = useAuth();
   return (
     <nav aria-label="Community" className="kv-sidebar-nav flex flex-col gap-0.5 px-3 py-4">
+      <Link to="/" className="kv-sidebar-brand" data-testid="sidebar-brand">
+        <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
+        <span className="min-w-0"><span className="kv-wordmark block">Kink<span>Vault</span></span><span className="kv-sidebar-tagline block">A living archive of queer erotic history</span></span>
+      </Link>
       {user && (
         <Link
           to={`/u/${user.username}`}
           onClick={onNavigate}
           data-testid="sidebar-profile"
-          className="flex items-center gap-3 px-2 py-2.5 mb-2 rounded-xl hover:bg-white/[0.05] transition-colors"
+          className="flex items-center gap-3 px-2 py-2.5 mb-2 rounded-xl hover:bg-[#17243F] transition-colors"
         >
           <Avatar src={user.avatar_url} name={user.username} size={40} />
           <div className="min-w-0">
             <p className="text-white font-bold text-[15px] leading-tight truncate">{user.display_name || user.username}</p>
-            <p className="text-[#6B7280] text-xs truncate">@{user.username}</p>
+            <p className="kv-sidebar-profile-handle text-xs truncate">@{user.username}</p>
           </div>
         </Link>
       )}
@@ -115,8 +120,8 @@ function LeftSidebar({ onNavigate }) {
 const BOTTOM = [
   { to: "/", icon: Home, label: "Home", key: "home" },
   { to: "/explore", icon: Compass, label: "Explore", key: "explore" },
-  { to: "/archive", icon: ArchiveIcon, label: "Archive", key: "archive" },
   { to: "/upload", icon: PlusSquare, label: "Upload", key: "upload", center: true, auth: true },
+  { to: "/archive", icon: ArchiveIcon, label: "Archive", key: "archive" },
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
 ];
 
@@ -124,15 +129,16 @@ function MobileBottomNav({ unread }) {
   const { user } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
-  const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile" }];
+  // Five tabs under 390px; the sixth (Profile) shows from 390px up. Profile is also in the header avatar menu.
+  const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile", extra: true }];
   return (
-    <nav data-testid="mobile-bottom-nav" aria-label="Quick navigation" className="kv-mobile-nav fixed bottom-0 inset-x-0 safe-bottom-nav z-50">
+    <nav data-testid="mobile-bottom-nav" aria-label="Quick navigation" className="kv-mobile-nav">
       {items.map((it) => {
         const active = it.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(it.to.split("?")[0]) && it.to !== "/";
         const go = (e) => { if (it.auth && !user) { e.preventDefault(); nav("/login"); } };
         return (
           <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`}
-            aria-current={active ? "page" : undefined} className={`kv-nav-shortcut${it.center ? " kv-nav-create" : ""}`}>
+            aria-current={active ? "page" : undefined} className={`kv-nav-shortcut${it.center ? " kv-nav-create" : ""}${it.extra ? " kv-nav-profile" : ""}`}>
             <it.icon size={20} aria-hidden="true" />
             <span>{it.key === "profile" && !user ? "Log in" : it.label}</span>
             {it.badge && unread > 0 && (
@@ -165,8 +171,8 @@ function SuggestedPeople() {
   const visible = people.filter((p) => !followed[p.id]);
   if (visible.length === 0) return null;
   return (
-    <div className="kv-rail-panel p-5" data-testid="rail-suggested-people">
-      <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#0066FF]" /> People to follow</h3>
+    <div className="kv-rail-panel" data-testid="rail-suggested-people">
+      <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Users size={16} className="text-[#A9D3FF]" /> People to follow</h3>
       <div className="flex flex-col gap-3">
         {visible.map((p) => (
           <div key={p.id} className="flex items-center gap-2" data-testid={`suggested-user-${p.id}`}>
@@ -174,16 +180,49 @@ function SuggestedPeople() {
               <Avatar src={p.avatar_url} name={p.username} size={38} />
             </Link>
             <Link to={`/u/${p.username}`} className="flex-1 min-w-0">
-              <p className="text-[13px] font-semibold text-[#FFFFFF] truncate hover:underline">{p.display_name}</p>
-              <p className="text-[11px] text-[#6B7280] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
+              <p className="text-[13px] font-semibold text-[#EEF3FC] truncate hover:underline">{p.display_name}</p>
+              <p className="text-xs text-[#8FA0BD] truncate">{p.followers} follower{p.followers === 1 ? "" : "s"} · {p.posts} post{p.posts === 1 ? "" : "s"}</p>
             </Link>
-            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
+            <button data-testid={`suggested-follow-${p.id}`} onClick={() => follow(p)} disabled={busy[p.id]} className="shrink-0 flex items-center gap-1 px-3 min-h-[36px] rounded-full bg-[#0066FF] hover:bg-[#0052D6] disabled:opacity-50 text-white text-xs font-semibold transition-colors">
               <UserPlus size={13} /> Follow
             </button>
           </div>
         ))}
       </div>
     </div>
+  );
+}
+
+const PRIVACY_FACTS = [
+  "Drafts stay private until you publish.",
+  "Saved for later is visible only to you.",
+  "You choose whether your activity status shows.",
+  "18+ confirmation on your first visit.",
+];
+
+export function PrivacyCallout() {
+  return (
+    <section className="kv-callout" aria-labelledby="privacy-callout-title" data-testid="privacy-callout">
+      <p className="kv-overline">Privacy by Design</p>
+      <h2 id="privacy-callout-title" className="mt-1">Your archive, your <em className="kv-accent">terms</em></h2>
+      <ul className="kv-callout-list">
+        {PRIVACY_FACTS.map((fact) => <li key={fact}><ShieldCheck size={16} aria-hidden="true" /><span>{fact}</span></li>)}
+      </ul>
+    </section>
+  );
+}
+
+// Re-uses the two real privacy controls (activity status and phone alerts); no new settings.
+export function PrivacyPanel() {
+  const { user, setUser } = useAuth();
+  if (!user) return null;
+  return (
+    <section className="kv-rail-panel kv-privacy-panel" aria-labelledby="privacy-panel-title" data-testid="rail-privacy">
+      <h3 id="privacy-panel-title" className="text-white"><ShieldCheck size={16} className="text-[#A9D3FF]" aria-hidden="true" /> Your privacy</h3>
+      <ActivityToggle user={user} setUser={setUser} />
+      <PushToggle />
+      <Link to="/settings" data-testid="rail-privacy-settings" className="kv-rail-link inline-flex items-center min-h-[44px] text-sm font-semibold">All privacy settings</Link>
+    </section>
   );
 }
 
@@ -194,14 +233,15 @@ export function RightRail() {
   }, []);
   return (
     <div className="flex flex-col gap-4 py-4">
+      <PrivacyPanel />
       <SuggestedPeople />
-      <div className="kv-rail-panel p-5">
-        <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#FF2A5F]" /> Trending kinks</h3>
+      <div className="kv-rail-panel">
+        <h3 className="text-white font-heading text-base tracking-tight mb-4 flex items-center gap-2"><Flame size={16} className="text-[#A9D3FF]" /> Trending kinks</h3>
         <div className="flex flex-wrap gap-2">
-          {tags.length === 0 && <span className="text-[#6B7280] text-sm">Nothing trending yet.</span>}
+          {tags.length === 0 && <span className="text-[#8FA0BD] text-sm">Nothing trending yet.</span>}
           {tags.map((t) => (
-            <Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`} data-testid={`rail-tag-${t.tag}`} className="px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.07] text-[#F3F4F6] text-xs font-medium hover:bg-white/10 hover:border-[#0066FF]/40 transition-colors flex items-center gap-1">
-              #{t.tag}<span className="text-[#6B7280]">{t.count}</span>
+            <Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`} data-testid={`rail-tag-${t.tag}`} className="kv-chip">
+              #{t.tag}<span className="kv-chip-count">{t.count}</span>
             </Link>
           ))}
         </div>
@@ -209,7 +249,7 @@ export function RightRail() {
       <div className="kv-rail-panel overflow-hidden">
         <AdSlot />
       </div>
-      <p className="px-2 text-[11px] text-[#6B7280] leading-relaxed">
+      <p className="px-2 text-xs text-[#8FA0BD] leading-relaxed">
         <Link to="/about" data-testid="rail-about-link" className="kv-rail-link">KinkVault</Link> · a living archive of queer erotic history · 18+ only · all content is community-submitted.
       </p>
     </div>
@@ -235,7 +275,7 @@ function Header({ unread }) {
     <header data-testid="app-header" className="kv-header sticky top-0 z-50 safe-header flex items-center gap-3 px-3 sm:px-5">
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <button data-testid="mobile-menu-btn" type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="community-menu" onClick={() => drawer.current?.showModal()} className="kv-icon-button lg:hidden"><Menu size={22} /></button>
-        <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0">
+        <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0 lg:hidden">
           <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
           <span className="kv-wordmark">Kink<span>Vault</span></span>
         </Link>
@@ -248,10 +288,10 @@ function Header({ unread }) {
           <>
           <NotificationBell />
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label="Account menu" data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#0066FF]">
+            <DropdownMenuTrigger aria-label="Account menu" data-testid="account-menu-trigger" className="outline-none rounded-full focus:ring-2 focus:ring-[#8CC4FF]">
               <Avatar src={user.avatar_url} name={user.username} size={38} testid="account-avatar" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="bg-[#0F1117] border-white/10 text-[#F3F4F6] w-56 shadow-[0_12px_28px_rgba(0,0,0,0.6)]">
+            <DropdownMenuContent align="end" className="kv-sheet border-white/10 text-[#EEF3FC] w-56">
               <DropdownMenuItem asChild>
                 <Link to={`/u/${user.username}`} data-testid="menu-profile" className="cursor-pointer focus:bg-white/[0.06]"><User size={16} className="mr-2" /> Your Profile</Link>
               </DropdownMenuItem>
@@ -270,13 +310,13 @@ function Header({ unread }) {
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator className="bg-white/10" />
-              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-white/[0.06] text-[#E60023]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
+              <DropdownMenuItem data-testid="menu-logout" onClick={doLogout} className="cursor-pointer focus:bg-white/[0.06] text-[#FF7B97]"><LogOut size={16} className="mr-2" /> Log out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           </>
         ) : (
           <>
-            <Link to="/login" data-testid="header-login" className="px-4 py-2 rounded-lg text-[#F3F4F6] font-semibold hover:bg-white/[0.06] transition-colors text-sm">Log in</Link>
+            <Link to="/login" data-testid="header-login" className="kv-button">Log in</Link>
             <Link to="/register" data-testid="header-join" className="kv-button kv-button-primary">Join</Link>
           </>
         )}

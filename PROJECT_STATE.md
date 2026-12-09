@@ -1,5 +1,13 @@
 # KinkVault — project state
 
+## KV-010 Blue Vault theme (phase 1)
+
+The owner approved PRISM's blue direction and asked for it to be built and released. The Blue Vault theme re-skins the site shell, Home, Explore, Members, profiles, sign-in and the 18+ age gate: deep navy surfaces (#0A1020 page, #111B30 cards), #0066FF primary buttons with white text, ice and link blues for text, Instrument Serif display headings and Plus Jakarta Sans for the UI, and the blue aurora background. The remaining copper colours from the PR #32 design are gone from community.css, and the leather backgrounds are no longer used. Home gains a serif hero, four shortcut tiles (Members, Explore, For You, Stories) and the approved "Privacy by Design" card listing four true statements. A "Your privacy" panel re-uses the existing activity-status and phone-notification switches (same handlers and endpoints) and links to /settings. The mobile bottom bar is a floating glass pill: five tabs under 390px and six (adds Profile) from 390px up. Live backdrop blur is limited to the header, bottom bar and overlays; cards stay opaque at .92.
+
+No logic changed: auth, Google sign-in, the age-gate storage key, privacy, access controls, routes and API calls are unchanged. The approved Loader2 spinner (#0066FF, 30px) is unchanged and there are no skeleton loaders. Local production build compiled; the new tests/test_blue_vault_theme.py passed (7 tests) and all JavaScript tests passed. Local Chromium screenshots at 360, 390 and 1440 px covered Home, Explore, a post, a profile, Members, sign-in, the age gate and the signed-out redirects.
+
+Follow-up (phase 2, separate PR): about 178 hardcoded cyan uses in older pages (Chat, Upload, Stories, Admin, Settings), and PRISM's glass styling for the newer Settings pages. Lucas's iPhone Safari check (blurred bars, header flicker, tap sizes, serif rendering) is still pending.
+
 ## KV-022 member privacy controls
 
 The owner asked for real privacy controls from his mockups. Settings → Privacy & Visibility (route /settings, linked from your own profile) stores them on the member's MongoDB user document through the existing PUT /api/auth/profile path, under users.privacy plus the existing show_activity flag. The server rejects unknown keys and wrong types with 400. Missing fields keep today's behavior, so nothing changes until a member opts in.

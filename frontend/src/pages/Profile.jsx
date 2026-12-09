@@ -252,8 +252,11 @@ function ProfileContent({ username, user, setUser }) {
                   <Link to="/settings" data-testid="profile-settings-link" className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-4 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><SettingsIcon size={14} /> Settings</Link>
                   <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
                   {!profile.verified && <VerificationRequest />}
-                  <ActivityToggle user={user} setUser={setUser} />
-                  <PushToggle />
+                  <section className="kv-rail-panel kv-privacy-panel w-full max-w-md order-last" aria-labelledby="profile-privacy-title" data-testid="profile-privacy">
+                    <h3 id="profile-privacy-title" className="text-white">Your privacy</h3>
+                    <ActivityToggle user={user} setUser={setUser} />
+                    <PushToggle />
+                  </section>
                   <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
                   {(user.role === "admin" || user.role === "moderator") && (
                     <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
