@@ -1,5 +1,19 @@
 # KinkVault — project state
 
+## KV-022 member privacy controls
+
+The owner asked for real privacy controls from his mockups. Settings → Privacy & Visibility (route /settings, linked from your own profile) stores them on the member's MongoDB user document through the existing PUT /api/auth/profile path, under users.privacy plus the existing show_activity flag. The server rejects unknown keys and wrong types with 400. Missing fields keep today's behavior, so nothing changes until a member opts in.
+
+- Profile visibility (public, members only, followers only). Enforced in /users/{username} (non-allowed viewers get a restricted card with no bio, cover, song or post count), connections, reblogs, /media lists including search and gallery, /feed, the shared list serializer, and /media/{id}. The owner and staff always see everything. Follows need no approval, so followers only means anyone who follows. Blocking removes a follower.
+- Activity status. /presence and /members hide the online dot and last-seen from others and still show them to the member and staff.
+- Discoverability. Opted-out members are dropped from member search, the members directory, suggestions, /recommendations, related posts, For You, KSI and AI search, concept pages, home collections, the All posts feed ranking, and /media search or For You sorting. Their followers, staff and they themselves still find them. Browsing lists such as Explore recent are unchanged.
+- Incognito browsing. Saved and validated, and the helper identified_view_allowed is the gate for viewer lists. The app has no profile-view lists, who-viewed lists or view notifications today. watch_events are private to the viewer, so there is nothing else to suppress. Aggregate view counts still count.
+- Blur previews. A per-viewer display preference that blurs feed, grid and swipe-feed media until tapped. It changes no one's data.
+
+Production responses already carry Cache-Control private, no-store. The MongoDB package has no shared edge cache for /api/feed, /api/media or profiles. A generated-backend test checks that and each route's enforcement call. Media files on their unguessable storage URLs are not re-checked, and stories are not covered.
+
+Unit tests cover a stranger, a member, a follower, the owner and staff for every setting, plus defaults-unchanged and input validation. The full production build passed locally. Next, Lucas tests signed in with a second account.
+
 ## KV-001 releases and untitled-post backfill
 
 PR #39 is live at `7d3b2de8975381900b93e93a195fbe70d6ff1c36`. It adds automatic upload analysis and caption-grounded metadata. The production build and container rollout succeeded, the live revision matched, and homepage, health, feed and media returned 200. PR #37, the graphite and copper theme, was merged by the release script moments before the owner decided not to ship it. PR #40 reverted it to the identical tree of PR #39 and is live at `29e0561757c36a2b767e6cce30db6f7bd694e394`. The same smoke checks passed. A blue-forward redesign is being handled separately.
