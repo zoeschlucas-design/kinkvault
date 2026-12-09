@@ -875,6 +875,11 @@ def prepare(mongo_only=False):
         shutil.copyfile(ROOT / component, OUT / component)
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    # Untitled-post jobs share the background progress panel and its Stop button.
+    kind_map = 'titles: "data", thumbnails: "data" };'
+    if admin_text.count(kind_map) != 1:
+        raise RuntimeError("Admin job kind map changed")
+    admin_text = admin_text.replace(kind_map, 'titles: "data", thumbnails: "data", untitled: "data" };', 1)
     content_start = admin_text.index("function Content() {")
     progress = admin_text.index("      <BackfillProgress", content_start)
     admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n'
