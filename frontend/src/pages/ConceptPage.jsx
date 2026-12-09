@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, { mediaSrc } from "../lib/api";
 import MediaCard from "../components/MediaCard";
@@ -60,6 +60,17 @@ function ConceptContent({ cacheKey, conceptKey: key }) {
           </div>
           <p className="text-[#A1A1AA] text-sm mb-8">{data.count} items · understood by the Semantic Index{data.concept.synonyms?.length ? ` · also: ${data.concept.synonyms.slice(0, 6).join(", ")}` : ""}</p>
         </>
+      )}
+      {data.related?.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-6 -mt-4" data-testid="concept-related">
+          <span className="text-[#52525B] font-mono text-[10px] uppercase tracking-wider mr-1">Related:</span>
+          {data.related.map((r) => (
+            <Link key={r.key} to={"/c/" + r.key} title={r.relation === "related" ? r.shared + " shared posts" : r.relation}
+              className="text-[11px] text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2.5 py-1 rounded-full hover:bg-[rgb(0_102_255_/_0.20)]">
+              {r.relation === "broader" ? "↑ " : r.relation === "narrower" ? "↓ " : ""}{r.label}
+            </Link>
+          ))}
+        </div>
       )}
       {data.items.length ? (
         <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="concept-grid">
