@@ -21,6 +21,25 @@ TIMINGS = deque(maxlen=200)
 _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ksi")
 _VOCAB = {"at": 0.0, "value": None}
 VOCAB_SECS = 300
+# Query embeddings by normalized text. Memory only, never logged.
+_EMBED_CACHE = {}
+EMBED_TTL = 900
+EMBED_MAX = 1000
+
+
+def _embed_cached(workers_ai, query):
+    key = " ".join((query or "").lower().split())[:300]
+    now = time.time()
+    hit = _EMBED_CACHE.get(key)
+    if hit and now - hit[0] < EMBED_TTL:
+        return hit[1], True
+    vec = workers_ai.embed_text(query) if workers_ai.enabled() else []
+    if vec:
+        if len(_EMBED_CACHE) >= EMBED_MAX:
+            for old, _v in sorted(_EMBED_CACHE.items(), key=lambda kv: kv[1][0])[:EMBED_MAX // 10]:
+                _EMBED_CACHE.pop(old, None)
+        _EMBED_CACHE[key] = (now, vec)
+    return vec, False
 CONCEPT_ROWS = 800
 
 
@@ -46,6 +65,7 @@ class _KeywordIndex:
 
     def __init__(self):
         self.lock = threading.Lock()
+        self.refreshing = False
         self.built = 0.0
         self.tokens = {}
         self.docs = {}
@@ -69,10 +89,35 @@ class _KeywordIndex:
     def _ensure(self, sync_db):
         if self.docs and time.time() - self.built < self.REFRESH_SECS:
             return
+        if self.docs:
+            # Stale: rebuild in the background and keep serving the current index, so no
+            # search request pays for a full rebuild after the first one.
+            if not self.refreshing:
+                self.refreshing = True
+                threading.Thread(target=self._refresh, args=(sync_db,), daemon=True, name="ksi-keywords").start()
+            return
         with self.lock:
-            if self.docs and time.time() - self.built < self.REFRESH_SECS:
+            if self.docs:
                 return
             self._build(sync_db)
+
+    def _refresh(self, sync_db):
+        try:
+            with self.lock:
+                self._build(sync_db)
+        except Exception:
+            logger.warning("ksi_keyword_refresh_failed")
+        finally:
+            self.refreshing = False
+
+    def warm(self, sync_db):
+        """Build the index off the request path (called at startup)."""
+        def run():
+            try:
+                self._ensure(sync_db)
+            except Exception:
+                logger.warning("ksi_keyword_warm_failed")
+        threading.Thread(target=run, daemon=True, name="ksi-keywords-warm").start()
 
     def _build(self, sync_db):
         banned = set()
@@ -224,7 +269,7 @@ def _vector_hits(sync_db, qvec, blocked, staff, deep=False):
     return kept, ("v2" if use_v2 else "v1")
 
 
-def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=None):
+def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=None, timing=None):
     import workers_ai
     started = time.perf_counter()
     limit = max(1, min(int(limit or 20), 60))
@@ -234,12 +279,14 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         return [], []
     def _semantic():
         t0 = time.perf_counter()
-        vec = workers_ai.embed_text(query) if workers_ai.enabled() else []
+        vec, cached = _embed_cached(workers_ai, query)
         e_ms = _ms(t0)
         t1 = time.perf_counter()
         found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters))
+        cache_state["embed"] = 1 if cached else 0
         return found, name, e_ms, _ms(t1)
 
+    cache_state = {"embed": 0}
     semantic_job = _POOL.submit(_semantic)
     keyword_started = time.perf_counter()
     keyword_docs = 0
@@ -302,6 +349,9 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         embed_ms=embed_ms, vector_ms=vector_ms, keyword_ms=keyword_ms, concept_ms=concept_ms,
         rerank_ms=rerank_ms, total_ms=_ms(started), candidates=len(fused), returned=len(results),
         rerank=mode, index=index_name, keyword_docs=keyword_docs))
+    if isinstance(timing, dict):
+        timing.update({"embed": embed_ms, "vector": vector_ms, "keyword": keyword_ms, "concept": concept_ms,
+                       "rerank": rerank_ms, "ksi": _ms(started), "embedcache": cache_state["embed"]})
     return results, matched
 
 
