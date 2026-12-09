@@ -52,5 +52,59 @@ class BlueVaultThemeTest(unittest.TestCase):
         self.assertIn("blue_vault_shell(OUT)", build)
 
 
+# Blue Vault phase 2: leftover cyan on older pages.
+CYAN = re.compile(r"#00e5ff|#00c9e0|#7fe9ff|rgba\(\s*0,\s*229,\s*255|%2300e5ff|%2300c9e0", re.I)
+# Justified exceptions: user-selectable glow / announcement colour presets and their
+# defaults (the admin-chosen site glow), and the holiday confetti palettes.
+CYAN_ALLOWED = {
+    "lib/holidays.js": 2,            # New Year confetti palette + hexToRgb fallback (site glow)
+    "components/SiteTheme.jsx": 1,   # site glow default
+    "components/ThemeEditor.jsx": 2, # glow preset swatch + glow default
+    "pages/Admin.jsx": 1,            # announcement colour preset
+    "index.css": 2,                  # New Year / July 4 confetti SVG
+}
+
+
+class BlueVaultPhase2Test(unittest.TestCase):
+    def test_no_cyan_left_in_frontend_source(self):
+        found = {}
+        for path in sorted(SRC.rglob("*")):
+            if path.suffix not in (".js", ".jsx", ".ts", ".tsx", ".css", ".html"):
+                continue
+            hits = len(CYAN.findall(path.read_text(encoding="utf-8")))
+            if hits:
+                found[str(path.relative_to(SRC))] = hits
+        self.assertEqual(found, CYAN_ALLOWED)
+
+    def test_spinners_use_approved_blue(self):
+        for rel in ("pages/Auth.jsx", "components/ConnectionGuard.jsx", "pages/Concepts.jsx",
+                    "pages/Stories.jsx", "pages/Saved.jsx"):
+            text = (SRC / rel).read_text(encoding="utf-8")
+            for line in text.splitlines():
+                if "Loader2" in line and "animate-spin" in line and "text-[" in line:
+                    self.assertIn("#0066FF", line, rel)
+
+    def test_cyan_buttons_became_primary_with_white_text(self):
+        upload = (SRC / "pages/Upload.jsx").read_text(encoding="utf-8")
+        self.assertIn('data-testid="upload-submit"', upload)
+        button = upload[upload.index('data-testid="upload-submit"'):]
+        button = button[:button.index(">")]
+        self.assertIn("bg-[#0066FF]", button)
+        self.assertIn("text-white", button)
+
+
+class BottomNavClearanceTest(unittest.TestCase):
+    def test_bottom_nav_space_variable_and_pointer_events(self):
+        css = (SRC / "components/community.css").read_text(encoding="utf-8")
+        self.assertIn("--kv-bottom-nav-space: calc(var(--kv-bottom-nav-height) + var(--kv-bottom-nav-gap) + env(safe-area-inset-bottom, 0px))", css)
+        self.assertIn("main#main-content.safe-main-pb { padding-bottom: calc(var(--kv-bottom-nav-space) + 16px); }", css)
+        self.assertIn('[data-testid="backfill-progress-panel"]', css)
+        self.assertIn(".kv-mobile-nav { pointer-events: none; }", css)
+        self.assertIn(".kv-mobile-nav > * { pointer-events: auto; }", css)
+        layout = (SRC / "components/Layout.jsx").read_text(encoding="utf-8")
+        self.assertIn('id="main-content"', layout)
+        self.assertIn("safe-main-pb", layout)
+
+
 if __name__ == "__main__":
     unittest.main()

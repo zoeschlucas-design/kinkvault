@@ -30,7 +30,7 @@ function ConceptContent({ cacheKey, conceptKey: key }) {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useFeedCache(cacheKey, data?.items || [], true, { data });
 
-  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
+  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>;
   if (!data) return <div className="text-center py-32 text-[#52525B] font-mono text-sm" data-testid="concept-404">Concept not found.</div>;
 
   const hero = data.items[0];
@@ -44,7 +44,7 @@ function ConceptContent({ cacheKey, conceptKey: key }) {
           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/10" />
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 to-transparent" />
           <div className="relative h-full flex flex-col justify-end p-6 sm:p-8">
-            <span className="mb-2 w-fit text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/15 border border-[#00E5FF]/30 px-2 py-0.5 rounded-full">{data.concept.kind}</span>
+            <span className="mb-2 w-fit text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.15)] border border-[rgb(106_168_255_/_0.30)] px-2 py-0.5 rounded-full">{data.concept.kind}</span>
             <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white drop-shadow-lg">{data.concept.label}</h1>
             <p className="text-[#D4D4D8] text-sm mt-2 max-w-2xl">
               {data.count} item{data.count === 1 ? "" : "s"} · surfaced by the Semantic Index{data.concept.synonyms?.length ? ` · also: ${data.concept.synonyms.slice(0, 6).join(", ")}` : ""}
@@ -54,9 +54,9 @@ function ConceptContent({ cacheKey, conceptKey: key }) {
       ) : (
         <>
           <div className="flex items-center gap-3 mb-1">
-            <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#00E5FF]/12 border border-[#00E5FF]/25"><Hash size={20} className="text-[#00E5FF]" /></span>
+            <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[rgb(0_102_255_/_0.12)] border border-[rgb(106_168_255_/_0.25)]"><Hash size={20} className="text-[var(--kv-link)]" /></span>
             <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">{data.concept.label}</h1>
-            <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full">{data.concept.kind}</span>
+            <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2 py-0.5 rounded-full">{data.concept.kind}</span>
           </div>
           <p className="text-[#A1A1AA] text-sm mb-8">{data.count} items · understood by the Semantic Index{data.concept.synonyms?.length ? ` · also: ${data.concept.synonyms.slice(0, 6).join(", ")}` : ""}</p>
         </>

@@ -38,7 +38,7 @@ export const ArchiveRow = ({ m }) => (
         <span>@{m.author_username}</span>
         <span>{m.media_type}{m.is_set ? ` · ${m.asset_count} items` : ""}</span>
         <span>{m.likes_count || 0} likes</span>
-        {m.tags?.slice(0, 3).map((t) => <span key={t} className="text-[#00E5FF]">#{t}</span>)}
+        {m.tags?.slice(0, 3).map((t) => <span key={t} className="text-[var(--kv-link)]">#{t}</span>)}
       </p>
     </div>
     <SaveButton item={m} variant="inline" />

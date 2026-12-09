@@ -49,7 +49,7 @@ export default function StoryReader() {
     catch (err) { toast.error(formatApiError(err.response?.data?.detail)); }
   };
 
-  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={32} /></div>;
+  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
   if (!story) return null;
 
   const canManage = user && (user.id === story.author_id || user.role === "admin" || user.role === "moderator");
@@ -70,25 +70,25 @@ export default function StoryReader() {
       )}
 
       <div className="flex items-center gap-2 mb-3">
-        <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#00E5FF]/12 border border-[#00E5FF]/25">
-          <BookOpen size={20} className="text-[#00E5FF]" />
+        <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[rgb(0_102_255_/_0.12)] border border-[rgb(106_168_255_/_0.25)]">
+          <BookOpen size={20} className="text-[var(--kv-link)]" />
         </span>
         {story.category && (
-          <span className="text-[10px] font-mono uppercase tracking-wider text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2.5 py-1 rounded-full">{story.category}</span>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2.5 py-1 rounded-full">{story.category}</span>
         )}
       </div>
 
       <h1 data-testid="story-title" className="font-heading text-3xl sm:text-4xl uppercase tracking-tight text-white leading-tight">{story.title}</h1>
 
       <div className="flex flex-wrap items-center gap-4 mt-4 text-[#8A8D91] font-mono text-xs">
-        <Link to={`/u/${story.author_username}`} className="text-[#00E5FF] hover:underline flex items-center gap-1">@{story.author_username}<VerifiedBadge show={story.author_verified} size={13} testId="story-author-verified" /></Link>
+        <Link to={`/u/${story.author_username}`} className="text-[var(--kv-link)] hover:underline flex items-center gap-1">@{story.author_username}<VerifiedBadge show={story.author_verified} size={13} testId="story-author-verified" /></Link>
         <span className="flex items-center gap-1"><Clock size={13} /> {story.reading_minutes} min read</span>
         <span className="flex items-center gap-1"><Eye size={13} /> {story.views} views</span>
         <span>{story.word_count} words</span>
       </div>
 
       {story.summary && (
-        <p className="text-[#B0B3B8] text-base italic mt-5 border-l-2 border-[#00E5FF]/40 pl-4 leading-relaxed">{story.summary}</p>
+        <p className="text-[#B0B3B8] text-base italic mt-5 border-l-2 border-[rgb(106_168_255_/_0.40)] pl-4 leading-relaxed">{story.summary}</p>
       )}
 
       {story.tags?.length > 0 && (

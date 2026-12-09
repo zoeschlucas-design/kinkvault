@@ -124,7 +124,7 @@ function InsightsPanel() {
         <StatCard label="Banned" value={d.moderation.banned_users} icon={Ban} explain="Restricted accounts." sub="restricted" />
       </div>
       <TrendChart title="Signups & Uploads — last 14 days" data={growthSeries} testid="insights-growth-chart"
-        series={[{ key: "signups", color: "#00E5FF", label: "Signups" }, { key: "uploads", color: "#0066FF", label: "Uploads" }]} unit="" line />
+        series={[{ key: "signups", color: "#6AA8FF", label: "Signups" }, { key: "uploads", color: "#0066FF", label: "Uploads" }]} unit="" line />
 
       <SectionHead title="Leaderboards" hint="your most-loved creators & posts" />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -148,7 +148,7 @@ function InsightsPanel() {
             {d.top_media.map((m, i) => (
               <Link to={`/media/${m.id}`} key={m.id} className="flex items-center gap-3 group">
                 <span className="w-5 text-[#0066FF] font-heading text-sm">{i + 1}</span>
-                <span className="flex-1 truncate text-white text-sm group-hover:text-[#00E5FF] transition-colors">{m.title}</span>
+                <span className="flex-1 truncate text-white text-sm group-hover:text-[var(--kv-link)] transition-colors">{m.title}</span>
                 <span className="font-mono text-[11px] text-[#52525B]">{m.likes.toLocaleString()} likes · {m.views.toLocaleString()} views</span>
               </Link>
             ))}
@@ -780,7 +780,7 @@ function BackfillProgress({ jobs, onStop }) {
 function barColor(p) {
   if (p >= 90) return "#ff3b5c";
   if (p >= 70) return "#f0a020";
-  return "#00E5FF";
+  return "#6AA8FF";
 }
 
 function fmtUptime(s) {
@@ -807,7 +807,7 @@ function healthStatus(p) {
   const v = p || 0;
   if (v >= 90) return { word: "Critical", color: "#ff3b5c" };
   if (v >= 75) return { word: "High", color: "#F1A817" };
-  if (v >= 50) return { word: "Busy", color: "#00E5FF" };
+  if (v >= 50) return { word: "Busy", color: "#6AA8FF" };
   return { word: "Healthy", color: "#31A24C" };
 }
 
@@ -888,7 +888,7 @@ function AnnouncementEditor() {
   return (
     <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="announcement-editor">
       <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2"><Megaphone size={18} className="text-[#00E5FF]" />
+        <div className="flex items-center gap-2"><Megaphone size={18} className="text-[var(--kv-link)]" />
           <span className="text-white font-heading uppercase tracking-widest text-xs">Announcement bar</span></div>
         <button data-testid="announce-toggle" onClick={() => setCfg((c) => ({ ...c, enabled: !c.enabled }))}
           className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${cfg.enabled ? "bg-[#31A24C]" : "bg-[#1C1C1F]"}`}>
@@ -898,7 +898,7 @@ function AnnouncementEditor() {
       <p className="text-[#52525B] text-[11px] mb-3">A scrolling message pinned to the very top of every page. Toggle on to show it site-wide.</p>
       <input data-testid="announce-text" value={cfg.text} maxLength={400} onChange={(e) => setCfg((c) => ({ ...c, text: e.target.value }))}
         placeholder="e.g. New leather archive drop this weekend · 18+ only · be respectful"
-        className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 rounded-lg focus:outline-none focus:border-[#00E5FF] mb-3" />
+        className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 rounded-lg focus:outline-none focus:border-[var(--kv-focus)] mb-3" />
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
           <span className="text-[#52525B] text-[10px] font-mono uppercase">Color</span>
@@ -908,11 +908,11 @@ function AnnouncementEditor() {
           ))}
         </div>
         <label className="flex items-center gap-2 text-[#52525B] text-[10px] font-mono uppercase">Speed
-          <input data-testid="announce-speed" type="range" min={5} max={120} value={cfg.speed} onChange={(e) => setCfg((c) => ({ ...c, speed: Number(e.target.value) }))} className="w-28 accent-[#00E5FF]" />
+          <input data-testid="announce-speed" type="range" min={5} max={120} value={cfg.speed} onChange={(e) => setCfg((c) => ({ ...c, speed: Number(e.target.value) }))} className="w-28 accent-[var(--kv-link)]" />
           <span className="text-[#A1A1AA]">{cfg.speed}s</span>
         </label>
         <button data-testid="announce-save" onClick={save} disabled={saving}
-          className="ml-auto inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40">
+          className="ml-auto inline-flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#0052D6] transition-colors disabled:opacity-40">
           {saving ? <Loader2 className="animate-spin" size={13} /> : <Check size={13} />} Save
         </button>
       </div>
@@ -1034,7 +1034,7 @@ function SystemPanel() {
           </div>
           <p className="text-[#A1A1AA] text-sm mt-1">{verdict}</p>
           <p className="text-[#52525B] text-[11px] font-mono mt-1.5 flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" /> Live · server <span data-testid="system-host" className="text-[#00E5FF]">{s.host}</span> · up {fmtUptime(s.uptime_seconds)} · media cache {s.app_cache_mb ?? 0} MB
+            <span className="w-1.5 h-1.5 rounded-full bg-[#0066FF] animate-pulse" /> Live · server <span data-testid="system-host" className="text-[var(--kv-link)]">{s.host}</span> · up {fmtUptime(s.uptime_seconds)} · media cache {s.app_cache_mb ?? 0} MB
           </p>
           <button data-testid="clear-cache-btn" onClick={clearCache} disabled={clearing} className="mt-3 flex items-center gap-2 text-xs font-semibold px-4 py-2 rounded-full border border-white/10 text-white hover:border-[#0066FF] disabled:opacity-50">
             {clearing ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />} Clear local cache
@@ -1083,7 +1083,7 @@ function SystemPanel() {
       <SectionHead title="Trends" hint="last ~2 minutes · each point is a 4-second sample" />
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <TrendChart title="CPU & Memory %" data={hist} testid="sys-chart-cpumem"
-          series={[{ key: "cpu", color: "#00E5FF", label: "CPU %" }, { key: "mem", color: "#0066FF", label: "Mem %" }]}
+          series={[{ key: "cpu", color: "#6AA8FF", label: "CPU %" }, { key: "mem", color: "#0066FF", label: "Mem %" }]}
           domain={[0, 100]} unit="%" />
         <TrendChart title="Network I/O" data={hist} testid="sys-chart-net"
           series={[{ key: "net", color: "#31A24C", label: "MB/s" }]} unit=" MB/s" />
@@ -1154,7 +1154,7 @@ function SystemPanel() {
             <span className="text-[#52525B] text-[11px] font-mono">where the processor spends its cycles</span>
           </div>
           <div className="flex h-3 rounded-full overflow-hidden bg-[#141414] mb-3">
-            {[["user", "#00E5FF"], ["system", "#0066FF"], ["iowait", "#F1A817"], ["idle", "#1C1C1F"]].map(([k, c]) => (
+            {[["user", "#6AA8FF"], ["system", "#0066FF"], ["iowait", "#F1A817"], ["idle", "#1C1C1F"]].map(([k, c]) => (
               (s.cpu_times[k] || 0) > 0 && <div key={k} style={{ width: `${s.cpu_times[k]}%`, background: c }} title={`${k} ${s.cpu_times[k]}%`} />
             ))}
           </div>
@@ -1288,7 +1288,7 @@ function R2MigrateCard() {
   return (
     <div className="bg-[#0A0A0A] border border-white/5 rounded-2xl p-5 space-y-5" data-testid="r2-migrate-card">
       <div>
-        <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2 mb-3"><HardDrive size={15} className="text-[#00E5FF]" /> Cloudflare R2 Storage Health</span>
+        <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2 mb-3"><HardDrive size={15} className="text-[var(--kv-link)]" /> Cloudflare R2 Storage Health</span>
         <div className="grid grid-cols-2 gap-4" data-testid="r2-health">
           <div className="bg-[#141414] rounded-xl p-4">
             <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B]">Objects in bucket</p>
@@ -1305,16 +1305,16 @@ function R2MigrateCard() {
 
       <div>
         <div className="flex items-center justify-between mb-1">
-          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><HardDrive size={14} className="text-[#00E5FF]" /> CDN Cache Headers</span>
+          <span className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2"><HardDrive size={14} className="text-[var(--kv-link)]" /> CDN Cache Headers</span>
           <button data-testid="r2-cache-btn" onClick={startCache} disabled={cache?.running}
-            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#00E5FF] text-[#00E5FF] hover:bg-[#00E5FF] hover:text-black transition-colors disabled:opacity-50 rounded-lg">
+            className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[var(--kv-link)] text-[var(--kv-link)] hover:bg-[#0066FF] hover:text-white transition-colors disabled:opacity-50 rounded-lg">
             {cache?.running ? <Loader2 size={13} className="animate-spin" /> : <HardDrive size={13} />}{cache?.running ? "Applying…" : "Apply Cache Headers"}
           </button>
         </div>
         <p className="font-mono text-[10px] text-[#52525B] mb-1">Stamps a 1-year immutable cache header on existing files so Cloudflare serves repeat views from the edge. Run once.</p>
         {cache && (cache.total > 0 || cache.running || cache.done) && (
           <>
-            <div className="h-2 bg-[#141414] rounded-full overflow-hidden my-2"><div className="h-full bg-[#00E5FF] rounded-full transition-all duration-500" style={{ width: `${cpct}%` }} /></div>
+            <div className="h-2 bg-[#141414] rounded-full overflow-hidden my-2"><div className="h-full bg-[#0066FF] rounded-full transition-all duration-500" style={{ width: `${cpct}%` }} /></div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[#A1A1AA]" data-testid="r2-cache-status">
               <span>{cpct}%</span><span className="text-[#31A24C]">updated {cache.updated}</span>
               {cache.failed > 0 && <span className="text-[#FF2A5F]">failed {cache.failed}</span>}<span className="text-[#52525B]">of {cache.total}</span>
@@ -1586,7 +1586,7 @@ function KsiPanel() {
     }
   };
 
-  const stateColor = { CONFIRMED: "#31A24C", PROBABLE: "#00E5FF", POSSIBLE: "#F1A817", UNKNOWN: "#8A8D91", CONTRADICTED: "#E60023" };
+  const stateColor = { CONFIRMED: "#31A24C", PROBABLE: "#6AA8FF", POSSIBLE: "#F1A817", UNKNOWN: "#8A8D91", CONTRADICTED: "#E60023" };
   const S = ({ label, value, color }) => (
     <div className="bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3">
       <p className="text-white font-heading text-2xl leading-none" style={{ color: color || "#fff" }}>{value}</p>
@@ -1597,9 +1597,9 @@ function KsiPanel() {
   return (
     <div className="max-w-[1000px]" data-testid="ksi-panel">
       <div className="flex items-center gap-3 mb-2">
-        <Network className="text-[#00E5FF]" size={24} />
+        <Network className="text-[var(--kv-link)]" size={24} />
         <h2 className="font-heading text-2xl uppercase tracking-tight text-white">KinkVault Semantic Index</h2>
-        <span className="text-[10px] font-mono uppercase tracking-widest text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full">phase 4 · learning</span>
+        <span className="text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2 py-0.5 rounded-full">phase 4 · learning</span>
       </div>
       <p className="text-[#A1A1AA] text-sm mb-5">Evidence-weighted concepts with confidence, roles and contradictions — every tag is explainable ("Why was this tagged?"). The index also <span className="text-white">discovers new concepts</span> it sees in your media: frequent, confident ones are added automatically, the rest wait for your approval below.</p>
 
@@ -1608,18 +1608,18 @@ function KsiPanel() {
           <S label="Media total" value={stats.media_total} />
           <S label="KSI indexed" value={stats.ksi_indexed} color="#31A24C" />
           <S label="Needs review" value={stats.ksi_needs_review} color="#F1A817" />
-          <S label="Ontology concepts" value={stats.ontology_concepts} color="#00E5FF" />
+          <S label="Ontology concepts" value={stats.ontology_concepts} color="#6AA8FF" />
           <S label="New suggestions" value={stats.pending_suggestions ?? 0} color="#A855F7" />
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <button data-testid="ksi-run-btn" onClick={run} disabled={running || progress?.running}
-          className="flex items-center gap-2 bg-[#141414] border border-[#00E5FF]/40 text-[#00E5FF] font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00E5FF]/10 transition-colors disabled:opacity-50">
+          className="flex items-center gap-2 bg-[#141414] border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[rgb(0_102_255_/_0.10)] transition-colors disabled:opacity-50">
           {running ? <Loader2 size={16} className="animate-spin" /> : <Network size={16} />} Index sample (200)
         </button>
         <button data-testid="ksi-run-all-btn" onClick={runAll} disabled={progress?.running}
-          className="flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50">
+          className="flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-5 py-3 rounded-xl hover:bg-[#0052D6] transition-colors disabled:opacity-50">
           <Network size={16} /> Index new items
         </button>
         <button data-testid="ksi-rescan-btn" onClick={rescanAll} disabled={progress?.running}
@@ -1645,8 +1645,8 @@ function KsiPanel() {
       <form onSubmit={doSearch} className="flex gap-2 mb-6" data-testid="ksi-search-form">
         <input data-testid="ksi-search-input" value={query} onChange={(e) => setQuery(e.target.value)}
           placeholder="Shadow semantic search — e.g. 'rubber boots in an industrial setting'"
-          className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-2.5 rounded-xl text-sm focus:outline-none focus:border-[#00E5FF] placeholder:text-[#52525B]" />
-        <button type="submit" disabled={searching} className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#00E5FF]/40 text-[#00E5FF] hover:bg-[#00E5FF]/10 text-sm font-semibold disabled:opacity-50">
+          className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-2.5 rounded-xl text-sm focus:outline-none focus:border-[var(--kv-focus)] placeholder:text-[#52525B]" />
+        <button type="submit" disabled={searching} className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.10)] text-sm font-semibold disabled:opacity-50">
           {searching ? <Loader2 size={15} className="animate-spin" /> : <BarChart3 size={15} />} Search
         </button>
       </form>
@@ -1655,7 +1655,7 @@ function KsiPanel() {
           <p className="text-[#52525B] text-[11px] font-mono mb-2">expanded concepts: {results.expanded_concepts.join(", ") || "none"} · {results.count} results (shadow, not production)</p>
           {results.results.map((r) => (
             <div key={r.media_id} className="flex items-center gap-2 py-1.5 border-b border-white/[0.04] last:border-0">
-              <span className="text-[#00E5FF] font-mono text-xs w-12">{r.score}</span>
+              <span className="text-[var(--kv-link)] font-mono text-xs w-12">{r.score}</span>
               <span className="text-white text-sm truncate flex-1">{r.title || "Untitled"}</span>
               <span className="text-[#52525B] text-[10px] font-mono">{r.matched_concepts.map((c) => c.key).join(",")}</span>
             </div>
@@ -1704,14 +1704,14 @@ function KsiPanel() {
 
       <form onSubmit={addConcept} className="flex flex-wrap gap-2 mb-6 items-end bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-ontology-form">
         <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Concept key</label>
-          <input data-testid="ksi-oc-key" value={nc.key} onChange={(e) => setNc({ ...nc, key: e.target.value })} placeholder="neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[#00E5FF]" /></div>
+          <input data-testid="ksi-oc-key" value={nc.key} onChange={(e) => setNc({ ...nc, key: e.target.value })} placeholder="neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[var(--kv-focus)]" /></div>
         <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Label</label>
-          <input value={nc.label} onChange={(e) => setNc({ ...nc, label: e.target.value })} placeholder="Neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[#00E5FF]" /></div>
+          <input value={nc.label} onChange={(e) => setNc({ ...nc, label: e.target.value })} placeholder="Neoprene" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-32 focus:outline-none focus:border-[var(--kv-focus)]" /></div>
         <div className="flex flex-col"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Kind</label>
-          <input value={nc.kind} onChange={(e) => setNc({ ...nc, kind: e.target.value })} placeholder="material" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-28 focus:outline-none focus:border-[#00E5FF]" /></div>
+          <input value={nc.kind} onChange={(e) => setNc({ ...nc, kind: e.target.value })} placeholder="material" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm w-28 focus:outline-none focus:border-[var(--kv-focus)]" /></div>
         <div className="flex flex-col flex-1 min-w-[160px]"><label className="text-[#52525B] text-[10px] font-mono uppercase mb-1">Synonyms (comma)</label>
-          <input value={nc.synonyms} onChange={(e) => setNc({ ...nc, synonyms: e.target.value })} placeholder="wetsuit, scuba" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[#00E5FF]" /></div>
-        <button type="submit" data-testid="ksi-oc-add" className="px-4 py-2 rounded-lg bg-[#00E5FF] text-black text-sm font-semibold hover:bg-[#00c9e0]">Add concept</button>
+          <input value={nc.synonyms} onChange={(e) => setNc({ ...nc, synonyms: e.target.value })} placeholder="wetsuit, scuba" className="bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-[var(--kv-focus)]" /></div>
+        <button type="submit" data-testid="ksi-oc-add" className="px-4 py-2 rounded-lg bg-[#0066FF] text-white text-sm font-semibold hover:bg-[#0052D6]">Add concept</button>
       </form>
 
       <div className="grid md:grid-cols-2 gap-5">
@@ -1726,7 +1726,7 @@ function KsiPanel() {
             {review.length === 0 && <p className="text-[#52525B] text-xs font-mono">Nothing queued.</p>}
             {review.map((r) => (
               <button key={r.media_id} data-testid={`ksi-review-${r.media_id}`} onClick={() => inspect(r.media_id)}
-                className="text-left bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3 hover:border-[#00E5FF] transition-colors">
+                className="text-left bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-3 hover:border-[var(--kv-link)] transition-colors">
                 <p className="text-white text-sm truncate">{r.title || "Untitled"} <span className="text-[#52525B] font-mono text-[10px]">({r.media_type})</span></p>
                 {(r.reasons || []).map((x, i) => <p key={i} className="text-[#F1A817] text-[11px]">• {x}</p>)}
               </button>
@@ -1735,9 +1735,9 @@ function KsiPanel() {
         </div>
 
         <div>
-          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><BarChart3 size={15} className="text-[#00E5FF]" /> Why was this tagged?</h3>
+          <h3 className="text-white font-heading uppercase tracking-tight text-sm mb-3 flex items-center gap-2"><BarChart3 size={15} className="text-[var(--kv-link)]" /> Why was this tagged?</h3>
           {!detail && <p className="text-[#52525B] text-xs font-mono">Select a review item to inspect its evidence.</p>}
-          {detail?.loading && <Loader2 className="animate-spin text-[#00E5FF]" size={20} />}
+          {detail?.loading && <Loader2 className="animate-spin text-[#0066FF]" size={20} />}
           {detail && !detail.loading && (
             <div className="bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-4" data-testid="ksi-detail">
               <p className="text-white text-sm font-semibold mb-1">{detail.media?.title}</p>
@@ -1935,7 +1935,7 @@ function DiscordImportPanel() {
         <MessageCircle className="text-[#5865F2]" size={24} />
         <h2 className="font-heading text-2xl uppercase tracking-tight text-white">Discord importer</h2>
       </div>
-      <p className="text-[#A1A1AA] text-sm mb-6">Pull a channel's <span className="text-white">entire attachment history</span>. Documents (.txt/.pdf/.docx) are AI-scanned into <span className="text-[#00E5FF]">Stories</span>; images &amp; videos go to the <span className="text-[#0066FF]">Media library</span>. The bot token is stored securely on the server.</p>
+      <p className="text-[#A1A1AA] text-sm mb-6">Pull a channel's <span className="text-white">entire attachment history</span>. Documents (.txt/.pdf/.docx) are AI-scanned into <span className="text-[var(--kv-link)]">Stories</span>; images &amp; videos go to the <span className="text-[#0066FF]">Media library</span>. The bot token is stored securely on the server.</p>
 
       {!configured && (
         <div className="flex items-center gap-2 bg-[#E60023]/10 border border-[#E60023]/30 text-[#E60023] rounded-xl px-4 py-3 mb-5 text-sm" data-testid="discord-not-configured">
@@ -1980,7 +1980,7 @@ function DiscordImportPanel() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat icon={Archive} label="Scanned" value={job.scanned} color="#8A8D91" />
-            <Stat icon={BookOpen} label="Stories" value={job.stories} color="#00E5FF" />
+            <Stat icon={BookOpen} label="Stories" value={job.stories} color="#6AA8FF" />
             <Stat icon={Film} label="Media" value={job.media} color="#0066FF" />
             <Stat icon={Shield} label="Blocked" value={job.stories_blocked} color="#E60023" />
             <Stat icon={AlertTriangle} label="Skipped" value={job.skipped} color="#F1A817" />
@@ -2093,21 +2093,21 @@ function UpscalePanel() {
           blurb="2x Lanczos + sharpen on every photo in the library, replacing each in place. Free & on-server."
           data={imgBulk} onStart={startImgBulk} onCancel={cancelImgBulk} />
         <BulkUpscaleCard
-          testid="bulk-video" icon={<Film size={18} className="text-[#00E5FF]" />}
-          title={`Upscale all videos (${target})`} accent="#00E5FF"
+          testid="bulk-video" icon={<Film size={18} className="text-[var(--kv-link)]" />}
+          title={`Upscale all videos (${target})`} accent="#6AA8FF"
           blurb="Re-encodes every lower-res video up to the chosen height (set it below), replacing each in place. Slow & CPU-heavy."
           data={vidBulk} onStart={startVidBulk} onCancel={cancelVidBulk} />
       </div>
 
       <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5">
         <div className="flex items-center gap-2 mb-2">
-          <Wand2 size={18} className="text-[#00E5FF]" />
+          <Wand2 size={18} className="text-[var(--kv-link)]" />
           <span className="text-white font-heading uppercase tracking-widest text-xs">Video upscaler</span>
         </div>
         <p className="text-[#52525B] text-xs mb-4">Sharpens & enlarges a video (Lanczos + smart sharpen) on the server. Handles large files (up to ~5&nbsp;GB), runs in the background, and saves the result as a <span className="text-[#A1A1AA]">new post</span> so your original stays untouched.</p>
 
         <div className="flex gap-2 mb-3">
-          <input data-testid="upscale-search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} placeholder="Search your videos by title / uploader / tag" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 rounded-lg focus:outline-none focus:border-[#00E5FF]" />
+          <input data-testid="upscale-search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} placeholder="Search your videos by title / uploader / tag" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 rounded-lg focus:outline-none focus:border-[var(--kv-focus)]" />
           <button data-testid="upscale-search-btn" onClick={search} className="bg-[#141414] border border-[#1C1C1F] text-[#A1A1AA] hover:text-white px-4 rounded-lg text-sm">Search</button>
         </div>
 
@@ -2115,7 +2115,7 @@ function UpscalePanel() {
           <div className="max-h-52 overflow-y-auto custom-scrollbar grid grid-cols-2 md:grid-cols-3 gap-2 mb-4" data-testid="upscale-results">
             {results.map((m) => (
               <button key={m.id} data-testid={`upscale-pick-${m.id}`} onClick={() => setSelected(m)}
-                className={`text-left rounded-lg overflow-hidden border transition-colors ${selected?.id === m.id ? "border-[#00E5FF]" : "border-[#1C1C1F] hover:border-[#2A2A2E]"}`}>
+                className={`text-left rounded-lg overflow-hidden border transition-colors ${selected?.id === m.id ? "border-[var(--kv-link)]" : "border-[#1C1C1F] hover:border-[#2A2A2E]"}`}>
                 <div className="aspect-video bg-black relative">
                   {m.thumb_url && <img src={m.thumb_url} alt="" className="w-full h-full object-cover" />}
                   <span className="absolute top-1 left-1 bg-black/70 rounded px-1"><Film size={10} className="text-white" /></span>
@@ -2130,13 +2130,13 @@ function UpscalePanel() {
           <div className="flex items-center gap-1.5">
             {Object.keys({ "720p": 0, "1080p": 0, "1440p": 0, "2160p": 0 }).map((t) => (
               <button key={t} data-testid={`upscale-target-${t}`} onClick={() => setTarget(t)}
-                className={`px-3 py-1.5 rounded-md text-[11px] font-heading uppercase tracking-wider transition-colors ${target === t ? "bg-[#00E5FF] text-black" : "bg-[#141414] text-[#A1A1AA] hover:text-white"}`}>
+                className={`px-3 py-1.5 rounded-md text-[11px] font-heading uppercase tracking-wider transition-colors ${target === t ? "bg-[#0066FF] text-white" : "bg-[#141414] text-[#A1A1AA] hover:text-white"}`}>
                 {t === "2160p" ? "4K" : t}
               </button>
             ))}
           </div>
           <button data-testid="upscale-start" onClick={start} disabled={!selected || busy || starting}
-            className="ml-auto inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40">
+            className="ml-auto inline-flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#0052D6] transition-colors disabled:opacity-40">
             {starting ? <Loader2 className="animate-spin" size={13} /> : <Wand2 size={13} />}
             {busy ? "Busy…" : selected ? `Upscale “${(selected.title || "video").slice(0, 20)}”` : "Pick a video"}
           </button>
@@ -2151,13 +2151,13 @@ function UpscalePanel() {
               const active = ACTIVE.includes(j.status);
               return (
                 <div key={j.id} data-testid={`upscale-job-${j.id}`} className="flex items-center gap-3 bg-[#141414] rounded-lg px-3 py-2">
-                  {active ? <Loader2 size={15} className="animate-spin text-[#00E5FF]" /> : j.status === "completed" ? <Check size={15} className="text-[#3fb950]" /> : <Clock size={15} className="text-[#e57373]" />}
+                  {active ? <Loader2 size={15} className="animate-spin text-[#0066FF]" /> : j.status === "completed" ? <Check size={15} className="text-[#3fb950]" /> : <Clock size={15} className="text-[#e57373]" />}
                   <div className="min-w-0 flex-1">
                     <div className="text-white text-sm truncate">{j.source_title} <span className="text-[#52525B] text-[11px]">→ {j.target === "2160p" ? "4K" : j.target}</span></div>
                     <div className="text-[11px] font-mono text-[#A1A1AA]">{LABELS[j.status] || j.status}{j.output_size ? ` · ${fmtBytes(j.output_size)}` : ""}{j.error ? ` · ${j.error}` : ""}</div>
                   </div>
                   {j.status === "completed" && j.new_media_id && (
-                    <a href={`/media/${j.new_media_id}`} className="text-[#00E5FF] hover:text-white text-[11px] font-semibold whitespace-nowrap">View</a>
+                    <a href={`/media/${j.new_media_id}`} className="text-[var(--kv-link)] hover:text-white text-[11px] font-semibold whitespace-nowrap">View</a>
                   )}
                   {active && (
                     <button data-testid={`upscale-cancel-${j.id}`} onClick={() => cancel(j.id)} className="text-[#e5484d] hover:text-[#ff6b6b]"><StopCircle size={16} /></button>
@@ -2206,14 +2206,14 @@ function CompressionCard() {
     <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="admin-compress-card">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Archive size={18} className="text-[#00E5FF]" />
+          <Archive size={18} className="text-[var(--kv-link)]" />
           <span className="text-white font-heading uppercase tracking-widest text-xs">Storage compression</span>
         </div>
         <button
           data-testid="compress-start"
           onClick={start}
           disabled={starting || job.running || library.pending === 0}
-          className="inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#00c9e0] transition-colors disabled:opacity-40"
+          className="inline-flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] px-4 py-2 rounded-lg hover:bg-[#0052D6] transition-colors disabled:opacity-40"
         >
           {job.running ? <><Loader2 className="animate-spin" size={13} /> Running</> : library.pending === 0 ? <><Check size={13} /> All done</> : <><Archive size={13} /> Compress library</>}
         </button>
@@ -2229,11 +2229,11 @@ function CompressionCard() {
       {job.running && (
         <div data-testid="compress-progress">
           <div className="flex items-center justify-between mb-1.5 text-[11px] font-mono">
-            <span className="text-[#00E5FF]">Compressing {job.done}/{job.total}</span>
+            <span className="text-[var(--kv-link)]">Compressing {job.done}/{job.total}</span>
             <span className="text-[#52525B]">saved {fmtBytes(job.saved_bytes)} this run</span>
           </div>
           <div className="h-2 bg-[#141414] rounded-full overflow-hidden">
-            <div className="h-full bg-[#00E5FF] rounded-full transition-all duration-500 shadow-[0_0_10px_#00E5FF]" style={{ width: `${pct}%` }} />
+            <div className="h-full bg-[#0066FF] rounded-full transition-all duration-500 shadow-[0_0_10px_var(--kv-primary)]" style={{ width: `${pct}%` }} />
           </div>
         </div>
       )}

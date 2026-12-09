@@ -21,7 +21,7 @@ export const ThemeEditor = () => {
 
   return (
     <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-2xl p-5" data-testid="theme-editor">
-      <p className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2 mb-4"><Palette size={15} className="text-[#00E5FF]" /> Glow &amp; Holiday Theme</p>
+      <p className="text-white font-heading uppercase tracking-widest text-xs flex items-center gap-2 mb-4"><Palette size={15} className="text-[var(--kv-link)]" /> Glow &amp; Holiday Theme</p>
       <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B] mb-2">Glow colour (screen + cards)</p>
       <div className="flex flex-wrap items-center gap-2 mb-5">
         {PRESETS.map((c) => (
@@ -35,7 +35,7 @@ export const ThemeEditor = () => {
       </div>
       <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B] mb-2">Glow brightness · {cfg.glow_intensity}%</p>
       <input data-testid="glow-intensity-slider" type="range" min="0" max="150" step="5" value={cfg.glow_intensity}
-        onChange={(e) => preview({ ...cfg, glow_intensity: Number(e.target.value) })} className="w-full sm:w-72 mb-5 accent-[#00E5FF]" />
+        onChange={(e) => preview({ ...cfg, glow_intensity: Number(e.target.value) })} className="w-full sm:w-72 mb-5 accent-[var(--kv-link)]" />
       <p className="font-mono text-[10px] uppercase tracking-wider text-[#52525B] mb-2">Animated holiday background (main pages)</p>
       <select data-testid="holiday-select" value={cfg.holiday} onChange={(e) => preview({ ...cfg, holiday: e.target.value })}
         className="bg-[#141414] border border-white/10 rounded-lg px-3 py-2 text-sm text-white mb-1 w-full sm:w-auto">
@@ -51,17 +51,17 @@ export const ThemeEditor = () => {
           </select>
         </label>
         <label className="flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer">
-          <input data-testid="greeting-toggle" type="checkbox" checked={cfg.greeting} onChange={(e) => preview({ ...cfg, greeting: e.target.checked })} className="accent-[#00E5FF]" />
+          <input data-testid="greeting-toggle" type="checkbox" checked={cfg.greeting} onChange={(e) => preview({ ...cfg, greeting: e.target.checked })} className="accent-[var(--kv-link)]" />
           Holiday greeting in announcement bar
         </label>
         <label className="flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer">
-          <input data-testid="grain-toggle" type="checkbox" checked={cfg.grain} onChange={(e) => preview({ ...cfg, grain: e.target.checked })} className="accent-[#00E5FF]" />
+          <input data-testid="grain-toggle" type="checkbox" checked={cfg.grain} onChange={(e) => preview({ ...cfg, grain: e.target.checked })} className="accent-[var(--kv-link)]" />
           Film grain overlay
         </label>
       </div>
       <p className="font-mono text-[10px] text-[#52525B] mb-4">Changes preview instantly on your screen; save to apply for everyone.</p>
       <button data-testid="theme-save-btn" onClick={save} disabled={saving}
-        className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] hover:bg-white transition-colors disabled:opacity-50">
+        className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] hover:bg-white transition-colors disabled:opacity-50">
         {saving && <Loader2 size={13} className="animate-spin" />} Save theme
       </button>
     </div>

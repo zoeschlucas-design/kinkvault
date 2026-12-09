@@ -5,7 +5,7 @@ import { readPersisted, writePersisted } from "../hooks/persistentCache";
 import { Loader2, Network, Search } from "lucide-react";
 
 const KIND_ACCENT = {
-  material: "#00E5FF", footwear: "#F1A817", attire: "#A855F7", headwear: "#EC4899",
+  material: "#6AA8FF", footwear: "#F1A817", attire: "#A855F7", headwear: "#EC4899",
   body: "#31A24C", presentation: "#0066FF", environment: "#14B8A6", action: "#E60023",
 };
 
@@ -30,16 +30,16 @@ export default function Concepts() {
     }, {});
   }, [concepts, q]);
 
-  if (!concepts) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
+  if (!concepts) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>;
 
   const kinds = Object.keys(grouped).sort();
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-16" data-testid="concepts-page">
-      <div className="relative rounded-3xl overflow-hidden mb-8 border border-white/[0.08] bg-gradient-to-br from-[#0066FF]/20 via-[#0F1117] to-[#00E5FF]/10 p-7 sm:p-10">
-        <div className="absolute -right-12 -top-12 w-60 h-60 rounded-full bg-[#00E5FF]/10 blur-3xl pointer-events-none" />
+      <div className="relative rounded-3xl overflow-hidden mb-8 border border-white/[0.08] bg-gradient-to-br from-[#0066FF]/20 via-[#0F1117] to-[rgb(0_102_255_/_0.10)] p-7 sm:p-10">
+        <div className="absolute -right-12 -top-12 w-60 h-60 rounded-full bg-[rgb(0_102_255_/_0.10)] blur-3xl pointer-events-none" />
         <div className="relative">
-          <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[#00E5FF] mb-3"><Network size={13} /> Semantic Index</span>
+          <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[var(--kv-link)] mb-3"><Network size={13} /> Semantic Index</span>
           <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Concepts</h1>
           <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Every concept the Semantic Index understands.</p>
         </div>
@@ -52,7 +52,7 @@ export default function Concepts() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Filter concepts…"
-          className="w-full bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-[#52525B] focus:outline-none focus:border-[#00E5FF]/40"
+          className="w-full bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-[#52525B] focus:outline-none focus:border-[rgb(106_168_255_/_0.40)]"
         />
       </div>
 

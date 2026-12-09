@@ -51,7 +51,7 @@ export default function DonateSuccess() {
           <Loader2 size={40} className="animate-spin text-[#FF2A5F] mx-auto mb-5" />
           <h1 className="font-heading text-2xl uppercase text-white mb-2">Almost there</h1>
           <p className="text-[#9CA3AF]">Your payment is still processing. If you were charged, your support will appear shortly — no need to pay again.</p>
-          <Link to="/" className="inline-block mt-6 text-[#7fe9ff] hover:text-white">Back to home</Link>
+          <Link to="/" className="inline-block mt-6 text-[var(--kv-link)] hover:text-white">Back to home</Link>
         </div>
       )}
       {state === "error" && (

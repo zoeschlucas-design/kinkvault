@@ -13,9 +13,9 @@ export default function About() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="about-page">
       <title>About · KinkVault — a living archive of queer erotic history</title>
 
-      <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-[#00E5FF] mb-3">Explicit content · 18+ · community archive</p>
+      <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-[var(--kv-link)] mb-3">Explicit content · 18+ · community archive</p>
       <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white leading-[0.95] mb-5">
-        A living archive of<br /><span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">queer erotic history</span>
+        A living archive of<br /><span className="text-[#6AA8FF]">queer erotic history</span>
       </h1>
       <p className="text-[#D4D4D8] text-base leading-relaxed mb-4">
         KinkVault is not just another porn site. It's a community-built <strong className="text-white">archive</strong> for gay kink and
@@ -24,13 +24,13 @@ export default function About() {
       </p>
       <p className="text-[#A1A1AA] text-base leading-relaxed mb-10">
         Everything here is uploaded by members, described and organized by our Semantic Index, and made searchable for the
-        people who care about it. <span className="text-[#00E5FF]">Preservation, not just consumption.</span>
+        people who care about it. <span className="text-[var(--kv-link)]">Preservation, not just consumption.</span>
       </p>
 
       <div className="grid sm:grid-cols-2 gap-4 mb-12">
         {PILLARS.map((p) => (
           <div key={p.title} className="bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-5" data-testid={`about-pillar-${p.title.toLowerCase()}`}>
-            <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#00E5FF]/12 border border-[#00E5FF]/25 mb-3"><p.icon size={19} className="text-[#00E5FF]" /></span>
+            <span className="w-10 h-10 rounded-xl flex items-center justify-center bg-[rgb(0_102_255_/_0.12)] border border-[rgb(106_168_255_/_0.25)] mb-3"><p.icon size={19} className="text-[var(--kv-link)]" /></span>
             <h2 className="text-white font-heading uppercase tracking-tight text-lg mb-1">{p.title}</h2>
             <p className="text-[#A1A1AA] text-sm leading-relaxed">{p.body}</p>
           </div>
@@ -49,10 +49,10 @@ export default function About() {
       </div>
 
       <div className="text-center">
-        <Link to="/register" data-testid="about-join-btn" className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm hover:bg-[#00c9e0] transition-colors shadow-[0_0_18px_rgba(0,229,255,0.35)]">
+        <Link to="/register" data-testid="about-join-btn" className="inline-flex items-center gap-2 px-7 py-3 rounded-xl bg-[#0066FF] text-white font-heading uppercase tracking-[0.2em] text-sm hover:bg-[#0052D6] transition-colors shadow-[0_0_18px_rgba(0,102,255,0.35)]">
           <Sparkles size={16} /> Join the archive
         </Link>
-        <p className="text-[#52525B] font-mono text-[11px] mt-4">Already a member? <Link to="/login" className="text-[#00E5FF] hover:underline">Log in</Link></p>
+        <p className="text-[#52525B] font-mono text-[11px] mt-4">Already a member? <Link to="/login" className="text-[var(--kv-link)] hover:underline">Log in</Link></p>
       </div>
     </div>
   );

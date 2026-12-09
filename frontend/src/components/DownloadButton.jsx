@@ -47,7 +47,7 @@ export const DownloadButton = ({ media, canEdit, onChange }) => {
     <span className="flex items-center gap-1">
       {(allowed || canEdit) && (
         <button data-testid="download-btn" onClick={download} disabled={busy} title="Save to your device"
-          className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/10 text-white text-xs hover:border-[#00E5FF] hover:text-[#00E5FF] transition-colors disabled:opacity-50">
+          className="flex items-center gap-1.5 px-3 py-2 rounded-full border border-white/10 text-white text-xs hover:border-[var(--kv-link)] hover:text-[var(--kv-link)] transition-colors disabled:opacity-50">
           {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Save
         </button>
       )}

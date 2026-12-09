@@ -49,12 +49,12 @@ function Recommendations({ pkey }) {
     return () => io.disconnect();
   }, [loadMore]);
 
-  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>;
+  if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>;
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="foryou-page">
       <div className="flex items-center gap-3 mb-1">
-        <Sparkles className="text-[#00E5FF]" size={28} />
+        <Sparkles className="text-[var(--kv-link)]" size={28} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">For You</h1>
         {refreshing && <Loader2 data-testid="foryou-refreshing" className="animate-spin text-[#52525B]" size={16} />}
       </div>
@@ -64,7 +64,7 @@ function Recommendations({ pkey }) {
       {data.interest?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-8" data-testid="foryou-interest">
           {data.interest.map((k) => (
-            <a key={k} href={`/c/${k}`} className="text-[11px] text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2.5 py-1 rounded-full hover:bg-[#00E5FF]/20">{k}</a>
+            <a key={k} href={`/c/${k}`} className="text-[11px] text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2.5 py-1 rounded-full hover:bg-[rgb(0_102_255_/_0.20)]">{k}</a>
           ))}
         </div>
       )}
@@ -76,7 +76,7 @@ function Recommendations({ pkey }) {
         ))}
       </div>
       <div ref={sentinel} data-testid="foryou-sentinel" className="flex justify-center py-8">
-        {more && <Loader2 data-testid="foryou-loading-more" className="animate-spin text-[#00E5FF]" size={22} />}
+        {more && <Loader2 data-testid="foryou-loading-more" className="animate-spin text-[#0066FF]" size={22} />}
         {data.has_more === false && data.items.length > 0 && <span data-testid="foryou-end" className="font-mono text-[11px] text-[#52525B]">You've reached the end</span>}
       </div>
     </div>

@@ -7,15 +7,15 @@ export default function StoryCard({ story, index = 0 }) {
     <Link
       to={`/stories/${story.id}`}
       data-testid={`story-card-${story.id}`}
-      className="group block rounded-2xl bg-[#0A0A0A] border border-white/[0.06] p-5 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.9)] hover:border-[#00E5FF]/40 hover:shadow-[0_18px_44px_-16px_rgba(0,229,255,0.28)] hover:-translate-y-1 transition-[transform,box-shadow,border-color] duration-300 fade-up"
+      className="group block rounded-2xl bg-[#0A0A0A] border border-white/[0.06] p-5 shadow-[0_10px_30px_-14px_rgba(0,0,0,0.9)] hover:border-[rgb(106_168_255_/_0.40)] hover:shadow-[0_18px_44px_-16px_rgba(0,102,255,0.28)] hover:-translate-y-1 transition-[transform,box-shadow,border-color] duration-300 fade-up"
       style={{ animationDelay: `${Math.min(index * 0.04, 0.4)}s` }}
     >
       <div className="flex items-center gap-2 mb-3">
-        <span className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#00E5FF]/12 border border-[#00E5FF]/25 shrink-0">
-          <BookOpen size={17} className="text-[#00E5FF]" />
+        <span className="w-9 h-9 rounded-xl flex items-center justify-center bg-[rgb(0_102_255_/_0.12)] border border-[rgb(106_168_255_/_0.25)] shrink-0">
+          <BookOpen size={17} className="text-[var(--kv-link)]" />
         </span>
         {story.category && (
-          <span className="text-[10px] font-mono uppercase tracking-wider text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full truncate">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2 py-0.5 rounded-full truncate">
             {story.category}
           </span>
         )}
@@ -26,7 +26,7 @@ export default function StoryCard({ story, index = 0 }) {
         )}
       </div>
 
-      <h3 className="text-white font-heading uppercase tracking-tight text-lg leading-tight line-clamp-2 group-hover:text-[#00E5FF] transition-colors">
+      <h3 className="text-white font-heading uppercase tracking-tight text-lg leading-tight line-clamp-2 group-hover:text-[var(--kv-link)] transition-colors">
         {story.title}
       </h3>
       <p className="text-[#A1A1AA] text-sm mt-2 line-clamp-3 leading-relaxed">{story.summary || "No summary yet."}</p>

@@ -9,7 +9,7 @@ Point the deploy command at deploy.sh so the version message carries the git SHA
 The GIT_SHA var and X-KinkVault-Revision header are in the generated config either way.
 Never store application secrets in Git; keep existing Worker secrets.
 """
-import hashlib, json, os, pathlib, shutil, subprocess, sys, uuid, zipfile
+import hashlib, json, re, os, pathlib, shutil, subprocess, sys, uuid, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
 OUT = ROOT / ".cloud-native"
@@ -24,6 +24,66 @@ def replace_once(path, old, new):
         raise RuntimeError(f"Unexpected native source: {path.name}")
     path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
+# Blue Vault phase 2: the native archive still supplies Admin.jsx and StartupGate.jsx,
+# so their leftover cyan accents are recoloured here with the same mapping the repo uses.
+_BV_CYAN = re.compile(r"#00e5ff|#00c9e0|#7fe9ff|rgba\(\s*0,\s*229,\s*255", re.I)
+
+
+def _bv_rgba(rgb, a):
+    return "rgb(%s_/_%.2f)" % (rgb, a)
+
+
+def _bv_fix_line(line):
+    if "Loader2" in line:
+        line = re.sub(r"#00E5FF", "#0066FF", line, flags=re.I)
+    line = re.sub(r"bg-\[#00E5FF\]((?: hover:bg-\[#00c9e0\])?) text-black",
+                  lambda m: "bg-[#0066FF]" + (" hover:bg-[#0052D6]" if m.group(1) else "") + " text-white", line, flags=re.I)
+    line = line.replace("hover:bg-[#00E5FF] hover:text-black", "hover:bg-[#0066FF] hover:text-white")
+    line = line.replace("bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent", "text-[#6AA8FF]")
+    line = re.sub(r"rgba\(0,\s?229,\s?255,\s?(0?\.\d+)\)", lambda m: "rgba(0,102,255,%s)" % m.group(1), line)
+    line = re.sub(r"shadow-\[0_0_10px_#00E5FF\]", "shadow-[0_0_10px_var(--kv-primary)]", line, flags=re.I)
+
+    def op(m):
+        pre, a = m.group(1), int(m.group(3)) / 100
+        prop = pre.split(":")[-1]
+        if prop.startswith("text-"):
+            return "%s[#6AA8FF]/%d" % (pre, int(m.group(3)))
+        if prop.startswith(("bg-", "from-", "to-")):
+            return "%s[%s]" % (pre, _bv_rgba("0_102_255", a))
+        return "%s[%s]" % (pre, _bv_rgba("106_168_255", a))
+
+    line = re.sub(r"((?:[a-z-]+:)*(?:bg|text|border|from|to|via)-)\[#(00e5ff|00c9e0)\]/(\d+)", op, line, flags=re.I)
+    line = re.sub(r"hover:bg-\[#00c9e0\]", "hover:bg-[#0052D6]", line, flags=re.I)
+    line = re.sub(r"hover:text-\[#00c9e0\]", "hover:text-[var(--kv-ice)]", line, flags=re.I)
+    line = re.sub(r"((?:[a-z-]+:)*(?:text|accent|fill|stroke|caret|decoration)-)\[#(?:00e5ff|7fe9ff)\]",
+                  lambda m: "%s[var(--kv-link)]" % m.group(1), line, flags=re.I)
+    line = re.sub(r"(focus(?:-visible)?:border-)\[#00e5ff\]", lambda m: "%s[var(--kv-focus)]" % m.group(1), line, flags=re.I)
+    line = re.sub(r"((?:[a-z-]+:)*border(?:-[a-z])?-)\[#00e5ff\]", lambda m: "%s[var(--kv-link)]" % m.group(1), line, flags=re.I)
+    line = re.sub(r"((?:[a-z-]+:)*bg-)\[#00e5ff\]", lambda m: "%s[#0066FF]" % m.group(1), line, flags=re.I)
+    # Startup/outage screen inline styles: label -> link blue, button -> primary with white text.
+    line = line.replace("color:'#00e5ff',fontSize:13", "color:'#6AA8FF',fontSize:13")
+    line = line.replace("background:'#00e5ff',color:'#09121b'", "background:'#0066FF',color:'#ffffff'")
+    line = re.sub(r"#00E5FF", "#6AA8FF", line, flags=re.I)
+    line = re.sub(r"#(00c9e0|7fe9ff)", "#6AA8FF", line, flags=re.I)
+    return line
+
+
+def blue_vault_cyan_cleanup(out):
+    for rel in ("frontend/src/pages/Admin.jsx", "frontend/src/components/StartupGate.jsx"):
+        path = out / rel
+        lines = path.read_text(encoding="utf-8").split("\n")
+        for i, line in enumerate(lines):
+            if "PRESETS = [" in line:  # announcement colour presets stay selectable
+                continue
+            lines[i] = _bv_fix_line(line)
+        path.write_text("\n".join(lines), encoding="utf-8")
+    auth = out / "frontend/src/pages/Auth.jsx"
+    text = auth.read_text(encoding="utf-8")
+    old = '<Loader2 className="text-[#6AA8FF] animate-spin mx-auto mb-4" size={30} />'
+    if old in text:
+        auth.write_text(text.replace(old, old.replace("#6AA8FF", "#0066FF")), encoding="utf-8")
+
+
 def blue_vault_shell(out):
     """Blue Vault theme: fonts, browser colour and sign-in styling. Classes only;
     the sign-in fields, handlers, Google sign-in and routes are unchanged."""
@@ -35,30 +95,45 @@ def blue_vault_shell(out):
                  '<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,500&display=swap" rel="stylesheet" />')
     auth = out / "frontend/src/pages/Auth.jsx"
     source = auth.read_text(encoding="utf-8")
+    # Blue Vault sign-in styling now lives in the source (phase 2). Keep the old
+    # swaps working for older checkouts; fail only if neither version is present.
     swaps = [
-        ("""    <div className="pointer-events-none absolute inset-0 opacity-[0.12] bg-cover bg-center" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&q=70&w=1200')" }} />\n""", ""),
-        ("bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent", "text-[#6AA8FF]"),
-        ('className="border border-white/10 bg-[#0A0A0A] p-8 rounded-2xl shadow-[0_30px_80px_-30px_rgba(0,0,0,1),inset_0_1px_0_rgba(255,255,255,0.05)]"', 'className="kv-auth-panel p-8"'),
+        ('    <div className="pointer-events-none absolute inset-0 opacity-[0.12] bg-cover bg-center" style={{ backgroundImage: "url(\'https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&q=70&w=1200\')" }} />\n',
+         ''),
+        ('bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent',
+         'text-[#6AA8FF]'),
+        ('className="border border-white/10 bg-[#0A0A0A] p-8 rounded-2xl shadow-[0_30px_80px_-30px_rgba(0,0,0,1),inset_0_1px_0_rgba(255,255,255,0.05)]"',
+         'className="kv-auth-panel p-8"'),
         ('const inputCls = "w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl";',
          'const inputCls = "kv-input transition-colors";'),
         ('const btnCls = "w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-3.5 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2";',
          'const btnCls = "kv-button kv-button-primary w-full min-h-[52px] uppercase tracking-[0.14em] text-sm disabled:opacity-50";'),
         ('className="flex items-center justify-center gap-2 border border-[#1C1C1F] text-[#A1A1AA] hover:text-white hover:border-[#2A2A2E] transition-colors py-2.5 font-mono text-xs uppercase rounded-lg"',
          'className="kv-button w-full"'),
-        ("border border-[#00E5FF] text-[#ff6666]", "border border-[#FF7B97] text-[#FF7B97]"),
-        ("bg-[#00E5FF] text-black", "bg-[#0066FF] text-white"),
-        ("hover:bg-[#00c9e0]", "hover:bg-[#0052D6]"),
-        ("hover:text-[#00c9e0]", "hover:text-[#A9D3FF]"),
-        ("bg-[#00E5FF]/15", "bg-[#0066FF]/20"),
-        ("text-[#00E5FF]", "text-[#6AA8FF]"),
-        ("text-[#A1A1AA]", "text-[#B9C6DC]"),
-        ("text-[#52525B]", "text-[#8FA0BD]"),
-        ("bg-[#1C1C1F]", "bg-[#4F6797]/40"),
+        ('border border-[#00E5FF] text-[#ff6666]',
+         'border border-[#FF7B97] text-[#FF7B97]'),
+        ('bg-[#00E5FF] text-black',
+         'bg-[#0066FF] text-white'),
+        ('hover:bg-[#00c9e0]',
+         'hover:bg-[#0052D6]'),
+        ('hover:text-[#00c9e0]',
+         'hover:text-[#A9D3FF]'),
+        ('bg-[#00E5FF]/15',
+         'bg-[#0066FF]/20'),
+        ('text-[#00E5FF]',
+         'text-[#6AA8FF]'),
+        ('text-[#A1A1AA]',
+         'text-[#B9C6DC]'),
+        ('text-[#52525B]',
+         'text-[#8FA0BD]'),
+        ('bg-[#1C1C1F]',
+         'bg-[#4F6797]/40'),
     ]
     for old, new in swaps:
-        if old not in source:
+        if old in source:
+            source = source.replace(old, new)
+        elif new not in source:
             raise RuntimeError("Unexpected native sign-in source")
-        source = source.replace(old, new)
     auth.write_text(source, encoding="utf-8")
 
 def optimize(out):
@@ -127,7 +202,7 @@ export default function StartupGate({ children }) {
   if (status === 'ready') return children;
   if (status === 'checking') {
     return <main role="status" aria-live="polite" style={{minHeight:'100vh',display:'grid',placeItems:'center',background:'#0d121c'}}>
-      <Loader2 className="animate-spin" color="#00E5FF" size={40} aria-label="Connecting to KinkVault" />
+      <Loader2 className="animate-spin" color="#0066FF" size={40} aria-label="Connecting to KinkVault" />
     </main>;
   }
 """)
@@ -915,9 +990,29 @@ def prepare(mongo_only=False):
         "frontend/src/pages/ForYou.jsx",
         "frontend/src/pages/AiSearch.jsx",
         "frontend/src/pages/ConceptPage.jsx",
+        # Blue Vault phase 2: older pages whose archive copy matched the repo.
+        "frontend/src/components/ConnectionGuard.jsx",
+        "frontend/src/components/ConnectionsModal.jsx",
+        "frontend/src/components/DonorBadge.jsx",
+        "frontend/src/components/DownloadButton.jsx",
+        "frontend/src/components/MediaCarousel.jsx",
+        "frontend/src/components/NotificationBell.jsx",
+        "frontend/src/components/ScheduleControl.jsx",
+        "frontend/src/components/StoryCard.jsx",
+        "frontend/src/components/ThemeEditor.jsx",
+        "frontend/src/pages/About.jsx",
+        "frontend/src/pages/Chat.jsx",
+        "frontend/src/pages/Concepts.jsx",
+        "frontend/src/pages/SeedrImport.jsx",
+        "frontend/src/pages/Stories.jsx",
+        "frontend/src/pages/StoryReader.jsx",
+        "frontend/src/pages/StoryReview.jsx",
+        "frontend/src/pages/StoryUpload.jsx",
+        "frontend/src/pages/Upload.jsx",
     ):
         shutil.copyfile(ROOT / component, OUT / component)
     blue_vault_shell(OUT)
+    blue_vault_cyan_cleanup(OUT)
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
     # Untitled-post jobs share the background progress panel and its Stop button.
