@@ -905,6 +905,7 @@ def prepare(mongo_only=False):
         "frontend/src/pages/MediaDetail.jsx",
         "frontend/src/components/VisionDiagnostic.jsx",
         "frontend/src/components/UntitledBackfill.jsx",
+        "frontend/src/components/PixelatedCleanup.jsx",
         "frontend/src/lib/visionStatus.js",
         "frontend/src/components/SiteTheme.jsx",
         "frontend/src/components/FeedFYP.jsx",
@@ -927,8 +928,9 @@ def prepare(mongo_only=False):
     content_start = admin_text.index("function Content() {")
     progress = admin_text.index("      <BackfillProgress", content_start)
     admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n'
-                     'import UntitledBackfill from "../components/UntitledBackfill";\n' +
-                     admin_text[:progress] + '      <VisionDiagnostic />\n      <UntitledBackfill />\n' + admin_text[progress:],
+                     'import UntitledBackfill from "../components/UntitledBackfill";\n'
+                     'import PixelatedCleanup from "../components/PixelatedCleanup";\n' +
+                     admin_text[:progress] + '      <VisionDiagnostic />\n      <UntitledBackfill />\n      <PixelatedCleanup />\n' + admin_text[progress:],
                      encoding="utf-8")
 
     # The native archive has no donation route or email verification banner.
@@ -1074,6 +1076,7 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.mongo_runtime import install_mongo_runtime
 
         shutil.copy(ROOT / "cloudflare" / "ai_metadata.py", OUT / "backend" / "ai_metadata.py")
+        shutil.copy(ROOT / "cloudflare" / "pixel_scan.py", OUT / "backend" / "pixel_scan.py")
         shutil.copy(ROOT / "cloudflare" / "vision-errors.mjs", OUT / "vision-errors.mjs")
         install_mongo_runtime(OUT)
         from cloudflare.privacy_patch import install_member_privacy
