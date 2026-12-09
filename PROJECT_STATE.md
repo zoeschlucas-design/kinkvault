@@ -1,5 +1,13 @@
 # KinkVault — project state
 
+## Admin AI and dashboard (Dec 9): #68 to #70
+
+All three are live. For each, the live revision matched the merge SHA, the four smoke checks returned 200, and the new admin routes answered 401 when signed out. Before #68 those routes returned 404. Code: cloudflare/admin_ops.py, applied after the security patch; the UI is frontend/src/components/AdminOps.jsx.
+- #68 (aa30b0b) KV-021 model compare and rollback. Each AI analysis stores media.ai_provenance: the model that actually answered (Mistral Small 3.1, or the Llama 3.2 Vision fallback), prompt vision-v1, and the time. Admin > KSI > Vision model switches between the two licensed models and back; the setting is stored in settings vision_model along with the previous value. Compare runs both models on 3 recent public photos, saves nothing to posts, and costs about $0.001 per photo. Not tested signed in.
+- #69 (0f4d3bd) KV-014 video scene analysis. Off by default. When on, each new video sends one vision call on a sheet of 4 of the frames the tagger already pulled. The scene captions go to media.video_scenes and into KSI keyword search. Admin shows a backfill cost estimate. There is no backfill route, and nothing was started.
+- #70 (84f3365) KV-020 dashboard. Admin > Overview has four tiles: jobs, estimated AI cost, KSI p50/p95 (the last 200 searches, held in memory) and integrity counts. They use /admin/jobs, /admin/ai-usage, /admin/ksi/stats, and the new staff-only /admin/ksi/latency and /admin/integrity-summary.
+Final live KSI probe, signed out and warm: p50 995 ms, p95 1112 ms.
+
 ## Fast home feed on Atlas, the "SQL feed switch" (KV-002, Dec 9)
 
 Which database the feed reads: production is MongoDB Atlas only (live /api/health answers X-KinkVault-Database: mongo). The mongo-only build (cloudflare/mongo_runtime.py) deletes sql_feed.py, sql-feed.mjs and the D1 adapters from the artifact, so SQL_FEED_DIRECT and SQL_READ_COLLECTIONS have no effect on the live site. The Dec 7 notes below about media reads from kinkvault-sql describe the retired D1 line. D1 (kinkvault-sql) stays as a historical resource and backup and was not touched.
