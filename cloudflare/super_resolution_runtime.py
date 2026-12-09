@@ -24,7 +24,8 @@ _SR_UPLOAD_THREAD = {"t": None}
 
 
 def _sr_settings(sync=None):
-    sync = sync or sync_db()
+    if sync is None:
+        sync = sync_db()
     doc = sync.sr_settings.find_one({"_id": "super_resolution"}) or {}
     return {"enabled": bool(doc.get("enabled", True)), "uploads": bool(doc.get("uploads", True)),
             "thresholds": media_quality.settings(doc.get("thresholds") or {})}
