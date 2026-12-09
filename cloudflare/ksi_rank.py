@@ -306,13 +306,75 @@ def collapse_chunk_scores(pairs):
     return best
 
 
-def assemble_results(vector_ids, keyword_ids, concept_ids, records, blocked_ids, banned_ids, *, limit=20, rerank_rows=None, timed_out=False, failed=False, staff=False, rerank=True):
-    """Fuse, drop anything the viewer must not see, then rerank the survivors."""
+def _when(value):
+    if isinstance(value, datetime):
+        value = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat()
+    return str(value or "")
+
+
+def _instant(value):
+    text = _when(value)
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def matches_filters(record, filters):
+    """Natural-language filters (ksi_nl.parse). A record without a usable date fails a date filter."""
+    if not filters:
+        return True
+    if not isinstance(record, dict):
+        return False
+    kind = filters.get("media_type")
+    if kind and str(record.get("media_type") or "") != kind:
+        return False
+    if filters.get("since") or filters.get("until"):
+        at = _instant(record.get("created_at"))
+        if at is None:
+            return False
+        since = _instant(filters.get("since"))
+        until = _instant(filters.get("until"))
+        if since and at < since:
+            return False
+        if until and at >= until:
+            return False
+    return True
+
+
+def apply_sort(ids, records, sort):
+    """newest: created_at descending. popular: likes then views. Relevance order breaks ties."""
+    if sort not in ("newest", "popular"):
+        return list(ids)
+    pos = {media_id: i for i, media_id in enumerate(ids)}
+    def key(media_id):
+        rec = (records or {}).get(media_id) or {}
+        if sort == "newest":
+            at = _instant(rec.get("created_at"))
+            return (-(at.timestamp() if at else 0), pos[media_id])
+        try:
+            likes = float(rec.get("likes_count") or 0)
+            views = float(rec.get("views") or 0)
+        except (TypeError, ValueError):
+            likes, views = 0.0, 0.0
+        return (-likes, -views, pos[media_id])
+    return sorted(ids, key=key)
+
+
+def assemble_results(vector_ids, keyword_ids, concept_ids, records, blocked_ids, banned_ids, *, limit=20, rerank_rows=None, timed_out=False, failed=False, staff=False, rerank=True, filters=None):
+    """Fuse, drop anything the viewer must not see or the query filtered out, then rerank."""
     fused, scores = reciprocal_rank_fusion([vector_ids, keyword_ids, concept_ids])
-    visible = [media_id for media_id in fused if content_visible((records or {}).get(media_id), blocked_ids, banned_ids, staff=staff)]
+    visible = [media_id for media_id in fused if content_visible((records or {}).get(media_id), blocked_ids, banned_ids, staff=staff)
+               and matches_filters((records or {}).get(media_id), filters)]
     mode = "skipped"
     if rerank and (rerank_rows is not None or timed_out or failed):
         visible, mode = apply_rerank(visible, rerank_rows or [], timed_out=timed_out, failed=failed)
+    if filters and filters.get("sort"):
+        visible = apply_sort(visible, records, filters.get("sort"))
     kept = visible[: max(0, int(limit))]
     return kept, mode, {media_id: scores.get(media_id, 0.0) for media_id in kept}
 
