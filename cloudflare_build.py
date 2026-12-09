@@ -1192,6 +1192,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.admin_ops import install_scenes
 
         install_scenes(OUT, ROOT)
+        from cloudflare.admin_ops import install_dashboard
+
+        install_dashboard(OUT, ROOT)
         from cloudflare.super_resolution_runtime import install_super_resolution
 
         install_super_resolution(ROOT, OUT)

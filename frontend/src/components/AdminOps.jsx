@@ -128,3 +128,45 @@ export function VideoScenesPanel() {
   );
 }
 
+
+
+function Tile({ title, children, testid }) {
+  return (
+    <div className="bg-[#0B0B0D] border border-[#1C1C1F] rounded-2xl p-3 min-w-0" data-testid={testid}>
+      <div className="text-[10px] font-mono uppercase tracking-wider text-[#52525B] mb-1">{title}</div>
+      <div className="text-[12px] text-[#D4D4D8] leading-5">{children}</div>
+    </div>
+  );
+}
+
+export function AdminDashboard() {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    const get = (url) => api.get(url).then((r) => r.data).catch(() => null);
+    Promise.all([get("/admin/jobs"), get("/admin/ai-usage"), get("/admin/ksi/latency"), get("/admin/integrity-summary"), get("/admin/ksi/stats")])
+      .then(([jobs, usage, latency, integrity, ksi]) => setD({ jobs, usage, latency, integrity, ksi }));
+  }, []);
+  if (!d) return <div className="flex justify-center py-6"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>;
+  const jobList = (d.jobs && (d.jobs.jobs || d.jobs.items)) || [];
+  const running = jobList.filter((j) => j.status === "running").length;
+  const failed = jobList.reduce((n, j) => n + (j.failed || 0), 0);
+  const money = (x) => "$" + Number(x || 0).toFixed(2);
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-4" data-testid="admin-dashboard">
+      <Tile title="Jobs" testid="dash-jobs">
+        {d.jobs ? (<>{running} running · {failed} failed items<br />{jobList[0] ? (jobList[0].kind + ": " + (jobList[0].state || jobList[0].status)) : "No recent jobs"}</>) : "Admins only"}
+      </Tile>
+      <Tile title="AI cost (est.)" testid="dash-cost">
+        {d.usage ? (<>Today {money(d.usage.today?.est_cost_usd)} · 30d {money(d.usage.last_30_days?.est_cost_usd)}<br />All time {money(d.usage.all_time?.est_cost_usd)}</>) : "Unavailable"}
+      </Tile>
+      <Tile title="KSI search" testid="dash-ksi">
+        {d.latency && d.latency.count ? (<>p50 {d.latency.p50_ms} ms · p95 {d.latency.p95_ms} ms<br />{d.latency.count + " searches since restart"}</>) : "No searches since restart"}
+        {d.ksi ? <><br />{d.ksi.ksi_indexed + " of " + d.ksi.media_total + " indexed"}</> : null}
+      </Tile>
+      <Tile title="Integrity" testid="dash-integrity">
+        {d.integrity ? (<>{d.integrity.missing_file} missing file · {d.integrity.missing_thumbnail} no thumb<br />{d.integrity.ai_failed_or_unreadable} AI failed/unreadable</>) : "Unavailable"}
+      </Tile>
+    </div>
+  );
+}
+

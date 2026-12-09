@@ -323,3 +323,38 @@ def install_scenes(out, root):
         ('<><AiModelsPanel /><KsiPanel /></>', '<><AiModelsPanel /><VideoScenesPanel /><KsiPanel /></>', "scene panel"),
     ])
 
+
+
+DASH_ROUTES = '''
+
+@api_router.get("/admin/ksi/latency")
+async def admin_ksi_latency(staff: dict = Depends(require_staff)):
+    """Search timings kept in memory since the container started. Numbers only."""
+    return ksi_query.latency_summary()
+
+
+@api_router.get("/admin/integrity-summary")
+async def admin_integrity_summary(staff: dict = Depends(require_staff)):
+    """Cheap read-only counts for the admin dashboard. No ids, no member data."""
+    live = {"is_deleted": {"$ne": True}}
+    no_file = await db.media.count_documents({**live, "storage_path": {"$in": [None, ""]}})
+    no_thumb = await db.media.count_documents({**live, "thumb_path": {"$exists": False}})
+    ai_failed = await db.media.count_documents({**live, "ai_metadata_status": {"$in": ["failed", "unreadable"]}})
+    total = await db.media.count_documents(live)
+    return {"media": total, "missing_file": no_file, "missing_thumbnail": no_thumb, "ai_failed_or_unreadable": ai_failed}
+
+
+app.include_router(api_router)
+'''
+
+
+def install_dashboard(out, root):
+    _edit(out / "backend" / "server.py", [("\napp.include_router(api_router)\n", DASH_ROUTES, "dashboard routes")])
+    admin = out / "frontend" / "src" / "pages" / "Admin.jsx"
+    _edit(admin, [
+        ('import { AiModelsPanel, VideoScenesPanel } from "../components/AdminOps";\n',
+         'import { AiModelsPanel, VideoScenesPanel, AdminDashboard } from "../components/AdminOps";\n', "dash import"),
+        ('      {tab === "overview" && <Overview stats={stats} />}\n',
+         '      {tab === "overview" && <><AdminDashboard /><Overview stats={stats} /></>}\n', "dash panel"),
+    ])
+
