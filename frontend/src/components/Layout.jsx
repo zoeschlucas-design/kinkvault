@@ -125,6 +125,45 @@ const BOTTOM = [
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
 ];
 
+// While a text field is focused or the on-screen keyboard is open, flag <html> so CSS can hide the
+// floating bottom pill (it would otherwise ride up with the keyboard). Restored on blur.
+const TEXT_TYPES = /^(text|search|email|url|tel|password|number|date|datetime-local|month|time|week)?$/i;
+function isTextField(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA") return !el.readOnly;
+  return tag === "INPUT" && TEXT_TYPES.test(el.getAttribute("type") || "") && !el.readOnly;
+}
+function useKeyboardNavGuard() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    let timer = 0;
+    const sync = () => {
+      const typing = isTextField(document.activeElement);
+      const keyboard = !!vv && window.innerHeight - vv.height > 120;
+      root.toggleAttribute("data-kv-typing", typing || keyboard);
+      root.toggleAttribute("data-kv-keyboard", keyboard);
+      window.dispatchEvent(new Event("kv-keyboard"));
+    };
+    const onFocusIn = () => { clearTimeout(timer); sync(); };
+    const onFocusOut = () => { clearTimeout(timer); timer = setTimeout(sync, 60); };  // focus may hop to another field
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    vv?.addEventListener("resize", sync);
+    sync();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+      vv?.removeEventListener("resize", sync);
+      root.removeAttribute("data-kv-typing");
+      root.removeAttribute("data-kv-keyboard");
+    };
+  }, []);
+}
+
 function MobileBottomNav({ unread }) {
   const { user } = useAuth();
   const loc = useLocation();
@@ -372,6 +411,7 @@ export default function Layout({ children }) {
 }
 
 function CommunityLayout({ children, user }) {
+  useKeyboardNavGuard();
   const [unread, setUnread] = useState(0);
   useEffect(() => {
     if (!user) { setUnread(0); return; }
