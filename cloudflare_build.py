@@ -1213,6 +1213,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
 
         install_job_reliability(ROOT, OUT)
 
+        from cloudflare.fast_feed_runtime import install_fast_feed
+
+        install_fast_feed(ROOT, OUT)
+
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
     if not sha:
@@ -1341,6 +1345,7 @@ def config(overlay=None):
             "NATIVE_RELEASE": "1",
             "GIT_SHA": sha,
             "DB_NAME": "kinkvault",
+            "KV_FAST_FEED": os.environ.get("KV_FAST_FEED", "1"),
         },
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block

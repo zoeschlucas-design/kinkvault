@@ -1,0 +1,66 @@
+"""Install the fast Atlas feed (cloudflare/fast_feed.py) into the generated backend."""
+import shutil
+
+LEGACY_SIGNALS = '''    # taste profile from the user's likes
+    tag_weights, cat_weights = {}, {}
+    watched = {}  # media_id -> max dwell_ms (recent watch history)
+    if cu:
+        likes = await db.likes.find({"user_id": str(cu["_id"])}).limit(300).to_list(300)
+'''
+SIGNALS_END = "    now = datetime.now(timezone.utc)\n    scored = []\n    for m in pool:\n        views = m.get(\"views\", 0) or 0\n"
+POOL = "    pool = await _candidate_pool(query, cap=1500)\n    if not pool:\n        return []\n"
+TAIL = '    ranked = _diversify(head, limit)\n    return ranked\n\n@api_router.get("/feed")'
+LIKE = "async def toggle_like(media_id: str, user: dict = Depends(get_current_user)):\n"
+ENV = "KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',"
+
+
+def _once(text, old, new):
+    if text.count(old) != 1:
+        raise RuntimeError("fast feed patch anchor not found exactly once: " + old.splitlines()[0][:60])
+    return text.replace(old, new)
+
+
+def patch_server(server):
+    server = _once(server, "import member_privacy\n", "import member_privacy\nimport fast_feed\n")
+    rank = server.index("async def _feed_rank(")
+    start = server.index(LEGACY_SIGNALS, rank)
+    end = server.index(SIGNALS_END, start)
+    block = server[start:end]
+    for needle in ("db.watch_events.find", "+ 2.0", "+ 3.0", "dwell >= 4000", "- 0.6", "+ 1.5"):
+        if needle not in block:
+            raise RuntimeError("feed signal block changed; review fast_feed.legacy_signals")
+    server = server[:start] + (
+        "    if fast:\n"
+        "        tag_weights, cat_weights, watched = await fast_feed.user_signals(db, cu)\n"
+        "    else:\n"
+        "        tag_weights, cat_weights, watched = await fast_feed.legacy_signals(db, cu)\n"
+    ) + server[end:]
+    server = _once(server, POOL,
+        "    fast = fast_feed.enabled()\n"
+        "    if fast:\n"
+        "        pool = await fast_feed.candidate_pool(db, query, 1500)\n"
+        "    else:\n"
+        "        pool = await _candidate_pool(query, cap=1500)\n"
+        "    if not pool:\n        return []\n")
+    server = _once(server, TAIL,
+        "    ranked = _diversify(head, limit)\n"
+        "    if fast:\n"
+        "        return await fast_feed.hydrate(db, ranked, query)\n"
+        "    return ranked\n\n\n"
+        "@app.on_event(\"startup\")\n"
+        "async def fast_feed_indexes():\n"
+        "    threading.Thread(target=lambda: fast_feed.ensure_indexes(sync_db()), daemon=True).start()\n\n"
+        "@api_router.get(\"/feed\")")
+    server = _once(server, LIKE, LIKE + "    fast_feed.forget(user[\"_id\"])\n")
+    return server
+
+
+def install_fast_feed(root, out):
+    backend = out / "backend"
+    shutil.copy(root / "cloudflare" / "fast_feed.py", backend / "fast_feed.py")
+    path = backend / "server.py"
+    path.write_text(patch_server(path.read_text(encoding="utf-8")), encoding="utf-8")
+    worker = out / "worker.mjs"
+    text = worker.read_text(encoding="utf-8")
+    worker.write_text(_once(text, ENV, ENV + "KV_FAST_FEED:env.KV_FAST_FEED||'1',KV_FAST_FEED_INDEXES:env.KV_FAST_FEED_INDEXES||'1',"),
+                      encoding="utf-8")
