@@ -10,6 +10,7 @@ def install(out, replace_once, root):
     shutil.copy(root / "cloudflare" / "ksi_query.py", out / "backend" / "ksi_query.py")
     shutil.copy(root / "cloudflare" / "ksi_nl.py", out / "backend" / "ksi_nl.py")
     shutil.copy(root / "cloudflare" / "ksi_prefs.py", out / "backend" / "ksi_prefs.py")
+    shutil.copy(root / "cloudflare" / "ksi_graph.py", out / "backend" / "ksi_graph.py")
     _patch_workers_ai(out, replace_once)
     _patch_bridge(out, replace_once)
     _patch_worker(out, replace_once)
@@ -306,7 +307,7 @@ def _patch_ksi(out, replace_once):
 def _patch_server(out, replace_once):
     replace_once(out / "backend/server.py",
         "import ksi\nimport scraper\n",
-        "import ksi\nimport ksi_rank\nimport ksi_query\nimport ksi_nl\nimport ksi_prefs\nimport scraper\n")
+        "import ksi\nimport ksi_rank\nimport ksi_query\nimport ksi_nl\nimport ksi_prefs\nimport ksi_graph\nimport scraper\n")
     replace_once(out / "backend/server.py",
         '''async def _media_by_ids(ids: list) -> list:
     """Fetch public media for ids in ONE query, preserving the given order."""
@@ -478,6 +479,7 @@ async def ksi_embed_backfill(staff: dict = Depends(require_staff)):
     for m in sorted(candidates, key=score, reverse=True):
 """)
     _patch_for_you(out, replace_once)
+    _patch_concepts(out, replace_once)
     replace_once(out / "backend/server.py",
         '    ("/api/ai/search", (60, 600)),\n',
         '    ("/api/ai/search", (60, 600)),\n    ("/api/ksi/search", (60, 600)),\n')
@@ -556,4 +558,53 @@ async def ksi_show_less(req: KsiLessReq, request: Request):
     prefs = ksi_prefs.add_less(await db.ksi_prefs.find_one({"_id": uid}) or {}, req.media_id, [r.get("concept_key") for r in rows])
     await db.ksi_prefs.update_one({"_id": uid}, {"$set": prefs}, upsert=True)
     return ksi_prefs.public_view(prefs)
+""")
+
+
+def _patch_concepts(out, replace_once):
+    """Concept pages list broader, narrower and co-occurring concepts as links."""
+    server = out / "backend/server.py"
+    replace_once(server,
+        """    docs = await _media_by_ids(list(dict.fromkeys(cc["media_id"] for cc in ccs)))
+    items = await _attach_liked(docs, cu)
+""",
+        """    docs = await _media_by_ids(list(dict.fromkeys(cc["media_id"] for cc in ccs)))
+    related = await _ksi_related_concepts(key, concept, [str(d["_id"]) for d in docs])
+    items = await _attach_liked(docs, cu)
+""")
+    replace_once(server,
+        """"synonyms": concept.get("synonyms", []), "following": following}, "items": items, "count": len(items)}
+""",
+        """"synonyms": concept.get("synonyms", []), "following": following}, "items": items, "count": len(items),
+            "related": related}
+
+
+async def _ksi_related_concepts(key, concept, media_ids):
+    ckey = ("concept_related", key)
+    hit = _cache_get(ckey, 600)
+    if hit is not None:
+        return hit
+    try:
+        states = {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}
+        co = {}
+        if media_ids:
+            rows = await db.ksi_content_concept.find(
+                {"media_id": {"$in": media_ids[:200]}, "state": states, "concept_key": {"$ne": key}},
+                {"concept_key": 1}).limit(3000).to_list(3000)
+            for row in rows:
+                k = row.get("concept_key")
+                if k:
+                    co[k] = co.get(k, 0) + 1
+        totals = await _concept_counts()
+        parents = [p for p in (concept.get("parents") or []) if isinstance(p, str)]
+        children = [d["_id"] for d in await db.ksi_concepts.find({"active": True, "parents": key}, {"_id": 1}).to_list(50)]
+        want = list(set(co) | set(parents) | set(children))
+        meta = {}
+        if want:
+            for d in await db.ksi_concepts.find({"_id": {"$in": want}, "active": True}, {"label": 1, "kind": 1}).to_list(len(want)):
+                meta[d["_id"]] = (d.get("label") or d["_id"], d.get("kind") or "")
+        return _cache_set(ckey, ksi_graph.related_concepts(key, co, totals, meta, parents, children))
+    except Exception:
+        logger.warning("ksi_related_concepts_failed")
+        return []
 """)
