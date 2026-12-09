@@ -1,4 +1,5 @@
 import { Container, getContainer } from "@cloudflare/containers";
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
@@ -18,6 +19,9 @@ export class BenchmarkContainer extends Container {
   pingEndpoint = "127.0.0.1/health";
 
   async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/infer-photo" && request.method === "POST") return super.fetch(request);
+    if (path !== "/control") return json({ error: "not found" }, 404);
     if (request.method === "GET") {
       return json(await this.ctx.storage.get("benchmark") ?? { status: "ready" });
     }
@@ -46,6 +50,46 @@ export class BenchmarkContainer extends Container {
     const completed = { ...result, finishedAt: new Date().toISOString() };
     await this.ctx.storage.put("benchmark", completed);
     return completed;
+  }
+}
+
+// Named service-binding entrypoint. The public Worker has no route to this.
+export class PhotoInference extends WorkerEntrypoint {
+  async fetch(request) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/infer-photo") {
+      return json({ error: "not found" }, 404);
+    }
+    const size = request.headers.get("Content-Length");
+    if (!size || !/^\d+$/.test(size) || Number(size) < 1 || Number(size) > 5 * 1024 * 1024) {
+      return json({ error: "expected a photo of up to 5 MiB" }, 413);
+    }
+    if (!request.body) return json({ error: "missing photo" }, 400);
+    const reader = request.body.getReader();
+    const photo = new Uint8Array(Number(size));
+    let offset = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > photo.length - offset) {
+          await reader.cancel();
+          return json({ error: "photo exceeds declared length" }, 413);
+        }
+        photo.set(value, offset);
+        offset += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (offset !== photo.length) return json({ error: "incomplete photo" }, 400);
+
+    return getContainer(this.env.BENCHMARK, "one-shot").fetch(
+      new Request("http://benchmark.internal/infer-photo", {
+        method: "POST",
+        body: photo,
+        headers: { "Content-Length": size, "Content-Type": "application/octet-stream" },
+      }),
+    );
   }
 }
 

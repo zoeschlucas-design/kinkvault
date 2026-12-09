@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-008 private photo inference
+
+The benchmark Worker has a proposed private service-binding entrypoint for photo enhancement. The local HTTP handler returned real 2× model output and rejected unsupported and invalid photo bytes. The public benchmark route has no path to photo inference. Cloudflare reported a successful build of the earlier benchmark commit `60ee4fc`; the separate one-shot benchmark result is still unverified. Next, connect an authorized internal caller with a durable job and a separate protected variant key. The new entrypoint is not deployed or connected to uploads.
+
 ## KV-008 isolated Cloudflare CPU benchmark
 
 Prepared a separate Worker and one-shot Container in cloudflare/super-resolution with only synthetic files, its own Durable Object and no KinkVault data bindings. Local staged inference and HTTP checks passed. The 640 × 360 photo took 0.595 s and the 320 × 180 two-second clip took 2.174 s. Peak inference-process RSS was 337 MiB. The video preserved 48 frames at 24 fps and its compressed audio payload. Wrangler bundled the Worker, then stopped during the Docker build because the local disk was full. Wrangler reported no authenticated Cloudflare session. Next, use an authorized Cloudflare deployment session and a build host with available Docker storage, then run the authenticated benchmark once and record actual Container results. No Cloudflare resources were provisioned.
