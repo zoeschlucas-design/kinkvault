@@ -8,12 +8,41 @@ Each request re-hydrates through _media_by_ids (re-checks visibility) and then r
 viewer's blocked and undiscoverable authors; that per-viewer result is never cached.
 """
 import math
+from datetime import datetime, timezone
 import shutil
 
 MIN_ITEMS = 4        # a row needs at least this many items
 MAX_ROW_IDS = 30     # ids kept per row in the public cache
 NEW_ROWS = 3
 TRENDING_ROWS = 3
+
+
+def age_days(created_at, now):
+    """Age in days for an ISO string or a datetime; unknown dates count as old."""
+    try:
+        if isinstance(created_at, datetime):
+            made = created_at
+        else:
+            made = datetime.fromisoformat(str(created_at).replace("Z", "+00:00"))
+        if made.tzinfo is None:
+            made = made.replace(tzinfo=timezone.utc)
+        return max(0.0, (now - made).total_seconds() / 86400)
+    except (TypeError, ValueError):
+        return 9999.0
+
+
+def add_tag_concepts(by_media, docs, meta):
+    """Add concept keys for tags that equal an active concept key (case-insensitive)."""
+    lower = {str(k).lower(): k for k in meta}
+    for d in docs:
+        mid = str(d["_id"])
+        have = set(by_media.get(mid, ()))
+        for tag in d.get("tags") or []:
+            key = lower.get(str(tag).strip().lower())
+            if key and key not in have:
+                by_media.setdefault(mid, []).append(key)
+                have.add(key)
+    return by_media
 
 
 def trend_score(doc, age_days):
@@ -34,21 +63,43 @@ def _group(ordered_ids, concepts_by_media, meta):
     return groups
 
 
-def build_rows(new_ids, trending_ids, concepts_by_media, meta, trend_scores=None):
+GENERIC = {"man", "men", "woman", "women", "person", "people", "black", "white", "red", "blue", "green",
+           "hair", "indoor", "outdoor", "amateur", "photo", "video", "male", "adult", "gay"}
+# Concept kinds that describe the backdrop or props, not the kink or look.
+SKIP_KINDS = {"object", "environment"}
+
+
+def _specific(key, meta, sizes):
+    """Skip generic or near-universal concepts so rows say something."""
+    label = str(meta[key][0]).lower()
+    if key in GENERIC or label in GENERIC or label.split(" ")[0] in GENERIC:
+        return False
+    if str(meta[key][1] or "").lower() in SKIP_KINDS:
+        return False
+    total = sizes.get("_total") or 0
+    return not total or sizes.get(key, 0) <= 0.6 * total
+
+
+def build_rows(new_ids, trending_ids, concepts_by_media, meta, trend_scores=None, new_days=7, sizes=None):
     """new_ids newest first, trending_ids best first -> rows interleaved new/trending.
 
     meta: {concept_key: (label, kind)} for active concepts only.
+    new_days: window used for the "new" rows (7, or 30 when a week is too thin).
+    sizes: {concept_key: public item count, "_total": posts considered} to drop generic concepts.
     """
     trend_scores = trend_scores or {}
+    sizes = sizes or {}
+    label_new = "New this week in " if new_days <= 7 else "New this month in "
     new_groups = _group(new_ids, concepts_by_media, meta)
-    picked_new = sorted((k for k, ids in new_groups.items() if len(ids) >= MIN_ITEMS),
+    picked_new = sorted((k for k, ids in new_groups.items() if len(ids) >= MIN_ITEMS and _specific(k, meta, sizes)),
                         key=lambda k: (-len(new_groups[k]), k))[:NEW_ROWS]
     trend_groups = _group(trending_ids, concepts_by_media, meta)
     used = set(picked_new)
-    trend_rank = sorted((k for k, ids in trend_groups.items() if len(ids) >= MIN_ITEMS and k not in used),
+    trend_rank = sorted((k for k, ids in trend_groups.items()
+                         if len(ids) >= MIN_ITEMS and k not in used and _specific(k, meta, sizes)),
                         key=lambda k: (-sum(trend_scores.get(m, 0.0) for m in trend_groups[k]), k))[:TRENDING_ROWS]
     new_rows = [{"key": k, "label": meta[k][0], "kind": meta[k][1], "type": "new",
-                 "title": "New this week in " + meta[k][0], "media_ids": new_groups[k][:MAX_ROW_IDS]} for k in picked_new]
+                 "title": label_new + meta[k][0], "media_ids": new_groups[k][:MAX_ROW_IDS]} for k in picked_new]
     trend_rows = [{"key": k, "label": meta[k][0], "kind": meta[k][1], "type": "trending",
                    "title": "Trending " + meta[k][0], "media_ids": trend_groups[k][:MAX_ROW_IDS]} for k in trend_rank]
     rows = []
@@ -83,24 +134,27 @@ async def _smart_rows_public():
         return hit
     try:
         now = datetime.now(timezone.utc)
-        proj = {"created_at": 1, "views": 1, "likes_count": 1, "comments_count": 1, "author_id": 1}
-        week = (now - timedelta(days=7)).isoformat()
-        month = (now - timedelta(days=30)).isoformat()
-        recent = await db.media.find({**_SMART_PUBLIC, "created_at": {"$gte": month}}, proj).sort(
-            "created_at", -1).limit(3000).to_list(3000)
+        # No date filter in the query: created_at may be a string or a BSON date, and a string
+        # bound would silently drop BSON dates. Newest first, filtered by parsed age below.
+        proj = {"created_at": 1, "views": 1, "likes_count": 1, "comments_count": 1, "author_id": 1, "tags": 1}
+        recent = await db.media.find(dict(_SMART_PUBLIC), proj).sort("created_at", -1).limit(3000).to_list(3000)
         banned = await _ksi_banned([d.get("author_id") for d in recent])
-        recent = [d for d in recent if str(d.get("author_id") or "") not in banned]
-        new_ids = [str(d["_id"]) for d in recent if str(d.get("created_at") or "") >= week]
-        scores = {}
+        ages = {}
+        kept = []
         for d in recent:
-            try:
-                made = datetime.fromisoformat(str(d.get("created_at")).replace("Z", "+00:00"))
-                if made.tzinfo is None:
-                    made = made.replace(tzinfo=timezone.utc)
-                age = (now - made).total_seconds() / 86400
-            except (TypeError, ValueError):
-                age = 30
-            scores[str(d["_id"])] = smart_collections.trend_score(d, age)
+            if str(d.get("author_id") or "") in banned:
+                continue
+            age = smart_collections.age_days(d.get("created_at"), now)
+            if age <= 30:
+                kept.append(d)
+                ages[str(d["_id"])] = age
+        recent = kept
+        new_days = 7
+        new_ids = [str(d["_id"]) for d in recent if ages[str(d["_id"])] <= 7]
+        if len(new_ids) < 150:
+            new_days = 30
+            new_ids = [str(d["_id"]) for d in recent]
+        scores = {str(d["_id"]): smart_collections.trend_score(d, ages[str(d["_id"])]) for d in recent}
         trending_ids = sorted(scores, key=lambda m: -scores[m])[:400]
         want = list(dict.fromkeys(new_ids[:1500] + trending_ids))
         by_media = {}
@@ -111,12 +165,23 @@ async def _smart_rows_public():
             for r in rows:
                 if r.get("concept_key"):
                     by_media.setdefault(r["media_id"], []).append(r["concept_key"])
-        keys = list({k for ks in by_media.values() for k in ks})
         meta = {}
-        if keys:
-            for d in await db.ksi_concepts.find({"_id": {"$in": keys}, "active": True}, {"label": 1, "kind": 1}).to_list(len(keys)):
-                meta[d["_id"]] = (d.get("label") or d["_id"], d.get("kind") or "")
-        return _cache_set("smart_collections", smart_collections.build_rows(new_ids, trending_ids, by_media, meta, scores))
+        for d in await db.ksi_concepts.find({"active": True}, {"label": 1, "kind": 1}).to_list(5000):
+            meta[d["_id"]] = (d.get("label") or d["_id"], d.get("kind") or "")
+        # Fallback: posts the KSI has not linked to concepts yet still carry tags; a tag that is an
+        # active concept key counts for that concept. Only public posts (filtered above) are used.
+        linked = sum(1 for m in want if by_media.get(m))
+        if want and linked < 0.5 * len(want):
+            smart_collections.add_tag_concepts(by_media, recent, meta)
+        sizes = {}
+        for ks in by_media.values():
+            for k in set(ks):
+                sizes[k] = sizes.get(k, 0) + 1
+        sizes["_total"] = len(want)
+        rows_out = smart_collections.build_rows(new_ids, trending_ids, by_media, meta, scores, new_days, sizes)
+        if not rows_out:
+            return []  # never cache an empty result for 10 minutes
+        return _cache_set("smart_collections", rows_out)
     except Exception:
         logger.warning("smart_collections_failed")
         return []

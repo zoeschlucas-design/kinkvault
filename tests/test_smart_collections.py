@@ -58,3 +58,32 @@ class SmartCollectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmartFallbackTests(unittest.TestCase):
+    def test_age_days_handles_strings_and_datetimes(self):
+        from datetime import datetime, timezone, timedelta
+        now = datetime(2026, 12, 9, tzinfo=timezone.utc)
+        self.assertAlmostEqual(sc.age_days("2026-12-02T00:00:00+00:00", now), 7)
+        self.assertAlmostEqual(sc.age_days(now - timedelta(days=3), now), 3)
+        self.assertAlmostEqual(sc.age_days(datetime(2026, 12, 8), now), 1)
+        self.assertGreater(sc.age_days(None, now), 30)
+
+    def test_tag_fallback_maps_tags_to_active_concepts(self):
+        meta = {"leather": ("Leather", "material"), "boots": ("Boots", "footwear")}
+        by = {"a": ["boots"]}
+        sc.add_tag_concepts(by, [{"_id": "a", "tags": ["Boots", "LEATHER", "unknown"]}, {"_id": "b", "tags": ["leather"]}], meta)
+        self.assertEqual(sorted(by["a"]), ["boots", "leather"])
+        self.assertEqual(by["b"], ["leather"])
+
+    def test_object_and_environment_concepts_skipped(self):
+        meta = {"chair": ("chair", "object"), "leather": ("Leather", "material")}
+        concepts = {m: ["chair", "leather"] for m in ("a", "b", "c", "d", "e")}
+        rows = sc.build_rows(list(concepts), [], concepts, meta)
+        self.assertEqual([r["key"] for r in rows], ["leather"])
+
+    def test_month_title_when_widened(self):
+        meta = {"leather": ("Leather", "material")}
+        concepts = {m: ["leather"] for m in ("a", "b", "c", "d")}
+        rows = sc.build_rows(list(concepts), [], concepts, meta, None, 30)
+        self.assertEqual(rows[0]["title"], "New this month in Leather")
