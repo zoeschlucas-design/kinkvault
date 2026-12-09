@@ -10,6 +10,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 
 import ksi_rank
 
@@ -32,6 +33,45 @@ _RERANK_PENDING = set()
 RERANK_TTL = 900
 RERANK_MAX = 1000
 _RERANK_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ksi-rerank")
+
+
+_VECTOR_CACHE = {}
+
+
+def _remember(cache, key, value, cap=1000):
+    if len(cache) >= cap:
+        for old, _v in sorted(cache.items(), key=lambda kv: kv[1][0])[:cap // 10]:
+            cache.pop(old, None)
+    cache[key] = value
+
+
+def _semantic_budget():
+    """Seconds a search waits for the embed + vector leg. 0 disables the budget."""
+    try:
+        return max(0.0, float(os.environ.get("KSI_SEMANTIC_BUDGET_MS", "450")) / 1000.0)
+    except ValueError:
+        return 0.45
+
+
+def warm_queries(sync_db, phrases, pause=0.05):
+    """Background: embed and look up common phrases so first searches hit the caches."""
+    import workers_ai
+    done = 0
+    for phrase in phrases:
+        phrase = " ".join(str(phrase or "").split())[:80]
+        if not phrase:
+            continue
+        try:
+            vec, cached = _embed_cached(workers_ai, phrase)
+            if vec and not cached:
+                vkey = (phrase.lower(), False, False, repr(ksi_rank.metadata_filter((), metadata_enabled=_flag("KSI_VECTOR_METADATA"))))
+                found, name = _vector_hits(sync_db, vec, set(), False)
+                _remember(_VECTOR_CACHE, vkey, (time.time(), found, name))
+                done += 1
+                time.sleep(pause)
+        except Exception:
+            logger.warning("ksi_warm_query_failed")
+    logger.info("ksi_warm_queries %s", {"embedded": int(done)})
 
 
 def _remember_rerank(rkey, rows):
@@ -314,7 +354,15 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         vec, cached = _embed_cached(workers_ai, query)
         e_ms = _ms(t0)
         t1 = time.perf_counter()
-        found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters))
+        vkey = (" ".join(query.lower().split())[:300], bool(filters), bool(staff),
+                repr(ksi_rank.metadata_filter(blocked, metadata_enabled=_flag("KSI_VECTOR_METADATA") and not staff)))
+        hit = _VECTOR_CACHE.get(vkey)
+        if hit and time.time() - hit[0] < EMBED_TTL:
+            found, name = hit[1], hit[2]
+        else:
+            found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters))
+            if vec:
+                _remember(_VECTOR_CACHE, vkey, (time.time(), found, name))
         cache_state["embed"] = 1 if cached else 0
         return found, name, e_ms, _ms(t1)
 
@@ -333,11 +381,20 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
     matched, concept_hits = _concept_leg(sync_db, query)
     concept_ms = _ms(concept_started)
     concept_ids = ksi_rank.concept_order(concept_hits)
+    budget = _semantic_budget()
+    wait = max(0.05, budget - (time.perf_counter() - started)) if budget else 8
+    semantic_used = 1
     try:
-        sims, index_name, embed_ms, vector_ms = semantic_job.result(timeout=8)
+        sims, index_name, embed_ms, vector_ms = semantic_job.result(timeout=wait)
+    except FutureTimeout:
+        # Slow embed or vector call: answer with keyword + concept results now. The job
+        # keeps running and caches the embedding and neighbours for the next search.
+        sims, index_name, embed_ms, vector_ms = {}, "v1", _ms(started), 0
+        semantic_used = 0
     except Exception:
         logger.warning("ksi_semantic_leg_failed")
         sims, index_name, embed_ms, vector_ms = {}, "v1", 0, 0
+        semantic_used = 0
     vector_ids = list(sims.keys())[:100 if filters else 40]
     fused, _scores = ksi_rank.reciprocal_rank_fusion([vector_ids, keyword_ids, concept_ids])
     records = _load_records(sync_db, fused[:400 if filters else 120])
@@ -397,7 +454,7 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
     if isinstance(timing, dict):
         timing.update({"embed": embed_ms, "vector": vector_ms, "keyword": keyword_ms, "concept": concept_ms,
                        "rerank": rerank_ms, "ksi": _ms(started), "embedcache": cache_state["embed"],
-                       "rerankmode": rerank_state})
+                       "rerankmode": rerank_state, "semantic": semantic_used})
     return results, matched
 
 
