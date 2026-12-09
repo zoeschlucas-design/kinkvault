@@ -97,10 +97,24 @@ export function AiModelsPanel() {
 export function VideoScenesPanel() {
   const [info, setInfo] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [job, setJob] = useState(null);
+  const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     api.get("/admin/ai/scenes").then(({ data }) => setInfo(data)).catch(() => setInfo({ error: true }));
   }, []);
   useEffect(() => { load(); }, [load]);
+  const jobId = (job && job.job_id) || (info && info.job && info.job.job_id);
+  const active = job ? ["running", "retrying"].includes(job.status) && !job.cancel
+    : !!(info && info.job && ["running", "retrying"].includes(info.job.status) && !info.job.cancel);
+  useEffect(() => {
+    if (!jobId) return undefined;
+    let stop = false;
+    const tick = () => api.get("/admin/backfill-status/" + jobId).then(({ data }) => { if (!stop) setJob(data); }).catch(() => {});
+    tick();
+    if (!active) return () => { stop = true; };
+    const t = setInterval(tick, 5000);
+    return () => { stop = true; clearInterval(t); };
+  }, [jobId, active]);
   const toggle = () => {
     setSaving(true);
     api.put("/admin/ai/scenes", { enabled: !info.enabled })
@@ -108,8 +122,38 @@ export function VideoScenesPanel() {
       .catch((e) => toast.error(errText(e, "Could not change the setting")))
       .finally(() => setSaving(false));
   };
+  const start = () => {
+    setBusy(true);
+    api.post("/admin/ai/scenes/backfill?dry_run=true")
+      .then(({ data }) => {
+        const est = data.estimate || {};
+        if (!data.matched) { toast.success("Every video already has scenes."); return null; }
+        if (!window.confirm("Caption " + data.matched + " existing videos for about $" + est.est_cost_usd
+          + " (" + est.model + ")? One video every few seconds; you can Stop any time.")) return null;
+        return api.post("/admin/ai/scenes/backfill").then(({ data: d }) => { setJob({ job_id: d.job_id, status: "running", total: d.queued, processed: 0, failed: 0 }); load(); });
+      })
+      .catch((e) => toast.error(errText(e, "Could not start the backfill")))
+      .finally(() => setBusy(false));
+  };
+  const stopJob = () => {
+    if (!jobId) return;
+    setBusy(true);
+    api.post("/admin/backfill-stop/" + jobId)
+      .then(() => { toast.success("Stopping after the current video"); setJob((j) => ({ ...(j || {}), cancel: true })); })
+      .catch((e) => toast.error(errText(e, "Could not stop")))
+      .finally(() => setBusy(false));
+  };
+  const resume = () => {
+    if (!jobId) return;
+    setBusy(true);
+    api.post("/admin/jobs/" + jobId + "/resume", {})
+      .then(() => setJob((j) => ({ ...(j || {}), status: "running", cancel: false })))
+      .catch((e) => toast.error(errText(e, "Could not resume")))
+      .finally(() => setBusy(false));
+  };
   if (!info || info.error) return null;
   const est = info.backfill_estimate || {};
+  const pct = job && job.total ? Math.round(((job.processed || 0) / job.total) * 100) : 0;
   return (
     <div className={card} data-testid="video-scenes-panel">
       <div className="flex flex-wrap items-center gap-2">
@@ -118,12 +162,35 @@ export function VideoScenesPanel() {
           className={pill + (info.enabled ? " bg-[#0066FF] border-[#0066FF] text-white" : " border-[#1C1C1F] text-[#A1A1AA] hover:text-white")}>
           {saving ? <Loader2 className="animate-spin" size={12} /> : info.enabled ? "On for new videos" : "Off"}
         </button>
+        {active ? (
+          <button type="button" disabled={busy || (job && job.cancel)} onClick={stopJob} data-testid="video-scenes-stop"
+            className={pill + " border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}>{job && job.cancel ? "Stopping…" : "Stop"}</button>
+        ) : job && job.status === "stopped" && (job.processed || 0) < (job.total || 0) ? (
+          <button type="button" disabled={busy} onClick={resume} data-testid="video-scenes-resume"
+            className={pill + " border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}>Resume</button>
+        ) : est.videos > 0 ? (
+          <button type="button" disabled={busy} onClick={start} data-testid="video-scenes-backfill"
+            className={pill + " border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}>
+            {busy ? <Loader2 className="animate-spin" size={12} /> : "Caption existing videos"}
+          </button>
+        ) : null}
       </div>
       <div className="text-[11px] text-[#A1A1AA] mt-2">
         {"4 keyframes per video, one vision call, short scene captions added to search. "
           + info.with_scenes + " of " + info.videos + " videos have scenes. "
-          + "Backfill not started; the remaining " + est.videos + " videos would cost about $" + est.est_cost_usd + "."}
+          + (est.videos > 0 ? "The remaining " + est.videos + " videos would cost about $" + est.est_cost_usd + "." : "")}
       </div>
+      {job && job.total > 0 && (
+        <div className="mt-3" data-testid="video-scenes-progress">
+          <div className="h-1.5 rounded-full bg-[#1C1C1F] overflow-hidden">
+            <div className="h-full bg-[#0066FF]" style={{ width: pct + "%" }} />
+          </div>
+          <div className="text-[11px] text-[#A1A1AA] mt-1">
+            {(job.processed || 0) + " of " + job.total + " done · " + (job.failed || 0) + " failed · "
+              + (job.paused_reason === "cost_cap" ? "paused at the cost cap" : job.cancel && active ? "stopping" : job.status)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

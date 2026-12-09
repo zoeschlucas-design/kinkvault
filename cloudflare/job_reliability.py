@@ -18,8 +18,11 @@ BACKOFF_CAP = 600
 NON_RETRY_ATTEMPTS = 3       # jobs that never asked for auto-retry give up sooner
 
 # Estimated Workers AI spend per item. Everything not listed costs nothing (CPU only).
-ITEM_COST_USD = {"data-config": 0.0004, "ai": 0.0004, "ai-retag": 0.0004, "titles": 0.0004, "untitled": 0.0004}
+ITEM_COST_USD = {"data-config": 0.0004, "ai": 0.0004, "ai-retag": 0.0004, "titles": 0.0004, "untitled": 0.0004,
+                 "scenes": 0.0006}
 VIDEO_COST_FACTOR = 3
+# One call per item whatever the media type (the scene backfill sends one 4-frame sheet per video).
+FLAT_COST_KINDS = ("scenes",)
 # These cost nothing and are safe to start again on their own after a restart.
 AUTO_RESUME_KINDS = ("dupehash", "pixelscan")
 
@@ -51,6 +54,8 @@ def backoff_seconds(retry_round, hint=0):
 
 def item_cost(kind, media_type="image"):
     base = ITEM_COST_USD.get(kind, 0.0)
+    if kind in FLAT_COST_KINDS:
+        return base
     return base * (VIDEO_COST_FACTOR if media_type == "video" else 1)
 
 
