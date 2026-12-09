@@ -1,17 +1,6 @@
 .kv-community {
-  --kv-shell: #141112;
-  --kv-panel: #211a1b;
-  --kv-divider: #423232;
-  --kv-muted: #c9b8b2;
-  --kv-link: #ffbea7;
-  --kv-heading: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   background: var(--kv-shell);
   color: #faefea;
-}
-
-.kv-community :is(a, button, input):focus-visible {
-  outline: 2px solid var(--kv-link);
-  outline-offset: 3px;
 }
 
 .kv-header, .kv-mobile-nav {
@@ -264,3 +253,26 @@ body:has(.kv-drawer[open]) { overflow: hidden; }
 .kv-explore-toolbar button { font-family: inherit; font-weight: 650; letter-spacing: 0; text-transform: none; }
 .kv-explore-toolbar button:not([aria-pressed=true]) { color: var(--kv-muted); }
 .kv-explore-toolbar button[aria-pressed=true] { color: #211315; background: #f3b09a; border-color: #f3b09a; }
+
+.kv-auth-shell {
+  display: grid;
+  align-items: center;
+  min-height: 100dvh;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1rem max(1.25rem, env(safe-area-inset-bottom));
+  background: linear-gradient(90deg, #180f12 0%, #180f12cc 60%, #180f1288),
+              url("./editorial-leather.webp") center / cover #27181a;
+}
+.kv-auth-layout { width: min(100%, 29rem); margin-inline: auto; }
+.kv-auth-brand { display: inline-flex; gap: .65rem; align-items: center; margin-bottom: 1rem; }
+.kv-auth-panel {
+  padding: clamp(1.2rem, 6vw, 2.4rem);
+  background: var(--kv-panel);
+  border: 1px solid var(--kv-divider);
+  border-radius: 1rem;
+  box-shadow: 0 24px 65px -30px #000b;
+}
+.kv-auth-panel input { min-height: 2.75rem; font-size: 1rem; }
+.kv-auth-panel button { min-height: 2.75rem; }
+.kv-auth-panel :is(button[type="submit"], [data-testid="auth-submit"], [data-testid="reset-submit"]) { font-family: inherit; text-transform: none; letter-spacing: 0; }
+.kv-auth-panel [data-testid="oauth-google"] { background: var(--kv-raised); color: var(--text); }
+.kv-auth-panel [data-testid="oauth-google"]:hover { border-color: var(--kv-link); }

@@ -851,6 +851,10 @@ def prepare(mongo_only=False):
                 z.extract(info,OUT)
     optimize(OUT)
     for component in (
+        "frontend/public/manifest.json",
+        "frontend/src/App.css",
+        "frontend/src/index.css",
+        "frontend/src/components/AuthShell.jsx",
         "frontend/src/components/ArchiveParts.jsx",
         "frontend/src/components/community.css",
         "frontend/src/components/editorial-leather.webp",
@@ -879,6 +883,17 @@ def prepare(mongo_only=False):
     admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n' +
                      admin_text[:progress] + '      <VisionDiagnostic />\n' + admin_text[progress:],
                      encoding="utf-8")
+    replace_once(OUT / "frontend/public/index.html",
+                 '<meta name="theme-color" content="#08090C" />',
+                 '<meta name="theme-color" content="#141112" />')
+    # Use the shared account shell without replacing the native auth workflows.
+    auth = OUT / "frontend/src/pages/Auth.jsx"
+    auth_source = auth.read_text(encoding="utf-8")
+    shell_start = auth_source.index("const Shell =")
+    shell_end = auth_source.index("const inputCls", shell_start)
+    auth_source = auth_source[:shell_start] + auth_source[shell_end:]
+    auth_source = auth_source.replace("import { Flame, ", "import { ", 1)
+    auth.write_text('import Shell from "../components/AuthShell";\n' + auth_source, encoding="utf-8")
 
     # The native archive has no donation route or email verification banner.
     layout = OUT / "frontend/src/components/Layout.jsx"

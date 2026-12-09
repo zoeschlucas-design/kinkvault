@@ -2,22 +2,9 @@ import { useState, useEffect } from "react";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, { API, formatApiError } from "../lib/api";
-import { Flame, Loader2, MailCheck, ArrowLeft } from "lucide-react";
+import { Loader2, MailCheck, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
-
-const Shell = ({ children }) => (
-  <div className="relative min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-10 overflow-hidden">
-    <div className="pointer-events-none absolute inset-0 opacity-[0.12] bg-cover bg-center" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1654198340681-a2e0fc449f1b?crop=entropy&cs=srgb&fm=jpg&q=70&w=1200')" }} />
-    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(600px_400px_at_50%_0%,rgba(0,102,255,0.15),transparent_60%)]" />
-    <div className="relative w-full max-w-md fade-up">
-      <Link to="/login" className="flex items-center justify-center gap-2 mb-8">
-        <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0066FF] to-[#0047B3] flex items-center justify-center shadow-[0_0_20px_rgba(0,102,255,0.5)]"><Flame className="text-white" size={22} strokeWidth={2.5} fill="white" /></span>
-        <span className="font-heading font-black text-3xl uppercase tracking-tighter text-white">Kink<span className="bg-gradient-to-r from-[#0066FF] to-[#00E5FF] bg-clip-text text-transparent">Vault</span></span>
-      </Link>
-      <div className="border border-white/10 bg-[#0A0A0A] p-8 rounded-2xl shadow-[0_30px_80px_-30px_rgba(0,0,0,1),inset_0_1px_0_rgba(255,255,255,0.05)]">{children}</div>
-    </div>
-  </div>
-);
+import Shell from "../components/AuthShell";
 
 const inputCls = "w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl";
 const btnCls = "w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-3.5 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2";
