@@ -1014,6 +1014,11 @@ def prepare(mongo_only=False):
         shutil.copyfile(ROOT / component, OUT / component)
     blue_vault_shell(OUT)
     blue_vault_cyan_cleanup(OUT)
+    # Outage screen copy (owner request t231u). Label, layout, Try again and auto-retry unchanged.
+    gate = OUT / "frontend/src/components/StartupGate.jsx"
+    replace_once(gate, "'Backend temporarily unavailable'", '"We\'re a little TIED up right now"')
+    replace_once(gate, "'The frontend is online, but the application API is not ready. This page will retry automatically.'",
+                 "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
     # Untitled-post jobs share the background progress panel and its Stop button.
@@ -1224,7 +1229,7 @@ def verify(out):
         if needle not in worker:
             raise RuntimeError(f"Worker patch missing: {needle}")
     gate=(out/"frontend/src/components/StartupGate.jsx").read_text(encoding="utf-8")
-    for needle in ("BOOT_WINDOW_MS = 90000","timeout: 20000","Loader2","Backend temporarily unavailable"):
+    for needle in ("BOOT_WINDOW_MS = 90000","timeout: 20000","Loader2","We're a little TIED up right now"):
         if needle not in gate:
             raise RuntimeError(f"StartupGate patch missing: {needle}")
     if "timeout: 8000" in gate:

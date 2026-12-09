@@ -1,5 +1,13 @@
 # KinkVault — project state
 
+## Outage after #56, fixed by #58 (Dec 9)
+
+#56 (KV-018, job reliability) registered its startup sweep with app.add_event_handler, which Starlette 1.x removed, so the backend crashed on boot. The API was down from about 12:50 UTC (6:50 AM CT) until the #58 hotfix (89d91123) was live at about 13:08 UTC (7:08 AM CT). #58 registers the hook with app.on_event and runs the sweep in a background thread so it cannot hold up boot. #57, KV-008 generative detail (0f0e3c2), is live; it was not the cause.
+
+## Outage screen copy
+
+The "Backend temporarily unavailable" screen (StartupGate, supplied by the native archive and patched by cloudflare_build.py) now reads: heading "We're a little TIED up right now", body "Give us a few moments to work out the KINKS. This page will retry automatically." The KINKVAULT / CLOUD label, layout, styling, Try again button and auto-retry are unchanged.
+
 ## KV-013 duplicate detection
 
 Released in PR #54 (merge ff72cec12856d2ea6ce6e99b8ba6d7c195108add). The live X-KinkVault-Revision matched that SHA, and /, /api/health, /api/feed, /api/media and a thumbnail file returned 200. The new admin routes answer 401 without a session.
