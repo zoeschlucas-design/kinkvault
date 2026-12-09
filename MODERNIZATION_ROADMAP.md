@@ -37,3 +37,5 @@ The last independently confirmed public revision was `5ba47e0` with MongoDB heal
 The release gate also verifies a public thumbnail with `--media`. The first warm sample measured homepage 133 ms, feed 474 ms, and media list 311 ms. Run the check with `python3 scripts/production_check.py --revision <deployed-sha>` and the existing requests dependency. Next, reconcile Cloudflare and Atlas inventory with read access, verify the latest recoverable Atlas backup, and measure cold and browser performance before optimizing.
 
 The post-upgrade outage no longer reproduced on deployed revision `f218d35`. The release gate passed, including MongoDB readiness and thumbnail retrieval. Resume backup verification, dashboard inventory and signed-in checks. See PROJECT_STATE.md.
+
+- KSI v2 (bge-m3): index created and filled (23,420 vectors, about $0.022). Serving switch is PR #89, pending a live latency check. See PROJECT_STATE.md.
