@@ -1,0 +1,998 @@
+{
+ "note": "Synthetic KSI evaluation corpus. Invented titles and tags only; no member data.",
+ "ontology": {
+  "leather": [
+   "leather",
+   "leathers"
+  ],
+  "latex": [
+   "latex",
+   "rubber"
+  ],
+  "rope": [
+   "rope",
+   "shibari",
+   "rope bondage"
+  ],
+  "bondage": [
+   "bondage",
+   "tied",
+   "restrained"
+  ],
+  "jockstrap": [
+   "jockstrap",
+   "jock"
+  ],
+  "pup": [
+   "pup",
+   "pup play",
+   "puppy"
+  ],
+  "hood": [
+   "hood",
+   "pup hood",
+   "mask"
+  ],
+  "boots": [
+   "boots",
+   "boot"
+  ],
+  "uniform": [
+   "uniform",
+   "uniforms"
+  ],
+  "military": [
+   "military",
+   "army",
+   "camo"
+  ],
+  "firefighter": [
+   "firefighter",
+   "fireman",
+   "turnout"
+  ],
+  "shower": [
+   "shower",
+   "showers",
+   "locker room"
+  ],
+  "muscle": [
+   "muscle",
+   "muscular",
+   "worship"
+  ],
+  "harness": [
+   "harness",
+   "chest harness"
+  ],
+  "sneakers": [
+   "sneakers",
+   "trainers"
+  ],
+  "socks": [
+   "socks",
+   "sock"
+  ],
+  "outdoor": [
+   "outdoor",
+   "outdoors",
+   "outside",
+   "public"
+  ]
+ },
+ "docs": [
+  {
+   "id": "d01",
+   "title": "Black leather harness night",
+   "tags": [
+    "leather",
+    "harness"
+   ],
+   "category": "Leather & Gear",
+   "caption": "A man in a black leather chest harness at the bar.",
+   "concepts": [
+    [
+     "leather",
+     0.95
+    ],
+    [
+     "harness",
+     0.9
+    ]
+   ],
+   "created_at": "2026-11-20T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d02",
+   "title": "Red leather harness and cap",
+   "tags": [
+    "leather",
+    "harness",
+    "red"
+   ],
+   "category": "Leather & Gear",
+   "caption": "Red leather harness with a muir cap.",
+   "concepts": [
+    [
+     "leather",
+     0.93
+    ],
+    [
+     "harness",
+     0.92
+    ]
+   ],
+   "created_at": "2026-11-02T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d03",
+   "title": "Full leathers on the bike",
+   "tags": [
+    "leathers",
+    "biker"
+   ],
+   "category": "Motorcycle & Biker",
+   "caption": "Full leathers and boots next to a motorcycle.",
+   "concepts": [
+    [
+     "leather",
+     0.9
+    ],
+    [
+     "boots",
+     0.7
+    ]
+   ],
+   "created_at": "2026-10-15T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d04",
+   "title": "Red leather outfit",
+   "tags": [
+    "red",
+    "outfit",
+    "leather"
+   ],
+   "category": "Leather & Gear",
+   "caption": "Head to toe red leather outfit.",
+   "concepts": [
+    [
+     "leather",
+     0.94
+    ]
+   ],
+   "created_at": "2026-11-12T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d05",
+   "title": "Shiny black latex suit",
+   "tags": [
+    "latex",
+    "catsuit"
+   ],
+   "category": "Latex & Rubber",
+   "caption": "Full black latex suit with gloves.",
+   "concepts": [
+    [
+     "latex",
+     0.96
+    ]
+   ],
+   "created_at": "2026-11-25T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d06",
+   "title": "Rubber gear session",
+   "tags": [
+    "rubber",
+    "gear"
+   ],
+   "category": "Latex & Rubber",
+   "caption": "Heavy rubber gear and a gas mask.",
+   "concepts": [
+    [
+     "latex",
+     0.9
+    ],
+    [
+     "hood",
+     0.6
+    ]
+   ],
+   "created_at": "2026-09-03T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d07",
+   "title": "Shibari rope tie",
+   "tags": [
+    "shibari",
+    "rope"
+   ],
+   "category": "Rope & Shibari",
+   "caption": "Intricate rope bondage chest tie.",
+   "concepts": [
+    [
+     "rope",
+     0.97
+    ],
+    [
+     "bondage",
+     0.85
+    ]
+   ],
+   "created_at": "2026-11-18T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d08",
+   "title": "Rope bondage suspension clip",
+   "tags": [
+    "rope",
+    "bondage",
+    "suspension"
+   ],
+   "category": "Rope & Shibari",
+   "caption": "Partial suspension with jute rope.",
+   "concepts": [
+    [
+     "rope",
+     0.95
+    ],
+    [
+     "bondage",
+     0.93
+    ]
+   ],
+   "created_at": "2026-11-21T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d09",
+   "title": "Tied to the chair",
+   "tags": [
+    "tied",
+    "chair"
+   ],
+   "category": "BDSM & Bondage",
+   "caption": "Restrained with cuffs and straps.",
+   "concepts": [
+    [
+     "bondage",
+     0.9
+    ]
+   ],
+   "created_at": "2026-08-10T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d10",
+   "title": "Jockstrap mirror selfie",
+   "tags": [
+    "jockstrap",
+    "selfie"
+   ],
+   "category": "Underwear & Jockstraps",
+   "caption": "White jockstrap in the gym mirror.",
+   "concepts": [
+    [
+     "jockstrap",
+     0.95
+    ]
+   ],
+   "created_at": "2026-11-28T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d11",
+   "title": "Jocks in the locker room",
+   "tags": [
+    "jock",
+    "locker room"
+   ],
+   "category": "Locker Room & Showers",
+   "caption": "Two guys in jocks in the locker room.",
+   "concepts": [
+    [
+     "jockstrap",
+     0.88
+    ],
+    [
+     "shower",
+     0.7
+    ]
+   ],
+   "created_at": "2026-10-20T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d12",
+   "title": "Pup hood and harness",
+   "tags": [
+    "pup",
+    "hood",
+    "harness"
+   ],
+   "category": "Pup Play & Petplay",
+   "caption": "Blue neoprene pup hood with a harness.",
+   "concepts": [
+    [
+     "pup",
+     0.95
+    ],
+    [
+     "hood",
+     0.93
+    ],
+    [
+     "harness",
+     0.7
+    ]
+   ],
+   "created_at": "2026-11-05T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d13",
+   "title": "Puppy play at the meetup",
+   "tags": [
+    "pup play",
+    "puppy"
+   ],
+   "category": "Pup Play & Petplay",
+   "caption": "Pups playing with a ball at a meetup.",
+   "concepts": [
+    [
+     "pup",
+     0.92
+    ]
+   ],
+   "created_at": "2026-07-01T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d14",
+   "title": "Rubber mask",
+   "tags": [
+    "mask",
+    "rubber"
+   ],
+   "category": "Hoods & Masks",
+   "caption": "Close fitting rubber mask.",
+   "concepts": [
+    [
+     "hood",
+     0.85
+    ],
+    [
+     "latex",
+     0.8
+    ]
+   ],
+   "created_at": "2026-11-10T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d15",
+   "title": "Combat boots",
+   "tags": [
+    "boot",
+    "combat"
+   ],
+   "category": "Feet, Socks & Boots",
+   "caption": "Laced black combat boot close-up.",
+   "concepts": [
+    [
+     "boots",
+     0.95
+    ],
+    [
+     "military",
+     0.5
+    ]
+   ],
+   "created_at": "2026-11-15T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d16",
+   "title": "Boot worship",
+   "tags": [
+    "boots",
+    "worship"
+   ],
+   "category": "Feet, Socks & Boots",
+   "caption": "Licking leather boots.",
+   "concepts": [
+    [
+     "boots",
+     0.95
+    ],
+    [
+     "leather",
+     0.6
+    ]
+   ],
+   "created_at": "2026-10-01T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d17",
+   "title": "Army uniform inspection",
+   "tags": [
+    "military",
+    "uniform",
+    "army"
+   ],
+   "category": "Military & Tactical",
+   "caption": "Soldier in full army uniform.",
+   "concepts": [
+    [
+     "military",
+     0.95
+    ],
+    [
+     "uniform",
+     0.9
+    ]
+   ],
+   "created_at": "2026-11-08T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d18",
+   "title": "Camo and dog tags",
+   "tags": [
+    "camo",
+    "tactical"
+   ],
+   "category": "Military & Tactical",
+   "caption": "Camo pants and dog tags.",
+   "concepts": [
+    [
+     "military",
+     0.9
+    ]
+   ],
+   "created_at": "2026-09-20T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d19",
+   "title": "Firefighter turnout gear",
+   "tags": [
+    "firefighter",
+    "turnout"
+   ],
+   "category": "Firefighter & Turnout Gear",
+   "caption": "Fireman in turnout gear and suspenders.",
+   "concepts": [
+    [
+     "firefighter",
+     0.97
+    ],
+    [
+     "uniform",
+     0.7
+    ]
+   ],
+   "created_at": "2026-11-22T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d20",
+   "title": "Station calendar shoot",
+   "tags": [
+    "fireman",
+    "calendar"
+   ],
+   "category": "Firefighter & Turnout Gear",
+   "caption": "Calendar shoot at the fire station.",
+   "concepts": [
+    [
+     "firefighter",
+     0.9
+    ]
+   ],
+   "created_at": "2026-06-12T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d21",
+   "title": "Gym shower after workout",
+   "tags": [
+    "shower",
+    "gym"
+   ],
+   "category": "Locker Room & Showers",
+   "caption": "Steamy gym shower after the workout.",
+   "concepts": [
+    [
+     "shower",
+     0.95
+    ],
+    [
+     "muscle",
+     0.5
+    ]
+   ],
+   "created_at": "2026-11-27T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d22",
+   "title": "Muscle worship",
+   "tags": [
+    "muscle",
+    "worship"
+   ],
+   "category": "Muscle & Worship",
+   "caption": "Bodybuilder flexing for worship.",
+   "concepts": [
+    [
+     "muscle",
+     0.97
+    ]
+   ],
+   "created_at": "2026-11-01T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d23",
+   "title": "Muscular bear flex",
+   "tags": [
+    "muscular",
+    "bear"
+   ],
+   "category": "Bears & Daddies",
+   "caption": "Muscular hairy bear flexing.",
+   "concepts": [
+    [
+     "muscle",
+     0.85
+    ]
+   ],
+   "created_at": "2026-10-05T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d24",
+   "title": "Leather gear in the woods",
+   "tags": [
+    "leather",
+    "outdoor"
+   ],
+   "category": "Outdoor & Public",
+   "caption": "Leather vest and chaps outdoors in the woods.",
+   "concepts": [
+    [
+     "leather",
+     0.9
+    ],
+    [
+     "outdoor",
+     0.9
+    ]
+   ],
+   "created_at": "2026-11-14T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d25",
+   "title": "Rubber gear outside",
+   "tags": [
+    "rubber",
+    "public"
+   ],
+   "category": "Outdoor & Public",
+   "caption": "Rubber suit outside on a rooftop.",
+   "concepts": [
+    [
+     "latex",
+     0.9
+    ],
+    [
+     "outdoor",
+     0.85
+    ]
+   ],
+   "created_at": "2026-11-24T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d26",
+   "title": "Sneakers and white socks",
+   "tags": [
+    "sneakers",
+    "socks"
+   ],
+   "category": "Sneakers & Trainers",
+   "caption": "Fresh sneakers with white sports socks.",
+   "concepts": [
+    [
+     "sneakers",
+     0.95
+    ],
+    [
+     "socks",
+     0.9
+    ]
+   ],
+   "created_at": "2026-11-19T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d27",
+   "title": "Trainers collection",
+   "tags": [
+    "trainers"
+   ],
+   "category": "Sneakers & Trainers",
+   "caption": "A shelf of trainers.",
+   "concepts": [
+    [
+     "sneakers",
+     0.9
+    ]
+   ],
+   "created_at": "2026-08-22T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d28",
+   "title": "Sock feet",
+   "tags": [
+    "sock",
+    "feet"
+   ],
+   "category": "Feet, Socks & Boots",
+   "caption": "Black dress socks on feet.",
+   "concepts": [
+    [
+     "socks",
+     0.93
+    ]
+   ],
+   "created_at": "2026-10-11T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d29",
+   "title": "From the archive: the best of the year",
+   "tags": [
+    "archive"
+   ],
+   "category": "Selfies & Mirror Shots",
+   "caption": "The best of the year from the archive, a month of the top posts.",
+   "concepts": [],
+   "created_at": "2026-11-30T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d30",
+   "title": "Guys hanging out",
+   "tags": [
+    "guys"
+   ],
+   "category": "Group & Orgy",
+   "caption": "Some guys in the park with the dog.",
+   "concepts": [
+    [
+     "outdoor",
+     0.6
+    ]
+   ],
+   "created_at": "2026-11-26T10:00:00+00:00",
+   "media_type": "video"
+  },
+  {
+   "id": "d31",
+   "title": "Private leather harness",
+   "tags": [
+    "leather",
+    "harness"
+   ],
+   "category": "Leather & Gear",
+   "caption": "Private leather harness photo.",
+   "concepts": [
+    [
+     "leather",
+     0.99
+    ],
+    [
+     "harness",
+     0.99
+    ]
+   ],
+   "created_at": "2026-11-29T10:00:00+00:00",
+   "media_type": "image",
+   "is_private": true
+  },
+  {
+   "id": "d32",
+   "title": "Hidden rope tie",
+   "tags": [
+    "rope",
+    "shibari"
+   ],
+   "category": "Rope & Shibari",
+   "caption": "Hidden rope bondage.",
+   "concepts": [
+    [
+     "rope",
+     0.99
+    ],
+    [
+     "bondage",
+     0.99
+    ]
+   ],
+   "created_at": "2026-11-29T10:00:00+00:00",
+   "media_type": "video",
+   "hidden": true
+  },
+  {
+   "id": "d33",
+   "title": "Deleted latex",
+   "tags": [
+    "latex"
+   ],
+   "category": "Latex & Rubber",
+   "caption": "Deleted latex.",
+   "concepts": [
+    [
+     "latex",
+     0.99
+    ]
+   ],
+   "created_at": "2026-11-29T10:00:00+00:00",
+   "media_type": "image",
+   "is_deleted": true
+  },
+  {
+   "id": "d34",
+   "title": "Police uniform",
+   "tags": [
+    "police",
+    "uniform"
+   ],
+   "category": "Police & Security",
+   "caption": "Cop in uniform with cuffs.",
+   "concepts": [
+    [
+     "uniform",
+     0.92
+    ]
+   ],
+   "created_at": "2026-11-09T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d35",
+   "title": "Leather jacket street style",
+   "tags": [
+    "leather",
+    "jacket"
+   ],
+   "category": "Leather & Gear",
+   "caption": "Leather jacket on the street.",
+   "concepts": [
+    [
+     "leather",
+     0.8
+    ],
+    [
+     "outdoor",
+     0.5
+    ]
+   ],
+   "created_at": "2026-05-02T10:00:00+00:00",
+   "media_type": "image"
+  },
+  {
+   "id": "d36",
+   "title": "Bondage hood",
+   "tags": [
+    "hood",
+    "bondage"
+   ],
+   "category": "Hoods & Masks",
+   "caption": "Leather bondage hood with zipper.",
+   "concepts": [
+    [
+     "hood",
+     0.95
+    ],
+    [
+     "bondage",
+     0.8
+    ],
+    [
+     "leather",
+     0.7
+    ]
+   ],
+   "created_at": "2026-11-16T10:00:00+00:00",
+   "media_type": "image"
+  }
+ ],
+ "queries": [
+  {
+   "q": "leather",
+   "rel": {
+    "d01": 2,
+    "d02": 2,
+    "d03": 2,
+    "d04": 2,
+    "d24": 2,
+    "d35": 2,
+    "d16": 1,
+    "d36": 1
+   }
+  },
+  {
+   "q": "rubber",
+   "rel": {
+    "d05": 2,
+    "d06": 2,
+    "d14": 2,
+    "d25": 2
+   }
+  },
+  {
+   "q": "rope bondage",
+   "rel": {
+    "d07": 2,
+    "d08": 2,
+    "d09": 1,
+    "d36": 1
+   }
+  },
+  {
+   "q": "jockstraps",
+   "rel": {
+    "d10": 2,
+    "d11": 2
+   }
+  },
+  {
+   "q": "pup hood",
+   "rel": {
+    "d12": 2,
+    "d13": 1,
+    "d14": 1,
+    "d36": 1
+   }
+  },
+  {
+   "q": "boots",
+   "rel": {
+    "d15": 2,
+    "d16": 2,
+    "d03": 1
+   }
+  },
+  {
+   "q": "military uniform",
+   "rel": {
+    "d17": 2,
+    "d18": 1,
+    "d34": 1,
+    "d19": 1
+   }
+  },
+  {
+   "q": "firefighters",
+   "rel": {
+    "d19": 2,
+    "d20": 2
+   }
+  },
+  {
+   "q": "locker room showers",
+   "rel": {
+    "d21": 2,
+    "d11": 2
+   }
+  },
+  {
+   "q": "muscle worship",
+   "rel": {
+    "d22": 2,
+    "d23": 1,
+    "d16": 1
+   }
+  },
+  {
+   "q": "red leather harness",
+   "rel": {
+    "d02": 2,
+    "d01": 1,
+    "d04": 1,
+    "d12": 1
+   }
+  },
+  {
+   "q": "black latex suit",
+   "rel": {
+    "d05": 2,
+    "d25": 1,
+    "d06": 1
+   }
+  },
+  {
+   "q": "guys in leather gear outdoors",
+   "rel": {
+    "d24": 2,
+    "d25": 1,
+    "d35": 1,
+    "d03": 1
+   }
+  },
+  {
+   "q": "sneakers and socks",
+   "rel": {
+    "d26": 2,
+    "d27": 1,
+    "d28": 1
+   }
+  },
+  {
+   "q": "the best leather outfits",
+   "rel": {
+    "d04": 2,
+    "d01": 1,
+    "d02": 1,
+    "d03": 1,
+    "d24": 1,
+    "d35": 1
+   }
+  },
+  {
+   "q": "combat boot",
+   "rel": {
+    "d15": 2,
+    "d16": 1
+   }
+  },
+  {
+   "q": "red leather outfits from last month",
+   "now": "2026-12-09T12:00:00+00:00",
+   "rel": {
+    "d04": 2,
+    "d02": 2,
+    "d01": 1
+   }
+  },
+  {
+   "q": "rope bondage videos",
+   "now": "2026-12-09T12:00:00+00:00",
+   "rel": {
+    "d08": 2
+   }
+  },
+  {
+   "q": "rubber photos this week",
+   "now": "2026-11-27T12:00:00+00:00",
+   "rel": {
+    "d05": 2,
+    "d25": 0
+   }
+  },
+  {
+   "q": "videos from the last 30 days",
+   "now": "2026-12-09T12:00:00+00:00",
+   "rel": {
+    "d21": 2,
+    "d25": 2,
+    "d30": 2,
+    "d08": 2
+   }
+  }
+ ]
+}
