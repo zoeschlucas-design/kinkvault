@@ -9,7 +9,8 @@ export function VerifiedSpotlight() {
   useEffect(() => {
     api.get("/spotlight/verified", { params: { limit: 8 } }).then(({ data }) => setUsers(data)).catch(() => setUsers([]));
   }, []);
-  if (!users || users.length === 0) return null;
+  if (!users) return <section className="mb-8" aria-hidden="true" style={{ minHeight: 213 }} />;
+  if (users.length === 0) return null;
   return (
     <section className="mb-8" data-testid="verified-spotlight">
       <div className="flex items-center gap-2 mb-3">

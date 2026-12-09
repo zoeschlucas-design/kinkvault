@@ -213,6 +213,10 @@ export default function StartupGate({ children }) {
         r"""const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);
  const type=r.headers.get('Content-Type')||'';
  const hashed=/^\/static\/(?:js|css)\/[a-zA-Z0-9_.-]+\.[a-f0-9]{8,64}(?:\.chunk)?\.(?:js|css)$/.test(path);
+ const hashedFont=/^\/static\/fonts\/kv-[a-z0-9-]+\.[a-f0-9]{10}\.woff2$/.test(path);
+ if(publicHost&&['GET','HEAD'].includes(req.method)&&r.status===200&&hashedFont&&/^font\/woff2\b|^application\/(?:font-woff2|octet-stream)\b/i.test(type)&&!r.headers.has('Set-Cookie')){
+  out.headers.set('Cache-Control','public, max-age=31536000, immutable');
+ }
  if(publicHost&&['GET','HEAD'].includes(req.method)&&r.status===200&&hashed&&((path.endsWith('.js')&&/^(?:application|text)\/(?:javascript|ecmascript)\b/i.test(type))||(path.endsWith('.css')&&/^text\/css\b/i.test(type)))&&!r.headers.has('Set-Cookie')){
   out.headers.set('Cache-Control','public, max-age=31536000, immutable');
  }
@@ -948,6 +952,80 @@ def _install_ksi(out):
     spec.loader.exec_module(module)
     module.install(out, replace_once, ROOT)
 
+
+def perf_shell(out):
+    """KV-002 mobile performance: self-hosted fonts (no render-blocking Google CSS), analytics loaded
+    after the page is interactive, and route-level code splitting. No visual or auth change."""
+    html = out / "frontend/public/index.html"
+    text = html.read_text(encoding="utf-8")
+    fonts_css = (ROOT / "frontend/fonts.css").read_text(encoding="utf-8").strip()
+    fonts_dir = ROOT / "frontend/public/static/fonts"
+    shutil.copytree(fonts_dir, out / "frontend/public/static/fonts", dirs_exist_ok=True)
+    preload = "".join(
+        '<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/%s" />\n        ' % f.name
+        for f in sorted(fonts_dir.glob("*.woff2"))
+        if f.name.endswith("-normal-latin." + f.name.split(".")[-2] + ".woff2") or "-normal-latin." in f.name)
+    text, n = re.subn(r'<link href="https://fonts\.googleapis\.com/css2[^>]*/>', lambda m: preload + "<style>" + fonts_css + "</style>", text)
+    if n != 1:
+        raise RuntimeError("Google Fonts link not found in index.html")
+    for host in ("https://fonts.googleapis.com", "https://fonts.gstatic.com"):
+        text = re.sub(r'\s*<link rel="preconnect" href="%s"[^>]*/>' % re.escape(host), "", text)
+    # PostHog snippet: unchanged, but started after load + idle so it never competes with first paint.
+    pattern = re.compile(r"(<script>\s*)(!\(function \(t, e\) \{.*?posthog\.init\(.*?\}\);\s*)(<\/script>)", re.S)
+    if len(pattern.findall(text)) != 1:
+        raise RuntimeError("PostHog snippet not found in index.html")
+    text = pattern.sub(lambda m: m.group(1) + "window.addEventListener('load',function(){(window.requestIdleCallback||function(f){setTimeout(f,1)})(function(){" + m.group(2) + "},{timeout:4000});});\n        " + m.group(3), text)
+    # Start the health probe while the bundle downloads; StartupGate uses it for its first check only.
+    early = ("<script>try{window.__kvHealth=fetch('/api/health',{credentials:'same-origin',cache:'no-store'})"
+             ".then(function(r){return r.ok?r.json():null}).catch(function(){return null})}catch(e){}<" + "/script>\n        ")
+    text, n = re.subn(r"(<title>)", lambda m: early + m.group(1), text, count=1)
+    if n != 1:
+        raise RuntimeError("title tag not found in index.html")
+    html.write_text(text, encoding="utf-8")
+    gate = out / "frontend/src/components/StartupGate.jsx"
+    replace_once(gate, "    const check = async () => {\n      try {\n        const result = await api.get('/health',",
+        "    const check = async () => {\n      try {\n"
+        "        const early = window.__kvHealth; window.__kvHealth = null;\n"
+        "        if (early) { const body = await early; if (active && body && body.ok === true) { setStatus('ready'); return; } }\n"
+        "        const result = await api.get('/health',")
+
+
+
+def perf_routes(out):
+    """Route-level code splitting. Runs last so every installer that edits App.js has finished."""
+    app = out / "frontend/src/App.js"
+    src = app.read_text(encoding="utf-8")
+    pages = re.findall(r'^import (\w+) from "@/pages/(\w+)";\n', src, re.M)
+    lazy_names = []
+    for name, page in pages:
+        if page == "Feed":
+            continue
+        src = src.replace('import %s from "@/pages/%s";\n' % (name, page), "const %s = lazyPage(() => import(\"@/pages/%s\"));\n" % (name, page), 1)
+        lazy_names.append(name)
+    if len(lazy_names) < 20 or "Admin" not in lazy_names:
+        raise RuntimeError("Unexpected App.js page imports")
+    helper = """import { lazy, Suspense } from "react";
+import { Loader2 } from "lucide-react";
+
+// A stale tab can ask for a chunk that a newer deploy replaced: reload once to pick up the new build.
+const lazyPage = (load) => lazy(() => load().then((m) => { try { sessionStorage.removeItem("kv_chunk_reload"); } catch {} return m; }).catch((error) => {
+  let seen = true;
+  try { seen = sessionStorage.getItem("kv_chunk_reload") === "1"; sessionStorage.setItem("kv_chunk_reload", "1"); } catch {}
+  if (seen) throw error;
+  window.location.reload();
+  return new Promise(() => {});
+}));
+const RouteSpinner = () => <div className="flex justify-center py-32" role="status"><Loader2 className="animate-spin text-[#0066FF]" size={30} aria-label="Loading" /></div>;
+"""
+    # keep the stylesheet import first; hoisted helpers go after the import block
+    # imports are hoisted, so the helper only has to precede the first lazy const
+    at = src.index("const " + lazy_names[0] + " = lazyPage(")
+    src = src[:at] + helper + src[at:]
+    if src.count("<Routes>") != 2 or src.count("</Routes>") != 2:
+        raise RuntimeError("Unexpected App.js routes")
+    src = src.replace("<Routes>", "<Suspense fallback={<RouteSpinner />}><Routes>").replace("</Routes>", "</Routes></Suspense>")
+    app.write_text(src, encoding="utf-8")
+
 def prepare(mongo_only=False):
     if not ARCHIVE.is_file():
         raise SystemExit("Upload the original native production ZIP to this branch first.")
@@ -992,6 +1070,7 @@ def prepare(mongo_only=False):
         "frontend/src/pages/AiSearch.jsx",
         "frontend/src/pages/ConceptPage.jsx",
         # Blue Vault phase 2: older pages whose archive copy matched the repo.
+        "frontend/src/components/AnnouncementBar.jsx",
         "frontend/src/components/ConnectionGuard.jsx",
         "frontend/src/components/ConnectionsModal.jsx",
         "frontend/src/components/DonorBadge.jsx",
@@ -1014,6 +1093,7 @@ def prepare(mongo_only=False):
         shutil.copyfile(ROOT / component, OUT / component)
     blue_vault_shell(OUT)
     blue_vault_cyan_cleanup(OUT)
+    perf_shell(OUT)
     # Outage screen copy (owner request t231u). Label, layout, Try again and auto-retry unchanged.
     gate = OUT / "frontend/src/components/StartupGate.jsx"
     replace_once(gate, "'Backend temporarily unavailable'", '"We\'re a little TIED up right now"')
@@ -1216,6 +1296,7 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.fast_feed_runtime import install_fast_feed
 
         install_fast_feed(ROOT, OUT)
+        perf_routes(OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
