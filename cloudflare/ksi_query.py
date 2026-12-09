@@ -27,6 +27,38 @@ EMBED_TTL = 900
 EMBED_MAX = 1000
 
 
+_RERANK_CACHE = {}
+_RERANK_PENDING = set()
+RERANK_TTL = 900
+RERANK_MAX = 1000
+_RERANK_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ksi-rerank")
+
+
+def _remember_rerank(rkey, rows):
+    if len(_RERANK_CACHE) >= RERANK_MAX:
+        for old, _v in sorted(_RERANK_CACHE.items(), key=lambda kv: kv[1][0])[:RERANK_MAX // 10]:
+            _RERANK_CACHE.pop(old, None)
+    _RERANK_CACHE[rkey] = (time.time(), rows)
+
+
+def _schedule_rerank(rkey, query, texts):
+    if rkey in _RERANK_PENDING or len(_RERANK_PENDING) >= 8:
+        return
+    _RERANK_PENDING.add(rkey)
+
+    def run():
+        import workers_ai
+        try:
+            rows = workers_ai.rerank(query, texts, timeout_s=2.0)
+            if rows:
+                _remember_rerank(rkey, rows)
+        except Exception:
+            logger.warning("ksi_rerank_background_failed")
+        finally:
+            _RERANK_PENDING.discard(rkey)
+    _RERANK_POOL.submit(run)
+
+
 def _embed_cached(workers_ai, query):
     key = " ".join((query or "").lower().split())[:300]
     now = time.time()
@@ -287,6 +319,7 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         return found, name, e_ms, _ms(t1)
 
     cache_state = {"embed": 0}
+    rerank_state = 0
     semantic_job = _POOL.submit(_semantic)
     keyword_started = time.perf_counter()
     keyword_docs = 0
@@ -315,21 +348,33 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
     timed_out = False
     failed = False
     rerank_ms = 0
-    if rerank and elapsed >= 0.45:
-        rerank = False
+    rerank_state = 0
     if rerank:
         visible_preview = [media_id for media_id in fused if ksi_rank.content_visible(records.get(media_id), blocked, banned, staff=staff)
                            and ksi_rank.matches_filters(records.get(media_id), filters)][:20]
         texts = [ksi_rank.rerank_passage(records.get(media_id)) for media_id in visible_preview]
         if len([text for text in texts if text]) >= 2:
-            rerank_started = time.perf_counter()
-            rows = workers_ai.rerank(query, texts, timeout_s=0.35)
-            rerank_ms = _ms(rerank_started)
-            if rows is None:
-                timed_out = True
-                failed = True
+            rkey = (" ".join(query.lower().split())[:300], repr(sorted((filters or {}).items())), tuple(visible_preview))
+            hit = _RERANK_CACHE.get(rkey)
+            if hit and time.time() - hit[0] < RERANK_TTL:
+                rerank_rows = hit[1]
+                rerank_state = 2
+            elif _flag("KSI_RERANK_SYNC") and elapsed < 0.45:
+                rerank_started = time.perf_counter()
+                rows = workers_ai.rerank(query, texts, timeout_s=0.35)
+                rerank_ms = _ms(rerank_started)
+                if rows is None:
+                    timed_out = True
+                    failed = True
+                else:
+                    rerank_rows = rows
+                    rerank_state = 1
+                    _remember_rerank(rkey, rows)
             else:
-                rerank_rows = rows
+                # Fused order now; the reranked order is computed off the request path
+                # and used for the same query and candidates for the next 15 minutes.
+                _schedule_rerank(rkey, query, texts)
+                rerank = False
         else:
             rerank = False
     kept, mode, scores = ksi_rank.assemble_results(
@@ -351,7 +396,8 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         rerank=mode, index=index_name, keyword_docs=keyword_docs))
     if isinstance(timing, dict):
         timing.update({"embed": embed_ms, "vector": vector_ms, "keyword": keyword_ms, "concept": concept_ms,
-                       "rerank": rerank_ms, "ksi": _ms(started), "embedcache": cache_state["embed"]})
+                       "rerank": rerank_ms, "ksi": _ms(started), "embedcache": cache_state["embed"],
+                       "rerankmode": rerank_state})
     return results, matched
 
 

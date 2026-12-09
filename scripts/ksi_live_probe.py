@@ -48,6 +48,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="https://kinkvault.online")
     ap.add_argument("--json")
+    ap.add_argument("--passes", type=int, default=1, help="repeat the query set; pass 2+ hits the embedding cache")
     args = ap.parse_args()
     url = args.base.rstrip("/") + "/api/ksi/search"
     session = requests.Session()
@@ -55,7 +56,8 @@ def main():
     session.headers.update({"Origin": args.base.rstrip("/"), "User-Agent": "KinkVault-KSI-probe/1"})
     session.post(url, json={"query": "warmup"}, timeout=30)
     lat, hit10, zero, counts, statuses = [], [], 0, [], {}
-    for q in QUERIES:
+    legs, per_pass = {}, []
+    for q in QUERIES * max(1, args.passes):
         start = time.perf_counter()
         try:
             r = session.post(url, json={"query": q}, timeout=30)
@@ -66,6 +68,10 @@ def main():
         statuses[status] = statuses.get(status, 0) + 1
         if status != 200:
             continue
+        for part in (r.headers.get("Server-Timing") or "").split(","):
+            name, _, dur = part.strip().partition(";dur=")
+            if name and dur.replace(".", "", 1).isdigit():
+                legs.setdefault(name, []).append(float(dur))
         items = (r.json() or {}).get("items") or []
         counts.append(len(items))
         if not items:
@@ -80,8 +86,14 @@ def main():
             if want & toks(blob):
                 good += 1
         hit10.append(good / min(10, len(items)))
+    n = len(QUERIES)
+    for i in range(max(1, args.passes)):
+        chunk = lat[i * n:(i + 1) * n]
+        per_pass.append({"p50_ms": pct(chunk, 50), "p95_ms": pct(chunk, 95)})
     out = {
-        "queries": len(QUERIES), "statuses": statuses,
+        "queries": len(QUERIES), "passes": per_pass, "statuses": statuses,
+        "server_timing_p50": {k: pct(v, 50) for k, v in sorted(legs.items())},
+        "server_timing_p95": {k: pct(v, 95) for k, v in sorted(legs.items())},
         "p50_ms": pct(lat, 50), "p95_ms": pct(lat, 95), "mean_ms": int(statistics.mean(lat)),
         "zero_result_queries": zero,
         "lexical_precision_at_10": round(statistics.mean(hit10), 3) if hit10 else 0,
@@ -91,7 +103,7 @@ def main():
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(out, fh)
-    return 0 if statuses.get(200) == len(QUERIES) else 1
+    return 0 if statuses.get(200) == len(QUERIES) * max(1, args.passes) else 1
 
 
 if __name__ == "__main__":
