@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import api, { formatApiError } from "../lib/api";
 
@@ -11,6 +11,8 @@ export default function EnhanceBackfill() {
   const [recent, setRecent] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [job, setJob] = useState(null);
+  const timer = useRef(null);
   const isAdmin = user?.role === "admin";
 
   async function load() {
@@ -25,7 +27,21 @@ export default function EnhanceBackfill() {
       setConf(null);
     }
   }
-  useEffect(() => { if (isAdmin) load(); }, [isAdmin]);
+  async function loadJob() {
+    try {
+      const { data } = await api.get("/admin/enhance-media/job");
+      setJob(data.job);
+    } catch {
+      setJob(null);
+    }
+  }
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    load();
+    loadJob();
+    timer.current = setInterval(loadJob, 10000);
+    return () => clearInterval(timer.current);
+  }, [isAdmin]);
   if (!isAdmin) return null;
 
   async function save(patch) {
@@ -49,7 +65,7 @@ export default function EnhanceBackfill() {
       const expected = Math.round(preview.matched * EXPECTED_SHARE);
       if (!window.confirm(`Check ${preview.matched} files (${preview.images} photos, ${preview.videos} videos) and enhance only the pixelated or blurry ones (about ${expected})? Runs 2× on the existing server, originals are kept, sharp files are skipped. No AI charges.`)) return;
       const { data } = await api.post("/admin/enhance-media", undefined, { timeout: 60000 });
-      setMessage(`Checking ${data.queued} files in the background. Progress appears below.`);
+      setMessage(data.resumed ? `Continuing the earlier job: ${data.queued} files left to check.` : `Checking ${data.queued} files in the background.`);
     } catch (error) {
       setMessage(formatApiError(error.response?.data?.detail) || "Couldn’t start the job.");
     } finally {
@@ -81,6 +97,13 @@ export default function EnhanceBackfill() {
       </label>}
       <span role="status" className="text-sm">{message}</span>
     </div>
+    {job && <p className="text-xs mt-2" role="status">
+      Job {job.status}: checked {job.checked}/{job.total} · enhanced {job.enhanced}
+      {job.labels && Object.keys(job.labels).length > 0 ? ` (${Object.entries(job.labels).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}
+      {" "}· skipped {job.skipped} · failed {job.failed}
+      {job.status === "stale" ? ` · no progress for ${Math.round((job.heartbeat_age_seconds || 0) / 60)} min. The server may have restarted. Press “Enhance blurry/pixelated media” to continue it.` : ""}
+      {job.resumes > 0 ? ` · resumed ${job.resumes}×` : ""}
+    </p>}
     {conf?.counts && <p className="text-xs mt-2 opacity-70">
       Enhanced {conf.counts.enhanced} · skipped as sharp or unsupported {conf.counts.skipped} · failed (original kept) {conf.counts.failed} · reverted {conf.counts.reverted}
     </p>}

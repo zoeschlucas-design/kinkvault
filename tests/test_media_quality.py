@@ -104,7 +104,7 @@ class RuntimeTests(unittest.TestCase):
         for route in ('"/admin/enhance-media"', '"/admin/enhance-media/settings"', '"/admin/media/{media_id}/enhance/revert"'):
             self.assertIn(route, rt.RUNTIME)
         self.assertNotIn("require_staff", rt.RUNTIME)
-        self.assertEqual(rt.RUNTIME.count("Depends(require_admin)"), 5)
+        self.assertEqual(rt.RUNTIME.count("Depends(require_admin)"), 6)
 
     def test_original_is_kept_and_failure_serves_original(self):
         self.assertIn('"original_path": path', rt.RUNTIME)
