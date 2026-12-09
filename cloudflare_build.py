@@ -1303,6 +1303,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.fast_feed_runtime import install_fast_feed
 
         install_fast_feed(ROOT, OUT)
+
+        from cloudflare.media_cache import install_media_cache
+
+        install_media_cache(ROOT, OUT)
         perf_routes(OUT)
 
 def revision():
