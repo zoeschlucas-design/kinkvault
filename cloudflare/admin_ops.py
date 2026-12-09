@@ -223,3 +223,103 @@ def install_models(out, root):
     _patch_workers_ai(out)
     _patch_server_models(out)
     _patch_admin_ui(out, root)
+
+
+SCENE_ROUTES = '''
+
+_SCENES = {"enabled": False}
+_SCENE_SYSTEM = ("You describe keyframes from a video in an 18+ adult archive so members can search it. "
+                 "Describe only what is clearly visible in each panel: people, clothing, gear, setting and action. "
+                 "Never guess identities. Return JSON only.")
+_SCENE_PROMPT = ("The image is a grid of keyframes from one video, in time order (left to right, top to bottom). "
+                 'Return {"scenes": [{"panel": 1, "caption": "one short sentence"}]} with one entry per panel.')
+SCENE_FRAMES = 4
+
+
+def _scene_estimate(videos):
+    model = _ai_active_model()
+    pin, pout = _price_for(model)
+    tin, tout = _AI_EST_TOKENS.get(model, (_AI_EST_IN, _AI_EST_OUT))
+    per_call = (tin * 1.5) / 1_000_000 * pin + (tout * 1.5) / 1_000_000 * pout
+    return {"videos": videos, "calls": videos, "est_cost_usd": round(videos * per_call, 2), "model": model,
+            "frames_per_video": SCENE_FRAMES}
+
+
+def _video_scene_pass(media_id, frames):
+    """Opt-in: one vision call on a 4-keyframe sheet; stores short scene captions. Best effort."""
+    if not _SCENES["enabled"] or len(frames or []) < 2:
+        return
+    try:
+        step = max(1, len(frames) // SCENE_FRAMES)
+        picked = [f for f in frames[::step] if f is not None][:SCENE_FRAMES]
+        holder = workers_ai.vision_scope(None)
+        text = workers_ai.generate_vision_explicit(_SCENE_SYSTEM, _SCENE_PROMPT, picked)
+        record_ai_usage(1)
+        start, end = text.find("{"), text.rfind("}")
+        data = json.loads(text[start:end + 1]) if start != -1 and end > start else {}
+        scenes = []
+        for i, row in enumerate((data.get("scenes") or [])[:SCENE_FRAMES]):
+            cap = str((row or {}).get("caption") or "").strip()[:200] if isinstance(row, dict) else ""
+            if cap:
+                scenes.append({"index": i, "caption": cap})
+        if scenes:
+            sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+                "video_scenes": scenes, "video_scenes_provenance": {
+                    "model": holder.get("last") or _ai_active_model(), "prompt": "scenes-v1",
+                    "at": datetime.now(timezone.utc).isoformat()}}})
+    except Exception as error:
+        logger.warning(f"video scene pass skipped: {type(error).__name__}")
+
+
+class ScenesReq(BaseModel):
+    enabled: bool
+
+
+@api_router.get("/admin/ai/scenes")
+async def admin_ai_scenes(staff: dict = Depends(require_staff)):
+    base = {"media_type": "video", "is_deleted": {"$ne": True}}
+    total = await db.media.count_documents(base)
+    done = await db.media.count_documents({**base, "video_scenes.0": {"$exists": True}})
+    return {"enabled": _SCENES["enabled"], "videos": total, "with_scenes": done,
+            "backfill_estimate": _scene_estimate(max(0, total - done)), "backfill_started": False}
+
+
+@api_router.put("/admin/ai/scenes")
+async def admin_ai_scenes_set(req: ScenesReq, admin: dict = Depends(require_admin)):
+    await db.settings.update_one({"_id": "video_scenes"}, {"$set": {
+        "enabled": bool(req.enabled), "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    _SCENES["enabled"] = bool(req.enabled)
+    return {"ok": True, "enabled": _SCENES["enabled"]}
+
+
+@app.on_event("startup")
+async def _kv_load_scene_setting():
+    try:
+        doc = await db.settings.find_one({"_id": "video_scenes"})
+        _SCENES["enabled"] = bool(doc and doc.get("enabled"))
+    except Exception:
+        logger.warning("video scene setting not loaded")
+
+
+app.include_router(api_router)
+'''
+
+
+def install_scenes(out, root):
+    path = out / "backend" / "server.py"
+    _edit(path, [
+        ("""        if "title" in update["$set"]:
+            title = update["$set"]["title"]""",
+         """        if media_type == "video":
+            _video_scene_pass(media_id, frames)
+        if "title" in update["$set"]:
+            title = update["$set"]["title"]""", "scene hook"),
+        ("\napp.include_router(api_router)\n", SCENE_ROUTES, "scene routes"),
+    ])
+    admin = out / "frontend" / "src" / "pages" / "Admin.jsx"
+    _edit(admin, [
+        ('import { AiModelsPanel } from "../components/AdminOps";\n',
+         'import { AiModelsPanel, VideoScenesPanel } from "../components/AdminOps";\n', "scene import"),
+        ('<><AiModelsPanel /><KsiPanel /></>', '<><AiModelsPanel /><VideoScenesPanel /><KsiPanel /></>', "scene panel"),
+    ])
+
