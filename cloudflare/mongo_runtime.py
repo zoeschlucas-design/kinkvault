@@ -5,25 +5,34 @@ import re
 
 
 GROUNDED_PROMPT = '''_SYSTEM = (
-    "You are a careful, literal visual describer for an adult gay men's kink and fetish "
-    "media library used by consenting adults (18+). Describe only what is clearly visible. "
-    "Never guess acts, roles, dynamics, intentions or locations that the image does not show. "
-    "Return only the requested JSON, without disclaimers."
+    "You are a precise visual tagger for an adult gay men's kink and fetish media library. "
+    "All members are verified adults (18+) and explicit content is expected. Describe only what is "
+    "clearly visible, in direct adult terms: nudity, body parts, underwear, socks and footwear, gear, "
+    "and any act or position you can see. Do not soften or omit explicit details that are visible, "
+    "and never invent ones that are not. Return only JSON."
 )
 
 
 def _build_prompt() -> str:
     cats = ", ".join(CATEGORIES)
     return (
-        "Describe this image. Respond with ONLY compact minified JSON, no markdown, of the exact shape:\\n"
-        '{"caption": "...", "title": "...", "tags": ["..."], "category": "..."}\\n'
-        "- caption: one factual sentence naming the people, clothing, gear and setting you can see.\\n"
-        "- title: 2-6 words in Title Case, using only things named in the caption.\\n"
-        "- tags: up to 10 short lowercase tags, each for something clearly visible "
-        "(clothing, gear, materials, body features, setting, visible activity). "
-        "Fewer accurate tags are better than more. Do not add sexual acts, roles, dynamics or "
-        "places unless they are plainly shown. Never turn category names into tags.\\n"
-        f"- category: the single best fit from [{cats}] only if it clearly applies, otherwise null.\\n"
+        "Look at the image and respond with ONLY compact minified JSON, no markdown, of the exact shape:\\n"
+        '{"visible": ["..."], "act": "...", "caption": "...", "title": "...", "tags": ["..."], "category": null}\\n'
+        "- visible: every clearly visible element in plain words: each person, exposed body parts "
+        "(for example bare butt, chest, genitals), clothing and underwear (say when it is pulled down, "
+        "open or removed), socks and footwear, gear, props, setting, and the act or position taking place "
+        "(for example spanking, over the knee, kneeling, bound). When an act is taking place, name the "
+        "act itself in visible, for example spanking when a man is held over a knee and his bare butt is "
+        "exposed, bondage, wrestling or oral.\\n"
+        "- act: the sex act or kink act visibly taking place, in one or two words (for example spanking, "
+        "bondage, wrestling, oral), or none when no act is shown.\\n"
+        "- caption: one direct, factual sentence naming the act, the people and their exposed body parts, "
+        "using the explicit terms from visible.\\n"
+        "- title: 3-7 words in Title Case describing the main act or subject, using only words from "
+        "visible or caption.\\n"
+        "- tags: up to 12 short lowercase tags taken from visible. No guesses about things not shown. "
+        "Never turn category names into tags.\\n"
+        f"- category: one value from [{cats}] only if it plainly applies, otherwise null.\\n"
         "Return JSON only."
     )
 
@@ -56,6 +65,68 @@ async def admin_backfill_untitled(staff: dict = Depends(require_staff), dry_run:
 
 
 '''
+
+EXPLICIT_VISION = '''
+
+def _chat_text(result):
+    if isinstance(result, dict):
+        text = result.get('response')
+        if isinstance(text, str):
+            return text
+        choices = result.get('choices')
+        if isinstance(choices, list) and choices:
+            content = (choices[0].get('message') or {}).get('content')
+            if isinstance(content, str):
+                return content
+    raise RuntimeError('Workers AI returned no text')
+
+
+def _usable_json(text):
+    import json
+    start, end = text.find('{'), text.rfind('}')
+    if start == -1 or end <= start:
+        return False
+    try:
+        data = json.loads(text[start:end + 1])
+    except ValueError:
+        return False
+    return isinstance(data, dict) and bool(data.get('caption') or data.get('tags'))
+
+
+def generate_vision_explicit(system, prompt, pil_images, fallback=True):
+    """Tagging model: Mistral Small 3.1 through the bridge, which answers explicit adult
+    prompts. A failure, refusal or unusable reply falls back to the already licensed Llama
+    vision model unless fallback is False (the admin test)."""
+    images = [x for x in pil_images if x is not None]
+    if not images:
+        raise RuntimeError('No image to analyze')
+    from PIL import Image, ImageOps
+    if len(images) == 1:
+        sheet = ImageOps.exif_transpose(images[0]).convert('RGB')
+        sheet.thumbnail((768, 768))
+    else:
+        images = images[:9]
+        cols = min(len(images), 3)
+        rows = (len(images) + cols - 1) // cols
+        sheet = Image.new('RGB', (cols * 384, rows * 384), 'white')
+        for i, im in enumerate(images):
+            sheet.paste(ImageOps.pad(im.convert('RGB'), (384, 384)), ((i % cols) * 384, (i // cols) * 384))
+    buf = io.BytesIO()
+    sheet.save(buf, format='JPEG', quality=85)
+    try:
+        text = _chat_text(_call('vision2', {
+            'system': system, 'prompt': prompt + '\\nReturn valid JSON only.',
+            'image': base64.b64encode(buf.getvalue()).decode(), 'max_tokens': 900}))
+        if _usable_json(text):
+            return text
+        error = VisionFailure('provider_error')
+    except Exception as exc:
+        error = exc
+    if not fallback:
+        raise error
+    return generate_vision(system, prompt, images, True)
+'''
+
 
 def replace_block(source, start, end, replacement=""):
     first = source.index(start)
@@ -227,6 +298,17 @@ async def health(response: StarletteResponse):
 
 """,
     )
+    prices = '    "@cf/meta/llama-3.2-11b-vision-instruct": (0.049, 0.676),\n'
+    if server.count(prices) != 1:
+        raise RuntimeError("AI price table changed")
+    server = server.replace(prices, '    "@cf/mistralai/mistral-small-3.1-24b-instruct": (0.351, 0.555),\n' + prices)
+    est = "        est_in = calls * _AI_EST_IN\n        est_out = calls * _AI_EST_OUT\n"
+    if server.count(est) != 1:
+        raise RuntimeError("AI usage estimate changed")
+    server = server.replace(est, "        tokens_in, tokens_out = _AI_EST_TOKENS.get(model, (_AI_EST_IN, _AI_EST_OUT))\n"
+                                 "        est_in = calls * tokens_in\n        est_out = calls * tokens_out\n")
+    server = server.replace("_AI_EST_OUT = 200\n", "_AI_EST_OUT = 200\n"
+        "_AI_EST_TOKENS = {'@cf/mistralai/mistral-small-3.1-24b-instruct': (700, 220)}\n", 1)
     server = server.replace(
         '        "ai_caption": m.get("ai_caption", ""),',
         '        "ai_caption": m.get("ai_caption", ""),\n        "ai_metadata_status": m.get("ai_metadata_status"),',
@@ -258,9 +340,9 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
     ImageDraw.Draw(image).rectangle((25, 25, 135, 135), fill="red")
     try:
         raw = await asyncio.wait_for(asyncio.to_thread(
-            workers_ai.generate_vision, "Describe simple geometric images.",
-            "Return JSON with title, caption and tags for the visible shape and color.",
-            [image], True), timeout=20)
+            workers_ai.generate_vision_explicit, "Describe simple geometric images.",
+            "Return JSON with visible, title, caption and tags for the visible shape and color.",
+            [image], False), timeout=30)
         result = json.loads(ai_engine._strip_json(raw))
         update = metadata_update(result, False) if isinstance(result, dict) else None
         return {"ok": update is not None, "status": "complete" if update else "no_metadata"}
@@ -279,12 +361,27 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
     engine_path = backend / "ai_engine.py"
     engine = engine_path.read_text(encoding="utf-8")
     engine = replace_block(engine, "_SYSTEM = (", "def _strip_json", GROUNDED_PROMPT)
+    call = ('    raw=await own_cloudflare.generate_vision_async(_SYSTEM,_build_prompt()'
+            '+"\\nReturn valid JSON only.",[pil_image])')
+    if engine.count(call) != 1:
+        raise RuntimeError("ai_engine vision call changed")
+    engine = engine.replace(call, '    import workers_ai\n    raw = await asyncio.to_thread(workers_ai.generate_vision_explicit, _SYSTEM, _build_prompt(), [pil_image])')
+    norm = '    return {"tags": tags, "category": category, "caption": caption, "title": title}\n'
+    if engine.count(norm) != 2 or engine.index(norm) > engine.index("async def analyze_frames_async"):
+        raise RuntimeError("ai_engine normalize changed")
+    engine = engine.replace(norm, '    act = str(parsed.get("act") or "").strip().lower()[:40]\n'
+        '    if act in ("", "none", "n/a", "null", "no act", "unknown", "posing", "standing"):\n'
+        '        act = ""\n'
+        '    visible = parsed.get("visible") or []\n'
+        '    visible = ", ".join(str(v) for v in visible[:40]) if isinstance(visible, list) else str(visible)[:600]\n'
+        '    if act:\n        visible = visible + ", " + act\n        if act not in tags:\n            tags = [act, *tags][:15]\n'
+        '    return {"tags": tags, "category": category, "caption": caption, "title": title, "visible": visible[:900]}\n', 1)
     frames_old = '        if not caption and r.get("caption"):\n            caption = r["caption"]\n'
     frames_ret = ('    category = cat_counts.most_common(1)[0][0] if cat_counts else None\n'
                   '    return {"tags": tags, "category": category, "caption": caption, "title": title}')
     if engine.count(frames_old) != 1 or engine.count(frames_ret) != 1:
         raise RuntimeError("ai_engine frame merge anchors changed")
-    engine = engine.replace(frames_old, frames_old + '        if r.get("caption"):\n            captions.append(r["caption"])\n')
+    engine = engine.replace(frames_old, frames_old + '        captions.extend(x for x in (r.get("caption"), r.get("visible")) if x)\n')
     engine = engine.replace("    cat_counts = Counter()\n", "    cat_counts = Counter()\n    captions = []\n", 1)
     engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions)}')
     engine_path.write_text(engine, encoding="utf-8")
@@ -313,9 +410,13 @@ def vision_failure(error):
 
 def _call(kind,payload):""", 1)
     workers_ai = workers_ai.replace(
+        "VISION_MODEL='@cf/meta/llama-3.2-11b-vision-instruct'\n",
+        "VISION_MODEL='@cf/mistralai/mistral-small-3.1-24b-instruct'\nFALLBACK_VISION_MODEL='@cf/meta/llama-3.2-11b-vision-instruct'\n", 1)
+    workers_ai = workers_ai.replace("'descriptions':VISION_MODEL", "'descriptions':FALLBACK_VISION_MODEL", 1)
+    workers_ai = workers_ai.replace(
         "    if not r.ok:raise RuntimeError('Workers AI HTTP '+str(r.status_code))",
         """    if not r.ok:
-        if kind == 'vision':
+        if kind in ('vision', 'vision2'):
             if r.status_code in (401, 403):
                 raise VisionFailure('bridge_auth')
             try:
@@ -326,6 +427,7 @@ def _call(kind,payload):""", 1)
         raise RuntimeError('Workers AI HTTP '+str(r.status_code))""",
         1,
     )
+    workers_ai += EXPLICIT_VISION
     workers_ai_path.write_text(workers_ai, encoding="utf-8")
 
     # KSI still needs the authenticated Vectorize bridge.
@@ -363,13 +465,27 @@ class Bridge:
     bridge = replace_block(bridge, " const data=await req.json();", " if(path==='ai-license')", " const data = await req.json();\n")
     bridge = replace_block(bridge, " if(path==='health')", " return json({error:'not found'},404);\n }catch")
     bridge = 'import { visionFailure } from "./vision-errors.mjs";\n' + bridge
+    models_old = "vision:'@cf/meta/llama-3.2-11b-vision-instruct',"
+    if bridge.count(models_old) != 1:
+        raise RuntimeError("Bridge model map changed")
+    bridge = bridge.replace(models_old, models_old + "vision2:'@cf/mistralai/mistral-small-3.1-24b-instruct',")
     bridge = bridge.replace(
         "  const result=await env.AI.run(models[data.kind],input);return json({result});",
-        """  try {
-   const result = await env.AI.run(models[data.kind], input);
+        """  let runInput = input;
+  if (data.kind === 'vision2') {
+   if (typeof input.image !== 'string' || input.image.length > 4_000_000 || !/^[A-Za-z0-9+/=]+$/.test(input.image)
+       || typeof input.prompt !== 'string' || input.prompt.length > 8000) return json({error: 'invalid image'}, 400);
+   runInput = {messages: [
+    {role: 'system', content: String(input.system || '').slice(0, 4000)},
+    {role: 'user', content: [{type: 'text', text: input.prompt},
+     {type: 'image_url', image_url: {url: 'data:image/jpeg;base64,' + input.image}}]}],
+    max_tokens: Math.min(Number(input.max_tokens) || 900, 1200), temperature: 0.1};
+  }
+  try {
+   const result = await env.AI.run(models[data.kind], runInput);
    return json({result});
   } catch (error) {
-   if (data.kind !== 'vision') throw error;
+   if (data.kind !== 'vision' && data.kind !== 'vision2') throw error;
    return json({error: visionFailure(error)}, 502);
   }""",
         1,
