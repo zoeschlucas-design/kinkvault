@@ -970,6 +970,10 @@ def perf_shell(out):
         raise RuntimeError("Google Fonts link not found in index.html")
     for host in ("https://fonts.googleapis.com", "https://fonts.gstatic.com"):
         text = re.sub(r'\s*<link rel="preconnect" href="%s"[^>]*/>' % re.escape(host), "", text)
+    # Session recording is off for good (owner decision): the client flag wins over any remote setting.
+    text, n = re.subn(r"session_recording:\s*\{[^}]*\},", "disable_session_recording: true,\n                disable_surveys: true,", text, count=1)
+    if n != 1 or "disable_session_recording: true" not in text:
+        raise RuntimeError("PostHog session_recording block not found in index.html")
     # PostHog snippet: unchanged, but started after load + idle so it never competes with first paint.
     pattern = re.compile(r"(<script>\s*)(!\(function \(t, e\) \{.*?posthog\.init\(.*?\}\);\s*)(<\/script>)", re.S)
     if len(pattern.findall(text)) != 1:
