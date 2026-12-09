@@ -10,7 +10,7 @@ import { ProfileSongPlayer, ProfileSongEditor } from "../components/ProfileSong"
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark, Lock, Settings as SettingsIcon } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -69,6 +69,10 @@ function ProfileContent({ username, user, setUser }) {
         setUname(data.username || "");
         setBio(data.bio || "");
         setLoading(false);
+        if (data.restricted) {
+          setPostsStatus("restricted");
+          return;
+        }
       } catch (error) {
         if (signal.aborted) return;
         setProfileError(error.response?.status === 404 ? "missing" : "unavailable");
@@ -115,6 +119,7 @@ function ProfileContent({ username, user, setUser }) {
     if (!user) return;
     const { data } = await api.post(`/users/${profile.id}/follow`);
     setProfile((p) => ({ ...p, is_following: data.following, followers: data.followers }));
+    if (profile.restricted === "followers" && data.following) retry();
   };
 
   const [opening, setOpening] = useState(false);
@@ -227,7 +232,7 @@ function ProfileContent({ username, user, setUser }) {
               <p className="text-[#9CA3AF] text-sm mt-3 max-w-md leading-relaxed">{profile.bio}</p>
             ) : null}
             <div className="kv-profile-stats">
-              <span className="text-white font-semibold">{profile.media_count} <span className="text-[#6B7280] font-normal">POSTS</span></span>
+              <span className="text-white font-semibold">{profile.media_count ?? "—"} <span className="text-[#6B7280] font-normal">POSTS</span></span>
               <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
               <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
               <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
@@ -244,6 +249,7 @@ function ProfileContent({ username, user, setUser }) {
               ) : (
                 <>
                   <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-5 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><Pencil size={14} /> Edit</button>
+                  <Link to="/settings" data-testid="profile-settings-link" className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-4 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><SettingsIcon size={14} /> Settings</Link>
                   <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
                   {!profile.verified && <VerificationRequest />}
                   <ActivityToggle user={user} setUser={setUser} />
@@ -268,6 +274,17 @@ function ProfileContent({ username, user, setUser }) {
         </div>
       </div>
 
+      {postsStatus === "restricted" ? (
+        <div className="kv-profile-gallery">
+          <p data-testid="profile-restricted" className="kv-state flex flex-col items-center gap-2">
+            <Lock size={22} />
+            {profile.restricted === "followers"
+              ? (user ? "Only followers can see this member's posts. Follow to see them." : "Only followers can see this member's posts. Sign in and follow to see them.")
+              : "Only signed-in members can see this profile. Sign in to see posts."}
+            {!user && <Link to="/login" className="underline">Sign in</Link>}
+          </p>
+        </div>
+      ) : (
       <div className="kv-profile-gallery">
         <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
           {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark]] : [])].map(([k, label, Ic]) => (
@@ -291,6 +308,7 @@ function ProfileContent({ username, user, setUser }) {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

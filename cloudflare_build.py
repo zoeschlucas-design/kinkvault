@@ -1032,6 +1032,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         shutil.copy(ROOT / "cloudflare" / "ai_metadata.py", OUT / "backend" / "ai_metadata.py")
         shutil.copy(ROOT / "cloudflare" / "vision-errors.mjs", OUT / "vision-errors.mjs")
         install_mongo_runtime(OUT)
+        from cloudflare.privacy_patch import install_member_privacy
+
+        install_member_privacy(ROOT, OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
