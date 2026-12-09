@@ -127,8 +127,9 @@ def _namespace(database, workers=()):
         get = post
 
     class App:
-        def add_event_handler(self, *a):
-            pass
+        """Only what the real app offers: Starlette 1.x has no add_event_handler (it crashed boot once)."""
+        def on_event(self, name):
+            return lambda fn: fn
 
     async def threadpool(fn, *a):
         return fn(*a)
@@ -383,6 +384,10 @@ class StructureTests(unittest.TestCase):
         self.assertIn("def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,", rt.RUNNER)
         self.assertIn('endswith("_worker")', rt.ENDPOINTS)
 
+    def test_startup_hook_uses_only_apis_the_app_already_uses(self):
+        self.assertNotIn("add_event_handler", rt.ENDPOINTS)
+        self.assertIn('app.on_event("startup")', rt.ENDPOINTS)
+
     def test_patch_targets_match_exactly_once(self):
         server = "x\n" + rt.START_RUN + "old\n" + rt.END_RUN + "y\n" + rt.START_EP + "old\n" + rt.END_EP
         out = rt.patch_server(server)
@@ -401,6 +406,7 @@ class GeneratedBackendTests(unittest.TestCase):
                       "/admin/jobs/{job_id}/resume"):
             self.assertIn(route, server)
         self.assertEqual(server.count("def _run_backfill("), 1)
+        self.assertNotIn("add_event_handler", server)
         self.assertEqual(server.count('"/admin/backfill-stop/{job_id}"'), 1)
         self.assertTrue((BUILT / "backend/job_reliability.py").exists())
         admin = (BUILT / "frontend/src/pages/Admin.jsx").read_text(encoding="utf-8")
