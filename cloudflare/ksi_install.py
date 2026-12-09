@@ -128,7 +128,7 @@ function ksiMeta(meta){if(!meta||typeof meta!=='object')return undefined;const o
 def _patch_worker(out, replace_once):
     replace_once(out / "worker.mjs",
         "this.envVars={KV_CLOUD_PREVIEW:'1',KV_BRIDGE_URL:",
-        "this.envVars={KV_CLOUD_PREVIEW:'1',KSI_INDEX:env.KSI_INDEX||'v1',KSI_RERANK:env.KSI_RERANK||'1',KSI_VECTOR_METADATA:env.KSI_VECTOR_METADATA||'0',KSI_EMBED_BACKFILL:env.KSI_EMBED_BACKFILL||'0',KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',KV_BRIDGE_URL:")
+        "this.envVars={KV_CLOUD_PREVIEW:'1',KSI_INDEX:env.KSI_INDEX||'v1',KSI_RERANK:env.KSI_RERANK||'1',KSI_VECTOR_METADATA:env.KSI_VECTOR_METADATA||'0',KSI_EMBED_BACKFILL:env.KSI_EMBED_BACKFILL||'0',KSI_RERANK_SYNC:env.KSI_RERANK_SYNC||'0',KSI_SEMANTIC_BUDGET_MS:env.KSI_SEMANTIC_BUDGET_MS||'450',KSI_IMAGE_UNDERSTANDING:env.KSI_IMAGE_UNDERSTANDING||'0',KV_BRIDGE_URL:")
 
 
 def _patch_ksi(out, replace_once):
@@ -465,6 +465,11 @@ async def _ksi_warm_keywords():
         ksi_query.keyword_index().warm(sync_db())
     except Exception:
         logger.warning("ksi keyword warm skipped")
+    try:
+        labels = [c.get("label") for c in await db.ksi_concepts.find({"active": True}, {"label": 1}).to_list(150)]
+        threading.Thread(target=ksi_query.warm_queries, args=(sync_db(), labels), daemon=True, name="ksi-warm-queries").start()
+    except Exception:
+        logger.warning("ksi query warm skipped")
 
 
 @api_router.post("/admin/ksi/embed-backfill")
