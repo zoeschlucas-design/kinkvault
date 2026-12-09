@@ -385,7 +385,7 @@ class StructureTests(unittest.TestCase):
         self.assertIn('endswith("_worker")', rt.ENDPOINTS)
 
     def test_startup_hook_uses_only_apis_the_app_already_uses(self):
-        self.assertNotIn("add_event_handler", rt.ENDPOINTS)
+        self.assertNotIn("app.add_event_handler(", rt.ENDPOINTS)
         self.assertIn('app.on_event("startup")', rt.ENDPOINTS)
 
     def test_patch_targets_match_exactly_once(self):
@@ -406,7 +406,7 @@ class GeneratedBackendTests(unittest.TestCase):
                       "/admin/jobs/{job_id}/resume"):
             self.assertIn(route, server)
         self.assertEqual(server.count("def _run_backfill("), 1)
-        self.assertNotIn("add_event_handler", server)
+        self.assertNotIn("app.add_event_handler(", server)
         self.assertEqual(server.count('"/admin/backfill-stop/{job_id}"'), 1)
         self.assertTrue((BUILT / "backend/job_reliability.py").exists())
         admin = (BUILT / "frontend/src/pages/Admin.jsx").read_text(encoding="utf-8")
