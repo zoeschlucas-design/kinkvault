@@ -4,7 +4,7 @@ Start from the MongoDB-only `cloudflare-performance` production line. Keep the l
 
 | Objective | Phase | Dependencies | Acceptance criteria | Status |
 | --- | --- | --- | --- | --- |
-| KV-007 Infrastructure audit and cleanup | 1, 6 | Production inventory, final approval | Map bindings and dependencies, reconcile dashboard, review deletion manifest and recovery before removal | Repository map started in PROJECT_STATE.md |
+| KV-007 Infrastructure audit and cleanup | 1, 6 | Production inventory, final approval | Map bindings and dependencies, reconcile dashboard, review deletion manifest and recovery before removal | Repository map started in PROJECT_STATE.md. Admin scan and reviewed delete for pixelated Tumblr-scrape PNGs added, with an audit record for recovery |
 | KV-017 System diagnostics | 1 | KV-007 | Actionable endpoint, database, media, job and resource checks with no private data in reports | Read-only deployment check passed live on the current revision |
 | KV-019 Integrity and recovery | 1 | KV-007, KV-017 | Verify a current backup and rehearse restore. Detect orphaned files, duplicates, invalid references and failed indexing. Review ambiguous repairs | Historical archive verified and bounded MongoDB check rehearsed locally. Current Atlas restore point and production integrity run pending |
 | KV-023 Configuration rollback | 1 | KV-007, KV-019 | Version settings and migrations. Rehearse application and configuration rollback with data intact | Pending |

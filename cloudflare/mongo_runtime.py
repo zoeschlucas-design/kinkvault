@@ -66,6 +66,122 @@ async def admin_backfill_untitled(staff: dict = Depends(require_staff), dry_run:
 
 '''
 
+PIXEL_CLEANUP = '''PIXEL_SCRAPE_SOURCES = ("url_import", "page_import", "discord_import", "gdrive_import", "seedr_import")
+PIXEL_PROJ = {"storage_path": 1, "title": 1, "tags": 1, "ai_caption": 1, "thumb_path": 1, "content_type": 1,
+              "author_id": 1, "author_username": 1, "media_type": 1, "is_set": 1, "asset_count": 1,
+              "source": 1, "created_at": 1}
+
+
+def _pixel_candidate_query():
+    """Images that are PNG by extension or content type. Magic bytes are checked when scored."""
+    return {"is_deleted": {"$ne": True}, "media_type": {"$ne": "video"}, "is_set": {"$ne": True},
+            "$or": [{"storage_path": {"$regex": "[.]png$", "$options": "i"}}, {"content_type": "image/png"}]}
+
+
+def _pixel_worker(m):
+    import pixel_scan
+    with open(ensure_cached(m["storage_path"]), "rb") as f:
+        raw = f.read()
+    res = pixel_scan.score_image(raw)
+    if res["score"] < pixel_scan.MIN_REPORTED:
+        return True
+    sync = sync_db()
+    sync.pixel_scan_results.update_one({"job_id": m["job_id"], "media_id": m["id"]}, {"$set": {
+        "job_id": m["job_id"], "media_id": m["id"], "score": res["score"], "confidence": res["confidence"],
+        "reasons": res["reasons"], "width": res["width"], "height": res["height"], "format": res["format"],
+        "hint": pixel_scan.title_hint(m.get("title"), m.get("tags"), m.get("ai_caption")),
+        "title": m.get("title") or "", "storage_path": m["storage_path"], "thumb_path": m.get("thumb_path"),
+        "author_username": m.get("author_username"), "source": m.get("source"),
+        "created_at": m.get("created_at")}}, upsert=True)
+    return True
+
+
+@api_router.post("/admin/pixel-scan")
+async def admin_pixel_scan(admin: dict = Depends(require_admin), dry_run: bool = False):
+    """Read-only scan of PNG posts for pixelated or tiny scrape junk. Deletes nothing."""
+    docs = await db.media.find(_pixel_candidate_query(), PIXEL_PROJ).sort("_id", -1).to_list(20000)
+    docs = [m for m in docs if m.get("storage_path")]
+    if dry_run:
+        return {"ok": True, "candidates": len(docs)}
+    job_id = _create_backfill_job("pixelscan", len(docs), "sequential")
+    payload = [{"id": str(m["_id"]), "job_id": job_id, "storage_path": m["storage_path"],
+                "title": m.get("title"), "tags": m.get("tags"), "ai_caption": m.get("ai_caption"),
+                "thumb_path": m.get("thumb_path"), "author_username": m.get("author_username"),
+                "source": m.get("source"), "created_at": m.get("created_at"), "media_type": "image"}
+               for m in docs]
+    if payload:
+        threading.Thread(target=_run_backfill, args=(job_id, payload, _pixel_worker, 2, 0.0, False),
+                         daemon=True).start()
+    return {"ok": True, "queued": len(payload), "job_id": job_id}
+
+
+@api_router.get("/admin/pixel-scan/{job_id}")
+async def admin_pixel_scan_results(job_id: str, admin: dict = Depends(require_admin)):
+    rows = await db.pixel_scan_results.find({"job_id": job_id}, {"_id": 0}).sort("score", -1).to_list(5000)
+    live = set()
+    oids = [ObjectId(r["media_id"]) for r in rows if ObjectId.is_valid(r["media_id"])]
+    if oids:
+        async for d in db.media.find({"_id": {"$in": oids}, "is_deleted": {"$ne": True}}, {"_id": 1}):
+            live.add(str(d["_id"]))
+    items = []
+    for r in rows:
+        if r["media_id"] not in live:
+            continue
+        scraped = r.get("source") in PIXEL_SCRAPE_SOURCES
+        thumb = r.get("thumb_path")
+        items.append({"id": r["media_id"], "title": r.get("title") or "Untitled", "score": r["score"],
+                      "confidence": r["confidence"], "reasons": r.get("reasons") or [],
+                      "width": r.get("width"), "height": r.get("height"), "hint": r.get("hint") or [],
+                      "author_username": r.get("author_username"), "scraped": scraped,
+                      "url": "/api/files/" + r["storage_path"],
+                      "thumb_url": ("/api/files/" + thumb) if thumb else None,
+                      "created_at": r.get("created_at").isoformat() if isinstance(r.get("created_at"), datetime) else r.get("created_at")})
+    items.sort(key=lambda i: (-i["score"], not i["scraped"]))
+    return {"ok": True, "count": len(items), "items": items}
+
+
+class PixelDeleteReq(BaseModel):
+    job_id: str
+    ids: List[str]
+
+
+def _pixel_delete_worker(m):
+    sync = sync_db()
+    now = datetime.now(timezone.utc)
+    # Soft delete only, like the existing admin delete. The stored file is kept so the
+    # post can be restored from the audit record.
+    sync.media.update_one({"_id": ObjectId(m["id"])}, {"$set": {
+        "is_deleted": True, "deleted_at": now, "deleted_by_cleanup": m["audit_id"]}})
+    sync.notifications.delete_many({"media_id": m["id"], "type": {"$in": ["tag", "mention"]}})
+    sync.pixel_cleanup_audit.update_one({"audit_id": m["audit_id"]}, {"$addToSet": {"deleted_ids": m["id"]}})
+    return True
+
+
+@api_router.post("/admin/pixel-delete")
+async def admin_pixel_delete(req: PixelDeleteReq, admin: dict = Depends(require_admin)):
+    """Delete only what the admin ticked, and only posts found by the given scan."""
+    wanted = [i for i in dict.fromkeys(req.ids or []) if ObjectId.is_valid(i)]
+    if not wanted:
+        return {"ok": True, "queued": 0}
+    rows = await db.pixel_scan_results.find({"job_id": req.job_id, "media_id": {"$in": wanted}}, {"_id": 0}).to_list(len(wanted))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Run the scan again; these results are not from this scan")
+    audit_id = uuid.uuid4().hex
+    await db.pixel_cleanup_audit.insert_one({
+        "audit_id": audit_id, "scan_job_id": req.job_id, "admin_id": str(admin["_id"]),
+        "admin_username": admin.get("username"), "created_at": datetime.now(timezone.utc),
+        "ids": [r["media_id"] for r in rows], "deleted_ids": [],
+        "items": [{"id": r["media_id"], "title": r.get("title"), "storage_path": r.get("storage_path"),
+                   "score": r.get("score"), "confidence": r.get("confidence")} for r in rows]})
+    job_id = _create_backfill_job("pixeldelete", len(rows), "sequential")
+    payload = [{"id": r["media_id"], "audit_id": audit_id, "title": r.get("title"), "media_type": "image"} for r in rows]
+    threading.Thread(target=_run_backfill, args=(job_id, payload, _pixel_delete_worker, 1, 0.0, False),
+                     daemon=True).start()
+    return {"ok": True, "queued": len(payload), "job_id": job_id, "audit_id": audit_id}
+
+
+'''
+
 EXPLICIT_VISION = '''
 
 def _chat_text(result):
@@ -327,7 +443,7 @@ async def health(response: StarletteResponse):
     if server.count(generic) != 1:
         raise RuntimeError("Generic title patterns changed")
     server = server.replace(generic, generic + UNTITLED_PATTERN, 1)
-    server = server.replace("# ---- KSI (KinkVault Semantic Index)", UNTITLED_BACKFILL + "# ---- KSI (KinkVault Semantic Index)", 1)
+    server = server.replace("# ---- KSI (KinkVault Semantic Index)", UNTITLED_BACKFILL + PIXEL_CLEANUP + "# ---- KSI (KinkVault Semantic Index)", 1)
     server = server.replace(
         "# ---- KSI (KinkVault Semantic Index)",
         """@api_router.post("/admin/ai/diagnose")
@@ -547,3 +663,4 @@ class Bridge:
         code = path.read_text(encoding="utf-8")
         if re.search(r"env\.(RECOVERED|PREVIEW\.|SQL\.)|\b(sql_compat|remote_store|sql_feed|database_backend|D1)\b", code):
             raise RuntimeError(f"Legacy database dependency still present in {path.name}")
+
