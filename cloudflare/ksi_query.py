@@ -84,7 +84,7 @@ class _KeywordIndex:
             cursor = sync_db.media.find(
                 {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}},
                 {"title": 1, "tags": 1, "category": 1, "ai_caption": 1, "author_id": 1,
-                 "is_deleted": 1, "is_private": 1, "hidden": 1})
+                 "is_deleted": 1, "is_private": 1, "hidden": 1, "video_scenes": 1})
         except Exception:
             logger.warning("ksi_keyword_build_failed")
             self.built = time.time()
@@ -98,6 +98,9 @@ class _KeywordIndex:
             if not media_id:
                 continue
             caption = str(media.get("ai_caption") or "")[:240]
+            scenes = " ".join(str((row or {}).get("caption") or "") for row in (media.get("video_scenes") or [])[:4] if isinstance(row, dict))
+            if scenes:
+                caption = (caption + " " + scenes[:600]).strip()
             doc = {
                 "id": media_id,
                 "title": media.get("title") or "",

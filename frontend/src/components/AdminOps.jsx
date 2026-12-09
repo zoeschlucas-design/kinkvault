@@ -92,3 +92,39 @@ export function AiModelsPanel() {
     </div>
   );
 }
+
+
+export function VideoScenesPanel() {
+  const [info, setInfo] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const load = useCallback(() => {
+    api.get("/admin/ai/scenes").then(({ data }) => setInfo(data)).catch(() => setInfo({ error: true }));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const toggle = () => {
+    setSaving(true);
+    api.put("/admin/ai/scenes", { enabled: !info.enabled })
+      .then(() => load())
+      .catch((e) => toast.error(errText(e, "Could not change the setting")))
+      .finally(() => setSaving(false));
+  };
+  if (!info || info.error) return null;
+  const est = info.backfill_estimate || {};
+  return (
+    <div className={card} data-testid="video-scenes-panel">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-white text-sm font-semibold">Video scene analysis</h3>
+        <button type="button" disabled={saving} onClick={toggle} data-testid="video-scenes-toggle"
+          className={pill + (info.enabled ? " bg-[#0066FF] border-[#0066FF] text-white" : " border-[#1C1C1F] text-[#A1A1AA] hover:text-white")}>
+          {saving ? <Loader2 className="animate-spin" size={12} /> : info.enabled ? "On for new videos" : "Off"}
+        </button>
+      </div>
+      <div className="text-[11px] text-[#A1A1AA] mt-2">
+        {"4 keyframes per video, one vision call, short scene captions added to search. "
+          + info.with_scenes + " of " + info.videos + " videos have scenes. "
+          + "Backfill not started; the remaining " + est.videos + " videos would cost about $" + est.est_cost_usd + "."}
+      </div>
+    </div>
+  );
+}
+
