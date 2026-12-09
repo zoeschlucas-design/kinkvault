@@ -1438,7 +1438,7 @@ def config(overlay=None):
             "GIT_SHA": sha,
             "DB_NAME": "kinkvault",
             "KV_FAST_FEED": os.environ.get("KV_FAST_FEED", "1"),
-            "KSI_INDEX": os.environ.get("KSI_INDEX", "v1"),
+            "KSI_INDEX": os.environ.get("KSI_INDEX", "v2"),
         },
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
