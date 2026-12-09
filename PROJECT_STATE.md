@@ -1,5 +1,6 @@
 # KinkVault — project state
 
+<<<<<<< HEAD
 ## KV-007 pixelated scrape-image cleanup
 
 Tumblr scrapes left tiny or blown-up pixelated PNGs in the library (for example 16x16 emoji icons). Admin → Content & AI → Find pixelated scrape images scans PNG posts and lists the likely junk. Nothing is deleted until the admin ticks posts and confirms Delete.
@@ -9,6 +10,19 @@ Tumblr scrapes left tiny or blown-up pixelated PNGs in the library (for example 
 - Delete is a soft delete like the existing admin delete, with deleted_by_cleanup and deleted_at set. Unlike the old path it keeps the stored file, so a post is restored by clearing is_deleted for the IDs in the pixel_cleanup_audit record (ids, deleted_ids, items with titles and storage paths).
 - Calibration on the public library (12,463 posts, 81 PNG-extension images): 42 scored high, all 16x16 or 32x32 originals (several are JPEG data under a .png name). The other 39 are real photos at 400-2,000 px and none was flagged. A random sample of 200 non-PNG posts produced no high-confidence matches; 44 of them are 103-206 px thumbnails that score medium, so they would be flagged for review only if they were PNG.
 - Unit tests in tests/test_pixel_scan.py use synthetic images and fake collections. The full production build passed locally. Next, the owner runs the scan, reviews the grid and decides what to delete.
+=======
+## KV-008 Super-resolution for pixelated or blurry media
+
+The owner's rule: enhance only photos and videos detected as pixelated or blurry. PR #33's FSRCNN 2x network now runs inside the existing standard-2 backend container (1 vCPU, 6 GiB), with no new Cloudflare resources and no Workers AI charges. ffmpeg (apt) and opencv-contrib-python-headless are added to the backend image, and the FSRCNN model and its license ship in the image.
+
+Detector (cloudflare/media_quality.py, thresholds overridable in the sr_settings document): skip anything with a short side under 96 px or a long side over 2048 px. Pixelated means a long side of 640 px or less, nearest-neighbour blocks of 4 px or more, or a pixel_scan score of 0.60 or more when the Tumblr cleanup module is present. Blurry means Laplacian variance under 120 and strong-edge density under 0.03, measured on a greyscale copy scaled to 512 px. Videos: at most 15 seconds and 640x480, 5 sampled frames, low resolution at a short side of 360 px or less. On a public sample of 270 photos and 150 videos, 96 photos (36%) qualified, almost all for low resolution (median long side 188 px). One was blurry only. 52 photos were over 2048 px. No sampled video qualified, because only 7 were 15 seconds or shorter.
+
+Pipeline: after a new upload's thumbnail and AI pass, the post is queued for one background thread. The admin button "Enhance blurry/pixelated media" previews how many unchecked files exist and runs the shared sequential backfill job, which shows in Processing in background with Stop. Each file is downloaded, checked, and only if eligible enhanced by a niced subprocess (one at a time). The enhanced file is a new object under the same author's uploads prefix. The post's storage_path switches to it only if the post did not change meanwhile, so permissions and privacy follow the post. The original path, content type, size and thumbnail are kept in media.sr, the thumbnail is regenerated, and sharp or unsupported files are marked skipped so they are not checked twice. A failure or timeout leaves the original in place. Admins can revert any item from the recent list, which restores the original and its thumbnail and keeps the enhanced file. Switches: Super-resolution on, and Auto-enhance new uploads, both on by default. Photo sets are not enhanced yet.
+
+Timing on this development box pinned to one core, as a proxy for the 1 vCPU container: a 332x480 photo took 0.5 s including process start, 498x720 took 1.0 s, 708x1024 took 3.6 s, and 1417x2048 took 14.2 s. Video took about 5.1 s per second of 360p clip and 10.3 s per second of 480p clip, so a 15 second 480p clip needs about 2.5 minutes.
+
+The separate kinkvault-sr-benchmark Worker (PR #34) is a benchmark only: one standard-1 container (0.5 vCPU, 4 GiB) behind a Durable Object, no routes, no AI binding, and no BENCHMARK_TOKEN secret, so its endpoint returns 404 and the benchmark never ran. PR #35's private inference entrypoint was never deployed to it. Its Workers Builds trigger now only builds when cloudflare/super-resolution changes, which stops the failing check on unrelated PRs. The Worker is kept unchanged.
+>>>>>>> 885652c (Enhance only pixelated or blurry media with FSRCNN 2x in the backend container)
 
 ## KV-010 Blue Vault theme (phase 2)
 

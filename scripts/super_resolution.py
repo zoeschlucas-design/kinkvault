@@ -48,7 +48,10 @@ def upscale_photo(source, destination, model):
         alpha = rgba.getchannel("A")
         if alpha.getextrema() != (255, 255):
             enhanced.putalpha(alpha.resize(enhanced.size, Image.Resampling.BICUBIC))
-        enhanced.save(destination, format="PNG", icc_profile=profile)
+        if Path(destination).suffix.lower() in (".jpg", ".jpeg"):
+            enhanced.convert("RGB").save(destination, format="JPEG", quality=95, subsampling=0, icc_profile=profile)
+        else:
+            enhanced.save(destination, format="PNG", icc_profile=profile)
 
 
 def probe_video(path, frames=False):
@@ -66,7 +69,7 @@ def video_spec(source):
     stream = streams[0]
     w, h = stream["width"], stream["height"]
     if (w * h > MAX_VIDEO_PIXELS or max(w, h) > MAX_EDGE or
-            stream.get("sample_aspect_ratio") != "1:1" or
+            stream.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A") or
             any(row.get("rotation") for row in stream.get("side_data_list", [])) or
             stream.get("disposition", {}).get("attached_pic") or
             stream.get("color_transfer") in ("smpte2084", "arib-std-b67")):
@@ -141,9 +144,10 @@ def main():
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     destination = args.destination
-    extension = ".png" if args.kind == "photo" else ".mp4"
-    if destination.suffix.lower() != extension or destination.exists():
-        parser.error(f"Choose a new output path ending in {extension}")
+    allowed = (".png", ".jpg") if args.kind == "photo" else (".mp4",)
+    extension = destination.suffix.lower()
+    if extension not in allowed or destination.exists():
+        parser.error(f"Choose a new output path ending in {' or '.join(allowed)}")
     try:
         model = load_model()
         enhance = upscale_photo if args.kind == "photo" else upscale_video

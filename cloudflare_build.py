@@ -1177,6 +1177,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.privacy_patch import install_member_privacy
 
         install_member_privacy(ROOT, OUT)
+        from cloudflare.super_resolution_runtime import install_super_resolution
+
+        install_super_resolution(ROOT, OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
