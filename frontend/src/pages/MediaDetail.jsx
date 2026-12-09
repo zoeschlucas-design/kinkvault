@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { ScheduleControl } from "../components/ScheduleControl";
@@ -110,30 +110,44 @@ function MediaDetailView({ id, user }) {
     }
   };
 
+  const aiRequest = useRef(null);
+  useEffect(() => () => aiRequest.current?.abort(), []);
+
   const aiDataConfig = async () => {
+    if (aiRequest.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    aiRequest.current = controller;
     setReanalyzing(true);
     try {
-      await api.post(`/media/${id}/ai-data-config`);
-      toast.success("AI Data Config running… name, tags, description & thumbnail will refresh shortly.");
-      const before = JSON.stringify([media.title, media.tags || [], media.description]);
-      let tries = 0;
-      const poll = setInterval(async () => {
-        tries += 1;
-        try {
-          const { data } = await api.get(`/media/${id}`);
-          if (JSON.stringify([data.title, data.tags || [], data.description]) !== before || tries >= 8) {
-            setMedia((m) => ({ ...m, title: data.title || m.title, tags: data.tags, category: data.category, ai_caption: data.ai_caption, description: data.description ?? m.description, thumb_url: data.thumb_url }));
-            clearInterval(poll);
-            setReanalyzing(false);
-            if (tries < 8) toast.success("AI data updated ✓");
-          }
-        } catch {
-          if (tries >= 8) { clearInterval(poll); setReanalyzing(false); }
+      await api.post(`/media/${id}/ai-data-config`, undefined, { signal });
+      toast("AI metadata analysis queued");
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 4000));
+        if (signal.aborted) return;
+        const { data } = await api.get(`/media/${id}`, { signal });
+        if (signal.aborted) return;
+        if (data.ai_metadata_status === "complete") {
+          setMedia((item) => ({ ...item, title: data.title, tags: data.tags, category: data.category,
+            ai_caption: data.ai_caption, description: data.description, thumb_url: data.thumb_url }));
+          toast.success("AI metadata updated");
+          return;
         }
-      }, 4000);
-    } catch (err) {
-      toast.error(formatApiError(err.response?.data?.detail) || "Could not run AI Data Config");
-      setReanalyzing(false);
+        if (["unreadable", "no_metadata", "failed"].includes(data.ai_metadata_status)) {
+          toast.error({
+            unreadable: "Couldn’t read a photo or video frame",
+            no_metadata: "The AI model returned no usable metadata",
+            failed: "Couldn’t complete AI analysis",
+          }[data.ai_metadata_status]);
+          return;
+        }
+      }
+      if (!signal.aborted) toast("Analysis is still pending. Check this post again shortly.");
+    } catch (error) {
+      if (!signal.aborted) toast.error(formatApiError(error.response?.data?.detail));
+    } finally {
+      aiRequest.current = null;
+      if (!signal.aborted) setReanalyzing(false);
     }
   };
 

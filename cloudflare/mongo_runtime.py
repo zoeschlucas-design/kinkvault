@@ -117,6 +117,88 @@ async def health(response: StarletteResponse):
     return p
 ''',
     )
+    server = server.replace("import own_cloudflare\n", "import own_cloudflare\nfrom ai_metadata import metadata_update\n", 1)
+    server = replace_block(
+        server, "    try:\n        if media_type == \"video\":\n            frames = _video_frames(storage_path, ext, n=None)",
+        "\ndef transcode_to_mp4",
+        """    sync = sync_db()
+    eligible = {"_id": ObjectId(media_id), "storage_path": storage_path, "is_deleted": {"$ne": True}}
+    try:
+        doc = sync.media.find_one(eligible)
+        if not doc:
+            return False
+        if media_type == "video":
+            frames = _video_frames(storage_path, ext, n=None)
+        else:
+            image = _pil_for_media(storage_path, media_type, ext)
+            frames = [image] if image is not None else []
+        if not frames:
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "unreadable"}})
+            return False
+        result = ai_engine.analyze_media(frames)
+        record_ai_usage(len(frames))
+        update = metadata_update(result, _is_generic_title(doc.get("title", "")))
+        if update is None:
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
+            return False
+        if "title" in update["$set"]:
+            title = update["$set"]["title"]
+            del update["$set"]["title"]
+            sync.media.update_one({**eligible, "title": doc.get("title")}, {"$set": {"title": title}})
+        return bool(sync.media.update_one(eligible, update).matched_count)
+    except Exception as error:
+        logger.warning("KinkVault vision analysis failed: %s", type(error).__name__)
+        try:
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "failed"}})
+        except PyMongoError:
+            logger.warning("Could not persist vision failure status")
+        if raise_errors:
+            raise
+        return False
+
+""",
+    )
+    server = server.replace(
+        '        "ai_caption": m.get("ai_caption", ""),',
+        '        "ai_caption": m.get("ai_caption", ""),\n        "ai_metadata_status": m.get("ai_metadata_status"),',
+        1,
+    )
+    server = server.replace(
+        '    threading.Thread(target=_run, daemon=True).start()\n    return {"ok": True}\n\n@api_router.post("/media/{media_id}/reanalyze")',
+        '    await db.media.update_one({"_id": m["_id"], "is_deleted": {"$ne": True}},\n'
+        '                              {"$set": {"ai_metadata_status": "queued"}})\n'
+        '    threading.Thread(target=_run, daemon=True).start()\n'
+        '    return {"ok": True, "ai_metadata_status": "queued"}\n\n@api_router.post("/media/{media_id}/reanalyze")',
+        1,
+    )
+    server = server.replace(
+        "# ---- KSI (KinkVault Semantic Index)",
+        """@api_router.post("/admin/ai/diagnose")
+async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
+    from PIL import ImageDraw
+
+    if not workers_ai.enabled():
+        return {"ok": False, "status": "not_configured"}
+    image = Image.new("RGB", (160, 160), "white")
+    ImageDraw.Draw(image).rectangle((25, 25, 135, 135), fill="red")
+    try:
+        raw = await asyncio.wait_for(asyncio.to_thread(
+            workers_ai.generate_vision, "Describe simple geometric images.",
+            "Return JSON with title, caption and tags for the visible shape and color.",
+            [image], True), timeout=20)
+        result = json.loads(ai_engine._strip_json(raw))
+        update = metadata_update(result, False) if isinstance(result, dict) else None
+        return {"ok": update is not None, "status": "complete" if update else "no_metadata"}
+    except (ValueError, TypeError):
+        return {"ok": False, "status": "no_metadata"}
+    except Exception as error:
+        logger.warning("KinkVault synthetic vision probe failed: %s", type(error).__name__)
+        return {"ok": False, "status": "inference_failed"}
+
+
+# ---- KSI (KinkVault Semantic Index)""",
+        1,
+    )
     server_path.write_text(server, encoding="utf-8")
 
     # KSI still needs the authenticated Vectorize bridge.

@@ -1012,6 +1012,7 @@ exec npx wrangler deploy --keep-vars --message "$message"
     if mongo_only:
         from cloudflare.mongo_runtime import install_mongo_runtime
 
+        shutil.copy(ROOT / "cloudflare" / "ai_metadata.py", OUT / "backend" / "ai_metadata.py")
         install_mongo_runtime(OUT)
 
 def revision():
