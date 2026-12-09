@@ -1,6 +1,100 @@
-"""Translate validated vision output into a safe media update."""
+"""Translate validated vision output into a safe, grounded media update.
 
-def metadata_update(result, replace_title):
+The vision model is asked to describe only what is visible, but small models
+still pad tag lists with library vocabulary (for example category names such as
+"Cruising & Gloryhole" split into tags). Every tag that names an act, dynamic,
+role or setting that cannot be inferred from appearance must therefore be backed
+by the model's own scene caption. Titles must agree with the caption too.
+"""
+
+import re
+
+# Terms that describe acts, dynamics, roles or settings. A tag or title word from
+# this set is kept only when the caption (the model's description of the visible
+# scene) also mentions it. Plain visual tags (shirtless, tattoo, jeans) pass.
+NEEDS_EVIDENCE = {
+    "bareback", "breeding", "breed", "oral", "blowjob", "deepthroat", "rimming", "fisting",
+    "double penetration", "gangbang", "orgy", "threesome", "group sex", "group", "couple",
+    "spanking", "flogging", "impact play", "wax play", "edging", "cbt", "ballbusting",
+    "tease and denial", "watersports", "piss", "pup play", "puppy play", "bootlicking",
+    "boot worship", "foot worship", "muscle worship", "worship", "musk", "cumshot", "facial",
+    "creampie", "jerk off", "mutual masturbation", "frottage", "domination", "dom",
+    "submission", "sub", "humiliation", "degradation", "verbal", "spit", "choking", "electro",
+    "sounding", "milking", "sph", "top", "bottom", "vers", "master", "handler", "alpha",
+    "pig", "gear pig", "slave", "public", "cruising", "gloryhole", "glory hole", "backroom",
+    "sex club", "bathhouse", "dungeon", "playroom", "sling", "jail cell", "hotel", "office",
+    "locker room", "sauna", "steam room", "shower", "gym", "pool", "beach", "woods",
+    "garage", "warehouse", "bedroom", "harness", "leather harness", "chest harness",
+    "bulldog harness", "bondage", "rope bondage", "shibari", "suspension", "chastity",
+    "chastity cage", "gag", "ball gag", "blindfold", "hood", "leather hood", "gimp mask",
+    "gimp suit", "muzzle", "gas mask", "collar", "leash", "cuffs", "chains", "cockring",
+    "jockstrap", "singlet", "uniform", "cop uniform", "military", "poppers", "cigar",
+    "latex", "rubber", "neoprene", "wetsuit", "hung", "big dick", "uncut", "cut",
+}
+
+_STOP = {"a", "an", "the", "and", "or", "of", "in", "on", "with", "at", "to", "his",
+         "her", "their", "is", "are", "man", "men", "guy", "male", "photo", "image"}
+
+
+def _stems(text):
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    return {w[:5] if len(w) > 5 else w for w in words if w not in _STOP}
+
+
+def _supported(term, evidence):
+    words = [w for w in re.findall(r"[a-z]+", term.lower()) if w not in _STOP]
+    return bool(words) and all((w[:5] if len(w) > 5 else w) in evidence for w in words)
+
+
+def _needs_evidence(term):
+    term = term.lower().strip()
+    return term in NEEDS_EVIDENCE or any(w in NEEDS_EVIDENCE for w in re.findall(r"[a-z]+", term))
+
+
+def _caption_title(caption):
+    first = re.split(r"[.;:!?,]", caption, maxsplit=1)[0]
+    words = [w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", first) if w.lower() not in {"a", "an", "the"}][:6]
+    while words and words[-1].lower() in _STOP:
+        words.pop()
+    return " ".join(w.capitalize() for w in words)
+
+
+def ground_result(result):
+    """Drop tags, title and category the caption does not support."""
+    caption = result.get("caption") if isinstance(result.get("caption"), str) else ""
+    evidence_text = " ".join(filter(None, [caption, result.get("evidence") if isinstance(result.get("evidence"), str) else ""]))
+    evidence = _stems(evidence_text)
+    grounded = dict(result)
+    tags = result.get("tags") if isinstance(result.get("tags"), list) else []
+    grounded["tags"] = [t for t in tags if isinstance(t, str) and t.strip()
+                        and (not _needs_evidence(t) or not evidence or _supported(t, evidence))]
+    if not evidence:
+        grounded["tags"] = [t for t in grounded["tags"] if not _needs_evidence(t)]
+    title = result.get("title") if isinstance(result.get("title"), str) else ""
+    visual = _stems(" ".join([evidence_text, *grounded["tags"]]))
+    if title.strip():
+        words = title.split()
+        kept = [w for w in words if not re.findall(r"[a-z]+", w.lower())
+                or all(x in _STOP or (x[:5] if len(x) > 5 else x) in visual
+                       for x in re.findall(r"[a-z]+", w.lower()))]
+        if len(kept) != len(words):
+            meaningful = [w for w in kept if w.lower() not in _STOP]
+            grounded["title"] = " ".join(kept) if len(meaningful) >= 2 else _caption_title(caption)
+    category = result.get("category")
+    if isinstance(category, str) and category.strip():
+        parts = [p for p in re.split(r"\s*[&,/]\s*|\s+and\s+", category) if p.strip()]
+        # Facets naming acts, dynamics or settings must be visible ("Muscle & Worship"
+        # needs worship); otherwise at least one facet must be visible.
+        strict = [p for p in parts if _needs_evidence(p)]
+        loose = [p for p in parts if not _needs_evidence(p)]
+        if not (all(_supported(p, visual) for p in strict)
+                and (not loose or any(_supported(p, visual) for p in loose))):
+            grounded["category"] = None
+    return grounded
+
+
+def metadata_update(result, replace_title, previous=None):
+    result = ground_result(result)
     tags = result.get("tags")
     tags = list(dict.fromkeys(tag.strip().lower()[:100] for tag in tags
                               if isinstance(tag, str) and tag.strip()))[:15] if isinstance(tags, list) else []
@@ -11,8 +105,7 @@ def metadata_update(result, replace_title):
             values[destination] = item.strip()[:limit]
     if not tags and not values:
         return None
-    if tags:
-        values["ai_tags"] = tags
+    values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
@@ -20,6 +113,16 @@ def metadata_update(result, replace_title):
         values["title"] = values["ai_title"]
     values.update(ai_analyzed=True, ai_metadata_status="complete")
     update = {"$set": values}
-    if tags:
+    previous = previous or {}
+    current = [t for t in previous.get("tags") or [] if isinstance(t, str)]
+    # ai_added_tags records only tags the AI introduced, never ones a member typed.
+    old_added = {t for t in previous.get("ai_added_tags") or [] if isinstance(t, str)}
+    stale = [t for t in current if t in old_added and t not in tags and _needs_evidence(t)]
+    kept = [t for t in current if t not in stale]
+    values["ai_added_tags"] = [t for t in dict.fromkeys([*old_added, *tags])
+                               if t not in stale and (t in old_added or t not in kept)]
+    if stale:
+        values["tags"] = list(dict.fromkeys([*kept, *tags]))
+    elif tags:
         update["$addToSet"] = {"tags": {"$each": tags}}
     return update
