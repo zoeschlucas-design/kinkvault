@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
+import SmartCollections from "../components/SmartCollections";
 import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck } from "lucide-react";
 
 const PAGE = 24;
@@ -193,6 +194,7 @@ function ExploreGrid({ viewer }) {
           </div>
         )}
 
+        {!q && !tag && feed === "all" && <SmartCollections />}
         <div className="kv-explore-toolbar">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
