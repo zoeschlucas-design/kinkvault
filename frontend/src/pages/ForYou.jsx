@@ -4,7 +4,7 @@ import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { readPersisted, writePersisted } from "../hooks/persistentCache";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Sparkles } from "lucide-react";
+import { EyeOff, Loader2, Pause, Play, Sparkles } from "lucide-react";
 
 export default function ForYou() {
   const { user } = useAuth();
@@ -29,6 +29,20 @@ function Recommendations({ pkey }) {
   useFeedCache(pkey, data?.items || [], true, { data });
 
   const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const togglePause = useCallback(() => {
+    if (busy || !data) return;
+    setBusy(true);
+    api.put("/ksi/prefs", { paused: !data.paused })
+      .then(() => api.get("/foryou?limit=40&refresh=true"))
+      .then(({ data: next }) => { setData(next); writePersisted(pkey, next); })
+      .catch(() => {})
+      .finally(() => setBusy(false));
+  }, [busy, data, pkey]);
+  const showLess = useCallback((id) => {
+    setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
+    api.post("/ksi/less", { media_id: id }).catch(() => {});
+  }, []);
   const sentinel = useRef(null);
   const loadMore = useCallback(() => {
     if (more || !data || data.has_more === false) return;
@@ -57,9 +71,14 @@ function Recommendations({ pkey }) {
         <Sparkles className="text-[var(--kv-link)]" size={28} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">For You</h1>
         {refreshing && <Loader2 data-testid="foryou-refreshing" className="animate-spin text-[#52525B]" size={16} />}
+        <button type="button" onClick={togglePause} disabled={busy} data-testid="foryou-pause"
+          className="ml-auto flex items-center gap-1.5 text-[11px] text-[#A1A1AA] hover:text-white border border-[#1C1C1F] hover:border-[var(--kv-link)] rounded-full px-3 py-1.5 transition-colors disabled:opacity-60">
+          {busy ? <Loader2 className="animate-spin text-[#0066FF]" size={12} /> : data.paused ? <Play size={12} /> : <Pause size={12} />}
+          {data.paused ? "Resume personalization" : "Pause personalization"}
+        </button>
       </div>
       <p className="text-[#A1A1AA] text-sm mb-4">
-        {data.personalized ? "Tuned to your taste by the Semantic Index — diverse, not repetitive." : "Popular right now. Like and save a few things and this becomes yours."}
+        {data.paused ? "Personalization is paused. Showing recent posts; your likes are not used here." : data.personalized ? "Tuned to your taste by the Semantic Index — diverse, not repetitive." : "Popular right now. Like and save a few things and this becomes yours."}
       </p>
       {data.interest?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-8" data-testid="foryou-interest">
@@ -70,8 +89,14 @@ function Recommendations({ pkey }) {
       )}
       <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="foryou-grid">
         {data.items.map((it, i) => (
-          <div key={it.id} className="mb-2 sm:mb-3 break-inside-avoid" title={it.why ? `Why: concept ${it.why.concept}, semantic ${it.why.semantic}${it.why.matched?.length ? " · " + it.why.matched.join(", ") : ""}` : ""}>
+          <div key={it.id} className="relative mb-2 sm:mb-3 break-inside-avoid" title={it.why ? `Why: concept ${it.why.concept}, semantic ${it.why.semantic}${it.why.matched?.length ? " · " + it.why.matched.join(", ") : ""}` : ""}>
             <MediaCard item={it} index={i} />
+            {!data.paused && (
+              <button type="button" onClick={() => showLess(it.id)} aria-label="Show less like this" title="Show less like this" data-testid="foryou-less"
+                className="absolute top-3 left-3 z-20 grid place-items-center w-7 h-7 bg-black/55 backdrop-blur-md text-white/80 hover:text-white rounded-full border border-white/15">
+                <EyeOff size={13} />
+              </button>
+            )}
           </div>
         ))}
       </div>
