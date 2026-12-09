@@ -8,12 +8,15 @@ import logging
 import os
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 import ksi_rank
 
 logger = logging.getLogger(__name__)
 KEYWORDS = None
+# Last 200 search totals (milliseconds only) for the admin dashboard.
+TIMINGS = deque(maxlen=200)
 # The embed + vector round trip runs beside the keyword and concept legs.
 _POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ksi")
 _VOCAB = {"at": 0.0, "value": None}
@@ -294,6 +297,7 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
             "semantic": round(float(sims.get(media_id, 0.0) or 0.0), 3),
             "matched_concepts": concept_hits.get(media_id, []),
         })
+    TIMINGS.append(_ms(started))
     logger.info("ksi_timing %s", ksi_rank.timing_record(
         embed_ms=embed_ms, vector_ms=vector_ms, keyword_ms=keyword_ms, concept_ms=concept_ms,
         rerank_ms=rerank_ms, total_ms=_ms(started), candidates=len(fused), returned=len(results),
@@ -381,3 +385,12 @@ def backfill_step(sync_db):
     except Exception:
         logger.warning("ksi_backfill_state_failed")
     return {"ok": error is None, "ran": True, "embedded": embedded, "error": error}
+
+
+def latency_summary():
+    values = sorted(TIMINGS)
+    if not values:
+        return {"count": 0, "p50_ms": 0, "p95_ms": 0}
+    def pick(p):
+        return values[min(len(values) - 1, int(round(p / 100.0 * (len(values) - 1))))]
+    return {"count": len(values), "p50_ms": pick(50), "p95_ms": pick(95), "max_ms": values[-1]}
