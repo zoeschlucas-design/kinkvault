@@ -24,7 +24,7 @@ Start from the MongoDB-only `cloudflare-performance` production line. Keep the l
 | KV-008 Automatic upscaling | 4 | KV-016, KV-018, approved compute | Async enhancement keeps original, preserves identity and permissions, falls back safely, supports admin revert and video fidelity | Pending |
 | KV-013 Duplicate detection | 4 | KV-019, KV-018 | Evaluate exact, perceptual and semantic matches with human review and no automatic deletion | Pending |
 | KV-014 Video intelligence | 4 | KV-006, KV-018 | Isolated scene analysis, representative thumbnails and searchable KSI metadata | Pending |
-| KV-010 UI redesign | 5 | KV-002, KV-016 | Accessible, responsive media-first design across member, discovery, upload and account workflows | Core redesign released. Shared theme and account screens extended site-wide and browser-tested locally. Verify the site-wide release on production |
+| KV-010 UI redesign | 5 | KV-002, KV-016 | Accessible, responsive media-first design across member, discovery, upload and account workflows | Home, navigation, Explore, profiles and gallery cards redesigned and browser-tested locally. Remaining workflows and production validation pending |
 | KV-020 Admin dashboard | 5 | KV-010, KV-017, KV-018, KV-021, KV-023 | Reuse admin UI for health, cost, security, jobs, models, configuration and recovery | Pending |
 | KV-022 Security and moderation | All, final review in 6 | KV-007, KV-017 | Verify auth, privacy, abuse prevention, auditability, age and consent safeguards and human review | Search and trending metadata visibility verified on local MongoDB. Removed cross-account feed and media prefetch state. Comprehensive production verification pending |
 

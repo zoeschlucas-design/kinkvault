@@ -28,7 +28,7 @@ const HolidayBackground = ({ holiday, density }) => {
 
 export const SiteTheme = () => {
   const loc = useLocation();
-  const [theme, setTheme] = useState({ glow_color: "#D38C76", glow_intensity: 30, holiday: "none" });
+  const [theme, setTheme] = useState({ glow_color: "#00E5FF", holiday: "none" });
   useEffect(() => {
     const controller = new AbortController();
     const onChange = (e) => {
