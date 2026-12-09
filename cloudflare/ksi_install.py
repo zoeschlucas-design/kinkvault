@@ -199,13 +199,13 @@ def _patch_ksi(out, replace_once):
             matches = payload.get("matches") or []
         except Exception:
             logger.warning("ksi_vector_query_failed")
-            if metadata_filter or index == "v2":
-                return self._remote_query(qvec, top_k, None, None)
-            return None
+            if metadata_filter:
+                return self._remote_query(qvec, top_k, None, index)
+            return {} if index == "v2" else None
         if metadata_filter and not matches:
             return self._remote_query(qvec, top_k, None, index)
         if index == "v2" and not matches:
-            return self._remote_query(qvec, top_k, None, None)
+            return {}
         return ksi_rank.collapse_chunk_scores((hit.get("id"), hit.get("score")) for hit in matches if hit.get("id"))
 
     def similarities(self, sync_db, qvec, top_k=100, metadata_filter=None, index=None):

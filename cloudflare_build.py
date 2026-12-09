@@ -1424,7 +1424,7 @@ def config(overlay=None):
         "durable_objects":{"bindings":[{"name":"BACKEND","class_name":"Backend"}]},
         "migrations":[{"tag":"v1","new_sqlite_classes":["Backend"]}],
         "r2_buckets":[{"binding":"BUCKET","bucket_name":"kinkvault"}],
-        "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"}],
+        "ai":{"binding":"AI"},"vectorize":[{"binding":"VECTORS","index_name":"kinkvault-ksi-bge-v1"},{"binding":"VECTORS_V2","index_name":"kinkvault-ksi-bge-m3-v2"}],
         "queues":{"producers":[{"binding":"JOBS","queue":"kinkvault-native-jobs"}],"consumers":[{"queue":"kinkvault-native-jobs","max_batch_size":1,"max_batch_timeout":5,"max_retries":5,"max_concurrency":1,"dead_letter_queue":"kinkvault-native-jobs-dead"}]},
         "triggers":{"crons":["*/5 * * * *"]},
         "vars":{
@@ -1434,6 +1434,7 @@ def config(overlay=None):
             "GIT_SHA": sha,
             "DB_NAME": "kinkvault",
             "KV_FAST_FEED": os.environ.get("KV_FAST_FEED", "1"),
+            "KSI_INDEX": os.environ.get("KSI_INDEX", "v1"),
         },
         "routes":[{"pattern":"kinkvault.online","custom_domain":True}],
         # Workers Builds runs `npx wrangler preview` on this branch. The block
