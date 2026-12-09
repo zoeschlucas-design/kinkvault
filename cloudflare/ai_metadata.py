@@ -30,20 +30,37 @@ NEEDS_EVIDENCE = {
     "gimp suit", "muzzle", "gas mask", "collar", "leash", "cuffs", "chains", "cockring",
     "jockstrap", "singlet", "uniform", "cop uniform", "military", "poppers", "cigar",
     "latex", "rubber", "neoprene", "wetsuit", "hung", "big dick", "uncut", "cut",
+    "butt", "bare butt", "buttocks", "bare buttocks", "ass", "bare ass", "penis", "bare penis",
+    "genitals", "exposed genitals", "nude", "naked", "balls", "over the knee", "over knee", "otk",
 }
 
 _STOP = {"a", "an", "the", "and", "or", "of", "in", "on", "with", "at", "to", "his",
          "her", "their", "is", "are", "man", "men", "guy", "male", "photo", "image"}
 
 
+_ALIASES = {"buttock": "butt", "buttocks": "butt", "ass": "butt", "briefs": "underwear", "brief": "underwear",
+            "underpants": "underwear", "boxers": "underwear", "tidy": "underwear"}
+
+
+def _stem(word):
+    # Whole-word normalization. A shared prefix is not evidence: "bare" is not "bareback".
+    word = _ALIASES.get(word, word)
+    if not word.endswith("ss"):
+        for suffix in ("ing", "es", "ed", "s"):
+            if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+                word = word[: -len(suffix)]
+                break
+    return _ALIASES.get(word, word)
+
+
 def _stems(text):
     words = re.findall(r"[a-z]+", (text or "").lower())
-    return {w[:5] if len(w) > 5 else w for w in words if w not in _STOP}
+    return {_stem(w) for w in words if w not in _STOP}
 
 
 def _supported(term, evidence):
     words = [w for w in re.findall(r"[a-z]+", term.lower()) if w not in _STOP]
-    return bool(words) and all((w[:5] if len(w) > 5 else w) in evidence for w in words)
+    return bool(words) and all(_stem(w) in evidence for w in words)
 
 
 def _needs_evidence(term):
@@ -62,7 +79,8 @@ def _caption_title(caption):
 def ground_result(result):
     """Drop tags, title and category the caption does not support."""
     caption = result.get("caption") if isinstance(result.get("caption"), str) else ""
-    evidence_text = " ".join(filter(None, [caption, result.get("evidence") if isinstance(result.get("evidence"), str) else ""]))
+    # Evidence is what the model itself listed as visible, plus its caption.
+    evidence_text = " ".join(x for x in (caption, result.get("visible"), result.get("evidence")) if isinstance(x, str) and x)
     evidence = _stems(evidence_text)
     grounded = dict(result)
     tags = result.get("tags") if isinstance(result.get("tags"), list) else []
@@ -75,7 +93,7 @@ def ground_result(result):
     if title.strip():
         words = title.split()
         kept = [w for w in words if not re.findall(r"[a-z]+", w.lower())
-                or all(x in _STOP or (x[:5] if len(x) > 5 else x) in visual
+                or all(x in _STOP or _stem(x) in visual
                        for x in re.findall(r"[a-z]+", w.lower()))]
         if len(kept) != len(words):
             meaningful = [w for w in kept if w.lower() not in _STOP]
