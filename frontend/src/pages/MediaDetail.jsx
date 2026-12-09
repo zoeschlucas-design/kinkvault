@@ -5,6 +5,7 @@ import { ScheduleControl } from "../components/ScheduleControl";
 import { OnlineDot } from "../components/OnlineDot";
 import { DownloadButton } from "../components/DownloadButton";
 import { SaveButton } from "../components/SaveButton";
+import { visionErrorMessage } from "../lib/visionStatus";
 import { useAuth } from "../context/AuthContext";
 import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
@@ -113,6 +114,45 @@ function MediaDetailView({ id, user }) {
   const aiRequest = useRef(null);
   useEffect(() => () => aiRequest.current?.abort(), []);
 
+  // Poll until the background analysis job finishes. Uploads queue it automatically.
+  const waitForAnalysis = async (signal, attempts, announce) => {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 4000));
+      if (signal.aborted) return;
+      const { data } = await api.get("/media/" + encodeURIComponent(id), { signal });
+      if (signal.aborted) return;
+      if (data.ai_metadata_status === "complete") {
+        setMedia((item) => ({ ...item, title: data.title, tags: data.tags, category: data.category,
+          ai_caption: data.ai_caption, description: data.description, thumb_url: data.thumb_url,
+          ai_metadata_status: data.ai_metadata_status }));
+        toast.success("AI metadata updated");
+        return;
+      }
+      const failure = visionErrorMessage(data.ai_metadata_status);
+      if (failure) {
+        setMedia((item) => ({ ...item, ai_metadata_status: data.ai_metadata_status }));
+        toast.error(failure);
+        return;
+      }
+    }
+    if (announce && !signal.aborted) toast("Analysis is still pending. Check this post again shortly.");
+  };
+
+  const pendingAnalysis = media?.ai_metadata_status === "queued";
+  const canWatchAnalysis = Boolean(user && media && (user.id === media.author_id || ["admin", "moderator"].includes(user.role)));
+  useEffect(() => {
+    if (!pendingAnalysis || !canWatchAnalysis || aiRequest.current) return undefined;
+    const controller = new AbortController();
+    aiRequest.current = controller;
+    setReanalyzing(true);
+    waitForAnalysis(controller.signal, 45, false).catch(() => {}).finally(() => {
+      if (aiRequest.current === controller) aiRequest.current = null;
+      if (!controller.signal.aborted) setReanalyzing(false);
+    });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, pendingAnalysis, canWatchAnalysis]);
+
   const aiDataConfig = async () => {
     if (aiRequest.current) return;
     const controller = new AbortController();
@@ -120,29 +160,9 @@ function MediaDetailView({ id, user }) {
     aiRequest.current = controller;
     setReanalyzing(true);
     try {
-      await api.post(`/media/${id}/ai-data-config`, undefined, { signal });
+      await api.post("/media/" + encodeURIComponent(id) + "/ai-data-config", undefined, { signal });
       toast("AI metadata analysis queued");
-      for (let attempt = 0; attempt < 15; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 4000));
-        if (signal.aborted) return;
-        const { data } = await api.get(`/media/${id}`, { signal });
-        if (signal.aborted) return;
-        if (data.ai_metadata_status === "complete") {
-          setMedia((item) => ({ ...item, title: data.title, tags: data.tags, category: data.category,
-            ai_caption: data.ai_caption, description: data.description, thumb_url: data.thumb_url }));
-          toast.success("AI metadata updated");
-          return;
-        }
-        if (["unreadable", "no_metadata", "failed"].includes(data.ai_metadata_status)) {
-          toast.error({
-            unreadable: "Couldn’t read a photo or video frame",
-            no_metadata: "The AI model returned no usable metadata",
-            failed: "Couldn’t complete AI analysis",
-          }[data.ai_metadata_status]);
-          return;
-        }
-      }
-      if (!signal.aborted) toast("Analysis is still pending. Check this post again shortly.");
+      await waitForAnalysis(signal, 15, true);
     } catch (error) {
       if (!signal.aborted) toast.error(formatApiError(error.response?.data?.detail));
     } finally {

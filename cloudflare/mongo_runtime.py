@@ -4,6 +4,33 @@ import json
 import re
 
 
+GROUNDED_PROMPT = '''_SYSTEM = (
+    "You are a careful, literal visual describer for an adult gay men's kink and fetish "
+    "media library used by consenting adults (18+). Describe only what is clearly visible. "
+    "Never guess acts, roles, dynamics, intentions or locations that the image does not show. "
+    "Return only the requested JSON, without disclaimers."
+)
+
+
+def _build_prompt() -> str:
+    cats = ", ".join(CATEGORIES)
+    return (
+        "Describe this image. Respond with ONLY compact minified JSON, no markdown, of the exact shape:\\n"
+        '{"caption": "...", "title": "...", "tags": ["..."], "category": "..."}\\n'
+        "- caption: one factual sentence naming the people, clothing, gear and setting you can see.\\n"
+        "- title: 2-6 words in Title Case, using only things named in the caption.\\n"
+        "- tags: up to 10 short lowercase tags, each for something clearly visible "
+        "(clothing, gear, materials, body features, setting, visible activity). "
+        "Fewer accurate tags are better than more. Do not add sexual acts, roles, dynamics or "
+        "places unless they are plainly shown. Never turn category names into tags.\\n"
+        f"- category: the single best fit from [{cats}] only if it clearly applies, otherwise null.\\n"
+        "Return JSON only."
+    )
+
+
+'''
+
+
 def replace_block(source, start, end, replacement=""):
     first = source.index(start)
     last = source.index(end, first + len(start))
@@ -117,7 +144,16 @@ async def health(response: StarletteResponse):
     return p
 ''',
     )
-    server = server.replace("import own_cloudflare\n", "import own_cloudflare\nfrom ai_metadata import metadata_update\n", 1)
+    server = server.replace(
+        "import own_cloudflare\n",
+        "import own_cloudflare\nfrom ai_metadata import metadata_update\n"
+        "AI_RETRYABLE = {'timeout', 'capacity', 'provider_error', 'inference_failed'}\n", 1)
+    # Every upload queues analysis in the same background job; record that so the
+    # post page can follow the job instead of waiting for a manual button press.
+    insert = '    res = await db.media.insert_one(doc)\n    doc["_id"] = res.inserted_id\n    asyncio.create_task(notify_new_post(doc))\n'
+    if server.count(insert) != 3:
+        raise RuntimeError("Upload insert anchors changed")
+    server = server.replace(insert, '    if _ai_ready():\n        doc["ai_metadata_status"] = "queued"\n' + insert)
     server = replace_block(
         server, "    try:\n        if media_type == \"video\":\n            frames = _video_frames(storage_path, ext, n=None)",
         "\ndef transcode_to_mp4",
@@ -135,9 +171,16 @@ async def health(response: StarletteResponse):
         if not frames:
             sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "unreadable"}})
             return False
-        result = ai_engine.analyze_media(frames)
+        for attempt in range(3):
+            try:
+                result = ai_engine.analyze_media(frames)
+                break
+            except Exception as error:
+                if raise_errors or attempt == 2 or workers_ai.vision_failure(error) not in AI_RETRYABLE:
+                    raise
+                time.sleep(8 * (attempt + 1))
         record_ai_usage(len(frames))
-        update = metadata_update(result, _is_generic_title(doc.get("title", "")))
+        update = metadata_update(result, _is_generic_title(doc.get("title", "")), doc)
         if update is None:
             sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
             return False
@@ -147,9 +190,9 @@ async def health(response: StarletteResponse):
             sync.media.update_one({**eligible, "title": doc.get("title")}, {"$set": {"title": title}})
         return bool(sync.media.update_one(eligible, update).matched_count)
     except Exception as error:
-        logger.warning("KinkVault vision analysis failed: %s", type(error).__name__)
+        logger.warning("KinkVault vision analysis failed: %s", workers_ai.vision_failure(error))
         try:
-            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "failed"}})
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": workers_ai.vision_failure(error)}})
         except PyMongoError:
             logger.warning("Could not persist vision failure status")
         if raise_errors:
@@ -193,13 +236,65 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
         return {"ok": False, "status": "no_metadata"}
     except Exception as error:
         logger.warning("KinkVault synthetic vision probe failed: %s", type(error).__name__)
-        return {"ok": False, "status": "inference_failed"}
+        return {"ok": False, "status": workers_ai.vision_failure(error)}
 
 
 # ---- KSI (KinkVault Semantic Index)""",
         1,
     )
     server_path.write_text(server, encoding="utf-8")
+
+    engine_path = backend / "ai_engine.py"
+    engine = engine_path.read_text(encoding="utf-8")
+    engine = replace_block(engine, "_SYSTEM = (", "def _strip_json", GROUNDED_PROMPT)
+    frames_old = '        if not caption and r.get("caption"):\n            caption = r["caption"]\n'
+    frames_ret = ('    category = cat_counts.most_common(1)[0][0] if cat_counts else None\n'
+                  '    return {"tags": tags, "category": category, "caption": caption, "title": title}')
+    if engine.count(frames_old) != 1 or engine.count(frames_ret) != 1:
+        raise RuntimeError("ai_engine frame merge anchors changed")
+    engine = engine.replace(frames_old, frames_old + '        if r.get("caption"):\n            captions.append(r["caption"])\n')
+    engine = engine.replace("    cat_counts = Counter()\n", "    cat_counts = Counter()\n    captions = []\n", 1)
+    engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions)}')
+    engine_path.write_text(engine, encoding="utf-8")
+
+    workers_ai_path = backend / "workers_ai.py"
+    workers_ai = workers_ai_path.read_text(encoding="utf-8")
+    workers_ai = workers_ai.replace("def _call(kind,payload):", """VISION_FAILURES = {
+    'invalid_input', 'timeout', 'model_unavailable', 'account_limit', 'capacity',
+    'model_terms', 'provider_error', 'bridge_auth', 'inference_failed',
+}
+
+
+class VisionFailure(RuntimeError):
+    def __init__(self, category):
+        self.category = category
+        super().__init__(category)
+
+
+def vision_failure(error):
+    if isinstance(error, VisionFailure):
+        return error.category
+    if isinstance(error, (requests.Timeout, TimeoutError)):
+        return 'timeout'
+    return 'inference_failed'
+
+
+def _call(kind,payload):""", 1)
+    workers_ai = workers_ai.replace(
+        "    if not r.ok:raise RuntimeError('Workers AI HTTP '+str(r.status_code))",
+        """    if not r.ok:
+        if kind == 'vision':
+            if r.status_code in (401, 403):
+                raise VisionFailure('bridge_auth')
+            try:
+                reason = r.json().get('error')
+            except (ValueError, AttributeError):
+                reason = None
+            raise VisionFailure(reason if isinstance(reason, str) and reason in VISION_FAILURES else 'provider_error')
+        raise RuntimeError('Workers AI HTTP '+str(r.status_code))""",
+        1,
+    )
+    workers_ai_path.write_text(workers_ai, encoding="utf-8")
 
     # KSI still needs the authenticated Vectorize bridge.
     (backend / "cloudflare_bridge.py").write_text(
@@ -235,6 +330,18 @@ class Bridge:
     bridge = replace_block(bridge, "const validCollection=", "export async function bridge")
     bridge = replace_block(bridge, " const data=await req.json();", " if(path==='ai-license')", " const data = await req.json();\n")
     bridge = replace_block(bridge, " if(path==='health')", " return json({error:'not found'},404);\n }catch")
+    bridge = 'import { visionFailure } from "./vision-errors.mjs";\n' + bridge
+    bridge = bridge.replace(
+        "  const result=await env.AI.run(models[data.kind],input);return json({result});",
+        """  try {
+   const result = await env.AI.run(models[data.kind], input);
+   return json({result});
+  } catch (error) {
+   if (data.kind !== 'vision') throw error;
+   return json({error: visionFailure(error)}, 502);
+  }""",
+        1,
+    )
     bridge_path.write_text(bridge, encoding="utf-8")
 
     worker_path = out / "worker.mjs"
