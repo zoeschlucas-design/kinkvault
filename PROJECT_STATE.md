@@ -521,3 +521,14 @@ Read AGENTS.md and this file at session start. Retrieve only relevant code/logs.
 - #78 (d6ca4d5): route-level code splitting (App.js patched last in cloudflare_build.py prepare), self-hosted fonts under /static/fonts with immutable cache for hashed files only, PostHog deferred, early /api/health probe used by StartupGate's first check, layout-shift reservations. Spinner, auth, age gate and privacy unchanged.
 - Live mobile Lighthouse medians: gate score 0.47 -> 0.68, LCP 7.0 -> 4.7 s, CLS 0.29 -> 0; main page score 0.69 -> 0.85, CLS 0.36 -> 0.
 - Open decisions: PostHog session recording is on; public media is served private, no-store; avatars are served at full size. PRs #11 (feed) is already covered and #4 (R2 media) is D1-based, so neither was merged.
+
+
+## KSI v2 (bge-m3) rollout — 2026-12-09
+Lucas approved creating and filling the v2 index (t264s1194).
+- Index `kinkvault-ksi-bge-m3-v2` (1024-d cosine) with metadata indexes vis (string), deleted (number), author (string). Binding VECTORS_V2 (PR #85). v1 index and binding are untouched and remain the fallback.
+- Fill: scripts/ksi_v2_fill.py from the box (resumable, rate limited, hard cap $1). It reads public /api/media, builds up to four passages per post with ksi_rank.prepare_passages, embeds with Workers AI bge-m3, upserts ids mediaId#n with vis/deleted/author metadata. Result: 23,420 vectors for 12,483 public posts (v1 has 859). Spend: 1,997 neurons, about $0.022. Private and hidden posts are not in v2.
+- New uploads: index_vectors also writes every passage to v2 (KSI_V2_WRITE=0 turns it off).
+- Serving: KSI_INDEX (a Worker var, default v1 until PR #89 merges). Queries are embedded with the model matching the active index; v2 filters public/not-deleted/blocked-author in Vectorize; if v2 returns nothing search falls back to v1 with a v1 embedding. Rollback: set the KSI_INDEX default back to v1.
+- Compare (scripts/ksi_v2_compare.py, semantic leg, 32 queries, lexical proxy): v1 nDCG@10 0.823, v2 0.841. REST embed p50/p95 from the box: v1 358/533 ms, v2 583/725 ms. bge-m3 embeds slower, so first-seen queries may miss the 450 ms semantic budget.
+- Live v1 baseline (probe, signed out): core first pass p50/p95 593/763 ms, repeat 347/433; unwarmed set first 634/764, repeat 336/369.
+- Status: v2 filled and ready; serving switch (PR #89) not yet merged pending a live v2 probe against the 800 ms p95 target.

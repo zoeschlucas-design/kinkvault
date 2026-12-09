@@ -20,6 +20,12 @@ QUERIES = [
     "red leather harness", "black latex suit", "guys in gear outdoors",
     "videos of rope bondage", "leather from last month", "sneakers and socks",
 ]
+# Phrases the startup warm does not cover, for first-seen latency.
+EXTRA_QUERIES = [
+    "gas mask", "chastity cage", "handcuffs", "football gear", "skinhead boots and braces", "wrestling singlet",
+    "motorcycle leather", "tied up in the woods", "sports gear", "cowboy boots", "neoprene wetsuit", "cuffs and collar",
+    "bound and gagged", "uniform fetish", "gym locker", "bear in leather",
+]
 STOP = {"a", "an", "and", "the", "of", "in", "on", "with", "from", "for", "to", "guys", "videos", "photos",
         "last", "month", "week", "year", "this", "me", "show", "some"}
 WORD = re.compile(r"[a-z0-9]+")
@@ -48,8 +54,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="https://kinkvault.online")
     ap.add_argument("--json")
+    ap.add_argument("--set", choices=("core", "extra"), default="core", help="extra = phrases the startup warm does not cover")
     ap.add_argument("--passes", type=int, default=1, help="repeat the query set; pass 2+ hits the embedding cache")
     args = ap.parse_args()
+    global QUERIES
+    if args.set == "extra":
+        QUERIES = EXTRA_QUERIES
     url = args.base.rstrip("/") + "/api/ksi/search"
     session = requests.Session()
     # The API rejects cross-site POSTs; send the site origin like the web app does.
