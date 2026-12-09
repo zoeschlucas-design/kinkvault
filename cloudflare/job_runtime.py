@@ -366,7 +366,8 @@ def _jobs_startup():
         logger.warning(f"job startup sweep skipped: {e}")
 
 
-app.add_event_handler("startup", _jobs_startup)
+# Starlette 1.x removed add_event_handler; run the sweep in a thread so startup and health never wait on MongoDB.
+app.on_event("startup")(lambda: threading.Thread(target=_jobs_startup, daemon=True).start())
 
 
 def _no_store_jobs(response):
