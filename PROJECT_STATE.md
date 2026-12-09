@@ -43,6 +43,8 @@ Calibration on a fresh public sample of 303 photos and 7 videos: 104 photos qual
 
 Release: PR #47 merged at 51882d9d4daae628ab14c793b16bce01e12acef0.
 
+Backfill job (after Lucas pressed the button at about 6:13 CT on the #47 version and saw 0 progress): the enhance backfill now keeps its state in MongoDB (backfill_jobs, kind enhance) instead of an in-memory list. It picks the next post that has no media.sr record, so a container restart only pauses it, and the backend startup hook resumes it. Each item updates the checked count (processed), enhanced, skipped, failed and per-label counts, plus a heartbeat. The admin panel under the button polls /api/admin/enhance-media/job every 10 seconds and shows checked/total, enhanced with label counts, skipped and failed. A running job with no heartbeat for 10 minutes is shown as stale, with a note to press the button again. Pressing the button while an earlier job is running, stale or paused continues that job instead of creating a second one. Posts that error are marked failed so the job always moves on. PR #55 fixed pymongo Database truth-testing in the settings lookup.
+
 ## KV-010 Blue Vault theme (phase 2)
 
 Phase 2 replaces the leftover hard-coded cyan accents (#00E5FF, hover #00c9e0, #7fe9ff) on the older pages with the Blue Vault tokens from phase 1. It is visual only: no handlers, copy, routes, backend, AI or privacy logic changed.
