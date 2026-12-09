@@ -82,37 +82,37 @@ export default function EnhanceBackfill() {
     }
   }
 
-  return <div className="mb-4">
-    <div className="flex flex-wrap items-center gap-3">
+  return <div className="kv-admin-enhance mb-4">
+    <div className="kv-admin-flow flex flex-wrap items-center gap-3">
       <button type="button" onClick={run} disabled={busy || !conf?.enabled} className="kv-button">
         {busy ? "Checking…" : "Enhance blurry/pixelated media"}
       </button>
-      {conf && <label className="flex items-center gap-2 text-sm">
+      {conf && <label className="kv-admin-check flex items-center gap-2 text-sm">
         <input type="checkbox" checked={conf.enabled} onChange={(e) => save({ enabled: e.target.checked })} />
         Super-resolution on
       </label>}
-      {conf && <label className="flex items-center gap-2 text-sm">
+      {conf && <label className="kv-admin-check flex items-center gap-2 text-sm">
         <input type="checkbox" checked={conf.uploads} disabled={!conf.enabled} onChange={(e) => save({ uploads: e.target.checked })} />
         Auto-enhance new uploads
       </label>}
       <span role="status" className="text-sm">{message}</span>
     </div>
-    {job && <p className="text-xs mt-2" role="status">
+    {job && <p className="kv-admin-status text-xs mt-2" role="status">
       Job {job.status}: checked {job.checked}/{job.total} · enhanced {job.enhanced}
       {job.labels && Object.keys(job.labels).length > 0 ? ` (${Object.entries(job.labels).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}
       {" "}· skipped {job.skipped} · failed {job.failed}
       {job.status === "stale" ? ` · no progress for ${Math.round((job.heartbeat_age_seconds || 0) / 60)} min. The server may have restarted. Press “Enhance blurry/pixelated media” to continue it.` : ""}
       {job.resumes > 0 ? ` · resumed ${job.resumes}×` : ""}
     </p>}
-    {conf?.counts && <p className="text-xs mt-2 opacity-70">
+    {conf?.counts && <p className="kv-admin-status text-xs mt-2 opacity-70">
       Enhanced {conf.counts.enhanced} · skipped as sharp or unsupported {conf.counts.skipped} · failed (original kept) {conf.counts.failed} · reverted {conf.counts.reverted}
     </p>}
-    {recent.length > 0 && <ul className="mt-2 space-y-1 text-sm">
+    {recent.length > 0 && <ul className="kv-admin-recent mt-2 space-y-1 text-sm">
       {recent.map((row) => <li key={row.id} className="flex items-center gap-2">
-        {row.thumb_url && <img src={row.thumb_url} alt="" className="w-8 h-8 object-cover rounded" />}
+        {row.thumb_url && <img src={row.thumb_url} alt="" className="kv-admin-thumb w-8 h-8 object-cover rounded" />}
         <a href={`/media/${row.id}`} className="truncate flex-1">{row.title}</a>
         <span className="text-xs opacity-70 truncate">{(row.reasons || []).join(", ")}</span>
-        <button type="button" className="kv-button" onClick={() => revert(row.id)}>Revert</button>
+        <button type="button" className="kv-button kv-admin-revert" onClick={() => revert(row.id)}>Revert</button>
       </li>)}
     </ul>}
   </div>;

@@ -10,11 +10,37 @@ import { ProfileSongPlayer, ProfileSongEditor } from "../components/ProfileSong"
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark, Lock, Settings as SettingsIcon } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
 import { VerificationRequest } from "../components/VerificationRequest";
+
+const ALERT_LABELS = { on: "Alerts on", off: "Alerts off", denied: "Alerts blocked", "needs-install": "Alerts need Home Screen" };
+
+// Compact disclosure for the two existing privacy controls (activity status, phone alerts).
+// Collapsed by default; the toggles inside are unchanged.
+function ProfilePrivacy({ user, setUser }) {
+  const [open, setOpen] = useState(false);
+  const [alerts, setAlerts] = useState("loading");
+  const activityOn = user?.show_activity !== false;
+  const parts = [`Activity ${activityOn ? "on" : "off"}`];
+  if (ALERT_LABELS[alerts]) parts.push(ALERT_LABELS[alerts]);
+  return (
+    <section className="kv-rail-panel kv-privacy-panel kv-privacy-disclosure w-full max-w-md order-last" aria-labelledby="profile-privacy-title" data-open={open ? "true" : "false"} data-testid="profile-privacy">
+      <button type="button" className="kv-privacy-disclosure-toggle" aria-expanded={open} aria-controls="profile-privacy-body" onClick={() => setOpen((o) => !o)} data-testid="profile-privacy-toggle">
+        <ShieldCheck size={16} className="text-[#A9D3FF] shrink-0" aria-hidden="true" />
+        <span id="profile-privacy-title" className="kv-privacy-disclosure-label">Privacy</span>
+        <span className="kv-privacy-disclosure-summary" data-testid="profile-privacy-summary">{parts.join(" · ")}</span>
+        <ChevronDown size={16} className="kv-privacy-disclosure-chevron shrink-0" aria-hidden="true" />
+      </button>
+      <div id="profile-privacy-body" className="kv-privacy-disclosure-body" hidden={!open}>
+        <ActivityToggle user={user} setUser={setUser} />
+        <PushToggle onStatus={setAlerts} />
+      </div>
+    </section>
+  );
+}
 
 export default function Profile() {
   const { username } = useParams();
@@ -252,11 +278,7 @@ function ProfileContent({ username, user, setUser }) {
                   <Link to="/settings" data-testid="profile-settings-link" className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-4 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><SettingsIcon size={14} /> Settings</Link>
                   <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
                   {!profile.verified && <VerificationRequest />}
-                  <section className="kv-rail-panel kv-privacy-panel w-full max-w-md order-last" aria-labelledby="profile-privacy-title" data-testid="profile-privacy">
-                    <h3 id="profile-privacy-title" className="text-white">Your privacy</h3>
-                    <ActivityToggle user={user} setUser={setUser} />
-                    <PushToggle />
-                  </section>
+                  <ProfilePrivacy user={user} setUser={setUser} />
                   <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
                   {(user.role === "admin" || user.role === "moderator") && (
                     <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>

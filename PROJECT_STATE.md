@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Compact profile privacy and Admin Content & AI (Dec 9)
+
+Cosmetic only (owner request t236u). On the profile, the "Your privacy" card is now a disclosure row (shield icon, "Privacy", a one-line summary such as "Activity on · Alerts on", chevron), collapsed by default, with aria-expanded. The existing ActivityToggle and PushToggle are rendered unchanged inside it; PushToggle gained an optional onStatus callback so the summary can show the alerts state. In Admin → Content & AI the wrappers around Test Workers AI vision, Name untitled posts and the Enhance blurry/pixelated media controls use display: contents so those buttons share one wrapping row of smaller 32px pills; the super-resolution checkboxes are inline and 14px, status text is 11px, and enhanced-item rows are shorter (24px thumbnails, 26px Revert). Other buttons and the duplicates select in that section are tightened the same way. No functional, auth, privacy-logic or caching changes. Verified locally at 390px with mock data.
+
 ## Outage after #56, fixed by #58 (Dec 9)
 
 #56 (KV-018, job reliability) registered its startup sweep with app.add_event_handler, which Starlette 1.x removed, so the backend crashed on boot. The API was down from about 12:50 UTC (6:50 AM CT) until the #58 hotfix (89d91123) was live at about 13:08 UTC (7:08 AM CT). #58 registers the hook with app.on_event and runs the sweep in a background thread so it cannot hold up boot. #57, KV-008 generative detail (0f0e3c2), is live; it was not the cause.

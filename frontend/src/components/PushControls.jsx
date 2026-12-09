@@ -11,9 +11,10 @@ const usePushState = () => {
   return [st, refresh];
 };
 
-export const PushToggle = () => {
+export const PushToggle = ({ onStatus } = {}) => {
   const [st, refresh] = usePushState();
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onStatus?.(st); }, [st, onStatus]);
   if (st === "loading" || st === "unsupported") return null;
   const flip = async () => {
     setBusy(true);
