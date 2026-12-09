@@ -8,11 +8,17 @@ import logging
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import ksi_rank
 
 logger = logging.getLogger(__name__)
 KEYWORDS = None
+# The embed + vector round trip runs beside the keyword and concept legs.
+_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ksi")
+_VOCAB = {"at": 0.0, "value": None}
+VOCAB_SECS = 300
+CONCEPT_ROWS = 800
 
 
 def _flag(name, default="0"):
@@ -43,7 +49,7 @@ class _KeywordIndex:
 
     def search(self, sync_db, query, limit=80):
         self._ensure(sync_db)
-        toks = ksi_rank.keyword_tokens(query)
+        toks = sorted(ksi_rank.query_tokens(query))
         seen = []
         known = set()
         for tok in toks:
@@ -118,22 +124,30 @@ def keyword_index():
     return KEYWORDS
 
 
-def _concept_leg(sync_db, query):
+def _vocab_cached(sync_db):
     import ksi
+    now = time.time()
+    if _VOCAB["value"] is not None and now - _VOCAB["at"] < VOCAB_SECS:
+        return _VOCAB["value"]
+    syn2key, _concepts = ksi._vocab(sync_db)
+    _VOCAB["value"], _VOCAB["at"] = syn2key, now
+    return syn2key
+
+
+def _concept_leg(sync_db, query):
     try:
-        syn2key, _concepts = ksi._vocab(sync_db)
+        syn2key = _vocab_cached(sync_db)
     except Exception:
         logger.warning("ksi_vocab_failed")
         return [], {}
-    qlow = " " + __import__("re").sub(r"[_\-.]+", " ", (query or "").lower()) + " "
-    matched = sorted({key for syn, key in syn2key.items() if syn and f" {syn} " in qlow})
+    matched = ksi_rank.match_concepts(syn2key, query)
     hits = {}
     if not matched:
         return matched, hits
     try:
         rows = sync_db.ksi_content_concept.find(
             {"concept_key": {"$in": matched}, "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}},
-            {"media_id": 1, "concept_key": 1, "confidence": 1})
+            {"media_id": 1, "concept_key": 1, "confidence": 1}).sort("confidence", -1).limit(CONCEPT_ROWS * len(matched))
     except Exception:
         logger.warning("ksi_concept_lookup_failed")
         return matched, hits
@@ -211,13 +225,15 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
     query = (query or "").strip()
     if not query:
         return [], []
-    embed_started = time.perf_counter()
-    qvec = workers_ai.embed_text(query) if workers_ai.enabled() else []
-    embed_ms = _ms(embed_started)
-    vector_started = time.perf_counter()
-    sims, index_name = _vector_hits(sync_db, qvec, blocked, staff)
-    vector_ms = _ms(vector_started)
-    vector_ids = list(sims.keys())[:40]
+    def _semantic():
+        t0 = time.perf_counter()
+        vec = workers_ai.embed_text(query) if workers_ai.enabled() else []
+        e_ms = _ms(t0)
+        t1 = time.perf_counter()
+        found, name = _vector_hits(sync_db, vec, blocked, staff)
+        return found, name, e_ms, _ms(t1)
+
+    semantic_job = _POOL.submit(_semantic)
     keyword_started = time.perf_counter()
     keyword_docs = 0
     try:
@@ -229,7 +245,13 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
     concept_started = time.perf_counter()
     matched, concept_hits = _concept_leg(sync_db, query)
     concept_ms = _ms(concept_started)
-    concept_ids = sorted(concept_hits, key=lambda media_id: -max((item.get("confidence") or 0) for item in concept_hits[media_id]))
+    concept_ids = ksi_rank.concept_order(concept_hits)
+    try:
+        sims, index_name, embed_ms, vector_ms = semantic_job.result(timeout=8)
+    except Exception:
+        logger.warning("ksi_semantic_leg_failed")
+        sims, index_name, embed_ms, vector_ms = {}, "v1", 0, 0
+    vector_ids = list(sims.keys())[:40]
     fused, _scores = ksi_rank.reciprocal_rank_fusion([vector_ids, keyword_ids, concept_ids])
     records = _load_records(sync_db, fused[:120])
     banned = set() if staff else _banned_ids(sync_db, records)

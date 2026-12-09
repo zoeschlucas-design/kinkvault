@@ -23,12 +23,73 @@ _GEAR = re.compile(r"[a-z0-9]+(?:[-/][a-z0-9]+)+")
 _SPACE = re.compile(r"\s+")
 
 
+# Query filler words. They are dropped from keyword matching (not from the vector text) so
+# "the best leather outfits" does not pull in every caption that says "the".
+STOPWORDS = frozenset((
+    "a an and are as at be best by for from get give guys has have i in into is it me my of "
+    "on or our show some that the their them these this those to up us we what with you your "
+    "any all pics pic posts post stuff things"
+).split())
+
+
+def stem(tok):
+    """Light plural folding: boots->boot, harnesses->harness, firefighters->firefighter."""
+    if len(tok) <= 3 or not tok.isalpha():
+        return tok
+    if tok.endswith("ies") and len(tok) > 4:
+        return tok[:-3] + "y"
+    if tok.endswith("sses") or tok.endswith("xes") or tok.endswith("ches") or tok.endswith("shes"):
+        return tok[:-2]
+    if tok.endswith("s") and not tok.endswith(("ss", "us", "is")):
+        return tok[:-1]
+    return tok
+
+
 def keyword_tokens(text):
-    """Words plus hyphenated gear names such as d-ring. Short tokens stay so brand codes match."""
+    """Words, their plural-folded stems, and hyphenated gear names such as d-ring.
+
+    Short tokens stay so brand codes match. Index and query share this function, so a
+    plural on either side meets the singular on the other.
+    """
     low = (text or "").lower()
     found = set(_WORD.findall(low))
     found.update(_GEAR.findall(low))
+    found.update(stem(tok) for tok in list(found))
     return {tok for tok in found if len(tok) >= 2}
+
+
+def query_tokens(text):
+    """keyword_tokens without filler words. Falls back to every token if only filler is left."""
+    toks = keyword_tokens(text)
+    kept = {tok for tok in toks if tok not in STOPWORDS}
+    return kept or toks
+
+
+def _stem_phrase(text):
+    words = re.sub(r"[_\-.]+", " ", (text or "").lower()).split()
+    return " " + " ".join(stem(w) for w in words) + " "
+
+
+def match_concepts(syn2key, query):
+    """Ontology keys whose synonym appears in the query as whole words, plural-folded."""
+    qlow = " " + re.sub(r"[_\-.]+", " ", (query or "").lower()) + " "
+    qstem = _stem_phrase(query)
+    found = set()
+    for syn, key in (syn2key or {}).items():
+        if not syn or not key:
+            continue
+        if f" {syn} " in qlow or _stem_phrase(syn) in qstem:
+            found.add(key)
+    return sorted(found)
+
+
+def concept_order(concept_hits):
+    """Media matching more of the query's concepts first, then the strongest single match."""
+    def key(media_id):
+        rows = concept_hits.get(media_id) or []
+        confs = [float(r.get("confidence") or 0) for r in rows]
+        return (-len({r.get("key") for r in rows}), -sum(confs), -max(confs or [0]), str(media_id))
+    return sorted(concept_hits, key=key)
 
 
 def reciprocal_rank_fusion(rankings, k=RRF_K):
@@ -129,9 +190,11 @@ def vector_metadata(record):
 
 
 def keyword_rank(query, docs):
-    """Exact phrase and exact tag/gear hits outrank a loose word overlap."""
+    """Exact phrase, tag and gear hits outrank a loose word overlap; covering more of the
+    query's words beats repeating one of them. Filler words never score."""
     phrase = (query or "").strip().lower()
-    wanted = keyword_tokens(phrase)
+    wanted = query_tokens(phrase)
+    stems = {stem(tok) for tok in wanted}
     scored = []
     for doc in docs or []:
         if not isinstance(doc, dict) or not doc.get("id"):
@@ -142,12 +205,18 @@ def keyword_rank(query, docs):
         caption = str(doc.get("caption") or "")
         blob = " ".join([title, " ".join(tags), category, caption]).lower()
         score = 0.0
-        if phrase and phrase in blob:
+        if phrase and len(phrase) > 2 and phrase in blob:
             score += 5.0
-        tagset = set(tags)
-        exact = wanted & (tagset | keyword_tokens(title) | keyword_tokens(category) | keyword_tokens(caption))
+        tagset = set(tags) | {stem(tag) for tag in tags}
+        title_toks = keyword_tokens(title)
+        fields = tagset | title_toks | keyword_tokens(category) | keyword_tokens(caption)
+        exact = wanted & fields
         score += 3.0 * len(wanted & tagset)
         score += 2.0 * len(exact)
+        score += 1.0 * len(wanted & title_toks)
+        if stems:
+            covered = {stem(tok) for tok in exact}
+            score += 4.0 * len(covered & stems) / len(stems)
         if score <= 0:
             continue
         scored.append((score, str(doc["id"])))
