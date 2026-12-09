@@ -106,5 +106,28 @@ class BottomNavClearanceTest(unittest.TestCase):
         self.assertIn("safe-main-pb", layout)
 
 
+class BottomNavStripTest(unittest.TestCase):
+    def test_opaque_strip_is_rendered_under_the_pill(self):
+        layout = (SRC / "components/Layout.jsx").read_text(encoding="utf-8")
+        strip = layout.index('data-testid="bottom-nav-strip"')
+        self.assertLess(strip, layout.index("<MobileBottomNav unread={unread} />"))
+        self.assertIn('aria-hidden="true"', layout[strip - 80:strip + 80])
+
+    def test_strip_css_is_opaque_full_width_and_sized_to_nav_space(self):
+        css = (SRC / "components/community.css").read_text(encoding="utf-8")
+        block = css[css.index(".kv-bottom-nav-strip {", css.index(".kv-bottom-nav-strip {") + 1):]
+        block = block[:block.index("}")]
+        for rule in ("position: fixed", "left: 0; right: 0; bottom: 0", "height: var(--kv-bottom-nav-space)",
+                     "background: var(--kv-bg)", "opacity: 1", "z-index: 49"):
+            self.assertIn(rule, block)
+        self.assertIn("--kv-bottom-nav-height: 66px;", css)
+        self.assertIn(".fyp-scroll, .fyp-pane { height: calc(100dvh - 3.25rem - var(--kv-bottom-nav-space)) !important; }", css)
+        self.assertIn(".kv-story-actions { bottom: calc(var(--kv-bottom-nav-space) + 8px) !important; }", css)
+
+    def test_chat_pane_counts_the_gap_under_the_pill(self):
+        hook = (SRC / "lib/useFitHeight.js").read_text(encoding="utf-8")
+        self.assertIn("navH + navBottom", hook)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -105,7 +105,7 @@ export default function StoryReader() {
         {paragraphs.map((p, i) => <p key={i} className="mb-5 whitespace-pre-wrap">{p}</p>)}
       </article>
 
-      <div className="sticky bottom-4 mt-10 flex items-center gap-3 bg-[#0A0A0A]/90 backdrop-blur-md border border-white/[0.08] rounded-2xl px-4 py-3 shadow-[0_10px_40px_rgba(0,0,0,0.6)]">
+      <div className="kv-story-actions sticky bottom-4 mt-10 flex items-center gap-3 bg-[#0A0A0A]/90 backdrop-blur-md border border-white/[0.08] rounded-2xl px-4 py-3 shadow-[0_10px_40px_rgba(0,0,0,0.6)]">
         <button
           data-testid="story-like-btn"
           onClick={like}

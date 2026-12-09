@@ -15,7 +15,9 @@ export const useFitHeight = () => {
       const viewH = vv ? vv.height : window.innerHeight;
       const keyboardOpen = vv && window.innerHeight - vv.height > 120;
       const top = el.getBoundingClientRect().top + window.scrollY;
-      const bottomGap = keyboardOpen ? 0 : navH || (window.innerWidth >= 768 ? 24 : 0);
+      // Space the floating pill occupies, including the gap under it and the safe area.
+      const navBottom = nav && navH ? Math.max(0, window.innerHeight - nav.getBoundingClientRect().bottom) : 0;
+      const bottomGap = keyboardOpen ? 0 : navH ? navH + navBottom : (window.innerWidth >= 768 ? 24 : 0);
       setH(Math.max(260, Math.round(viewH - top - bottomGap)));
     };
     window.scrollTo(0, 0);

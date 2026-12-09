@@ -396,6 +396,7 @@ function CommunityLayout({ children, user }) {
         </aside>
         <main id="main-content" tabIndex={-1} className="relative z-[1] flex-1 min-w-0 pb-20 lg:pb-8 safe-main-pb">{children}</main>
       </div>
+      <div className="kv-bottom-nav-strip" aria-hidden="true" data-testid="bottom-nav-strip" />
       <MobileBottomNav unread={unread} />
       <InstallPrompt />
     </div>
