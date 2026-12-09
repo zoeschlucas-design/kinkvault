@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
+import api, { formatApiError } from "../lib/api";
+
+const KINDS = {
+  "data-config": "AI Data Config", ai: "AI tagging", "ai-retag": "Batch backfill (re-tag)", titles: "Titles", thumbnails: "Thumbnails",
+  untitled: "Name untitled posts", enhance: "Super-resolution", pixelscan: "Pixelated scan", pixeldelete: "Pixelated delete",
+  dupehash: "Duplicate hashing", categoryresort: "Category re-sort",
+};
+const STATES = {
+  running: "Running", retrying: "Waiting to retry", done: "Done", stopped: "Stopped", stopping: "Stopping",
+  interrupted: "Interrupted by a restart", restarting: "Paused by a restart, resumes by itself", paused: "Paused: cost cap reached",
+};
+
+function when(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
+}
+
+// Admin: every background job with its status, failures and what can be done next.
+export default function JobsPanel() {
+  const { user } = useAuth();
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [failures, setFailures] = useState({}); // job id -> items
+  const [message, setMessage] = useState("");
+  const [form, setForm] = useState(null);
+  const timer = useRef(null);
+  const isAdmin = user?.role === "admin";
+
+  const load = useCallback(async () => {
+    try {
+      const { data: res } = await api.get("/admin/jobs");
+      setData(res);
+      setForm((f) => f || res.settings);
+    } catch (error) {
+      setMessage(formatApiError(error.response?.data?.detail) || "Couldn’t load jobs.");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin || !open) return undefined;
+    load();
+    timer.current = setInterval(load, 5000);
+    return () => clearInterval(timer.current);
+  }, [isAdmin, open, load]);
+
+  if (!isAdmin) return null;
+
+  async function call(fn, ok) {
+    setMessage("");
+    try {
+      const res = await fn();
+      setMessage(ok(res.data));
+      load();
+    } catch (error) {
+      setMessage(formatApiError(error.response?.data?.detail) || "That didn’t work.");
+    }
+  }
+
+  const stop = (j) => call(() => api.post("/admin/backfill-stop/" + j.job_id), () => "Stopping…");
+  const resume = (j) => {
+    let extra = 0;
+    if (j.state === "paused") {
+      const ask = window.prompt("This job hit its cost cap. How many more dollars may it spend (estimate)?", "5");
+      if (ask === null) return;
+      extra = Math.max(0, Number(ask) || 0);
+    }
+    call(() => api.post("/admin/jobs/" + j.job_id + "/resume", { extra_cost_usd: extra }), (d) => "Resumed with " + d.queued + " items left.");
+  };
+  const retry = (j) => {
+    if (!window.confirm("Run the " + j.failed_items + " failed items again as a new job? Items that already worked are not repeated.")) return;
+    call(() => api.post("/admin/jobs/" + j.job_id + "/retry-failed", { include_permanent: false }), (d) => (d.queued ? "Retrying " + d.queued + " items." : "No retryable items."));
+  };
+  async function showFailures(j) {
+    if (failures[j.job_id]) { setFailures((f) => { const n = { ...f }; delete n[j.job_id]; return n; }); return; }
+    try {
+      const { data: res } = await api.get("/admin/jobs/" + j.job_id + "/failures");
+      setFailures((f) => ({ ...f, [j.job_id]: res.items }));
+    } catch (error) {
+      setMessage(formatApiError(error.response?.data?.detail) || "Couldn’t load failures.");
+    }
+  }
+  const save = () => call(() => api.post("/admin/jobs/settings", form), () => "Job settings saved.");
+
+  const running = (data?.jobs || []).some((j) => j.state === "running" || j.state === "retrying");
+
+  return <section data-testid="jobs-panel" className="mb-4">
+    <button type="button" className="kv-button" onClick={() => setOpen((o) => !o)}>{open ? "Hide background jobs" : "Background jobs"}</button>
+    {open && <div className="mt-3">
+      <span role="status" className="text-sm">{message}</span>
+      {running && <div className="my-2"><Loader2 size={30} color="#0066FF" className="animate-spin" /></div>}
+      {form && <div className="my-3 flex flex-wrap items-end gap-3 text-xs">
+        <label className="block">Max attempts per item<input type="number" min="1" max="20" className="kv-input block" style={{ width: 90 }} value={form.max_attempts} onChange={(e) => setForm({ ...form, max_attempts: Number(e.target.value) })} /></label>
+        <label className="block">Items at once<input type="number" min="1" max="8" className="kv-input block" style={{ width: 90 }} value={form.max_concurrent_items} onChange={(e) => setForm({ ...form, max_concurrent_items: Number(e.target.value) })} /></label>
+        <label className="block">Cost cap per job, USD (0 = none)<input type="number" min="0" step="0.5" className="kv-input block" style={{ width: 110 }} value={form.cost_cap_usd} onChange={(e) => setForm({ ...form, cost_cap_usd: Number(e.target.value) })} /></label>
+        <button type="button" className="kv-button" onClick={save}>Save</button>
+        {data && <span className="opacity-80">Estimated AI spend, last 24 h: about {"$"}{data.cost_last_24h_usd.toFixed(2)}</span>}
+      </div>}
+      <div className="space-y-2">
+        {(data?.jobs || []).map((j) => <div key={j.job_id} className="rounded border border-white/10 p-3 text-sm" data-testid="job-row">
+          <div className="flex flex-wrap items-center gap-3">
+            <strong>{KINDS[j.kind] || j.kind}</strong>
+            <span>{STATES[j.state] || j.state}</span>
+            <span>{j.processed}/{j.total}{j.failed ? " · " + j.failed + " failed" : ""}{j.recovered ? " · " + j.recovered + " recovered" : ""}</span>
+            {j.est_cost_usd > 0 && <span>about {"$"}{j.est_cost_usd.toFixed(2)}</span>}
+            <span className="text-xs opacity-70">{when(j.created_at)}</span>
+            {(j.state === "running" || j.state === "retrying") && <button type="button" className="text-xs font-semibold text-[#FF6B6B]" onClick={() => stop(j)}>Stop</button>}
+            {j.state !== "running" && j.state !== "retrying" && j.pending > 0 && j.resumable && <button type="button" className="underline" onClick={() => resume(j)}>Resume ({j.pending} left)</button>}
+            {j.failed_items > 0 && j.state !== "running" && j.state !== "retrying" && <button type="button" className="underline" onClick={() => retry(j)}>Retry failed ({j.failed_items})</button>}
+            {j.failed_items > 0 && <button type="button" className="underline" onClick={() => showFailures(j)}>{failures[j.job_id] ? "Hide failures" : "View failures"}</button>}
+          </div>
+          {failures[j.job_id] && <ul className="mt-2 space-y-1 text-xs">
+            {failures[j.job_id].map((f) => <li key={f.id}>{f.title} · {f.media_type} · {f.reason || "failed"} · {f.attempts} tries{f.permanent ? " · broken file" : f.gave_up ? " · gave up" : ""}</li>)}
+          </ul>}
+        </div>)}
+        {data && data.jobs.length === 0 && <p className="text-sm">No background jobs yet.</p>}
+      </div>
+    </div>}
+  </section>;
+}
