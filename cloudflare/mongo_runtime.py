@@ -32,7 +32,10 @@ def _build_prompt() -> str:
         "visible or caption.\\n"
         "- tags: up to 12 short lowercase tags taken from visible. No guesses about things not shown. "
         "Never turn category names into tags.\\n"
-        f"- category: one value from [{cats}] only if it plainly applies, otherwise null.\\n"
+        f"- category: the single most specific category that plainly applies, from [{cats}], otherwise null. "
+        "Pick the narrowest fit: for example work gear or hi-vis is Work Gear & Hi-Vis, a firefighter is "
+        "Firefighter & Turnout Gear, and a police or military uniform is Police & Security or Military & Tactical. "
+        "Use Uniforms & Roleplay only when the post shows a uniform or roleplay and no more specific category fits.\\n"
         "Return JSON only."
     )
 

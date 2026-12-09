@@ -1181,6 +1181,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.super_resolution_runtime import install_super_resolution
 
         install_super_resolution(ROOT, OUT)
+        from cloudflare.category_runtime import install_category_runtime
+
+        install_category_runtime(ROOT, OUT)
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
