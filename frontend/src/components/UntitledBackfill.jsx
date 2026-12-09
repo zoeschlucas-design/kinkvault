@@ -32,7 +32,7 @@ export default function UntitledBackfill() {
     }
   }
 
-  return <div className="flex flex-wrap items-center gap-3 mb-4">
+  return <div className="kv-admin-flow flex flex-wrap items-center gap-3 mb-4">
     <button type="button" onClick={run} disabled={busy} className="kv-button">
       {busy ? "Checking…" : "Name untitled posts"}
     </button>
