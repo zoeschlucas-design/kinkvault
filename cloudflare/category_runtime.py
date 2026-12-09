@@ -258,7 +258,9 @@ def patch_admin(admin_text):
 
 
 BRIDGE_OLD = "const models={text:'@cf/meta/llama-3.1-8b-instruct-fp8',"
-BRIDGE_NEW = "const models={text_fast:'@cf/meta/llama-3.1-8b-instruct-fp8-fast',text:'@cf/meta/llama-3.1-8b-instruct-fp8',"
+# The plain fp8 text model was deprecated by Cloudflare (HTTP 410 on 2026-12-09), so the
+# shared "text" kind (stories, search, chat) moves to fp8-fast as well.
+BRIDGE_NEW = "const models={text_fast:'@cf/meta/llama-3.1-8b-instruct-fp8-fast',text:'@cf/meta/llama-3.1-8b-instruct-fp8-fast',"
 
 
 def install_category_runtime(root, out):
@@ -277,6 +279,10 @@ def install_category_runtime(root, out):
         'cat = ai_engine.match_category(parsed.get("category"))', "search category match"), encoding="utf-8")
     bridge = out / "bridge.mjs"
     bridge.write_text(_once(bridge.read_text(encoding="utf-8"), BRIDGE_OLD, BRIDGE_NEW, "bridge text_fast kind"), encoding="utf-8")
+    workers = backend / "workers_ai.py"
+    workers.write_text(_once(workers.read_text(encoding="utf-8"),
+                             "TEXT_MODEL='@cf/meta/llama-3.1-8b-instruct-fp8'\n",
+                             "TEXT_MODEL='@cf/meta/llama-3.1-8b-instruct-fp8-fast'\n", "workers_ai text model"), encoding="utf-8")
     shutil.copy(root / "frontend" / "src" / "components" / "CategoryResort.jsx",
                 out / "frontend" / "src" / "components" / "CategoryResort.jsx")
     admin = out / "frontend" / "src" / "pages" / "Admin.jsx"

@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Retired text model replaced (stories, search, chat)
+
+Cloudflare retired @cf/meta/llama-3.1-8b-instruct-fp8 on 2026-11-20, and the REST API now answers HTTP 410 "Model has been deprecated" for it. Every shared text call went through the bridge's "text" kind, which used that model: story title, summary, tags and category (story_ai), natural-language search expansion (ai_features.expand_search_query), and AI chat (ai_features). The bridge's "text" kind and the workers_ai TEXT_MODEL label now use @cf/meta/llama-3.1-8b-instruct-fp8-fast, the same cheap model the category re-sort uses. It answered HTTP 200 from the box with a valid JSON search expansion. Vision tagging (Mistral Small 3.1, Llama 3.2 vision fallback) is unchanged.
+
 ## KV-009 Category list expanded to 48, with an admin re-sort
 
 The AI tagger's single category field now picks from 48 categories instead of 24. All 24 original categories stay, and Uniforms & Roleplay stays the catch-all. The 24 added: Work Gear & Hi-Vis, Firefighter & Turnout Gear, Military & Tactical, Police & Security, Sports Kits & Jerseys, Lycra & Spandex, Suits & Formalwear, Denim & Western, Rainwear & PVC, Motorcycle & Biker, Hoods & Masks, Medical & Clinical, Toys & Electro, Sneakers & Trainers, Swimwear & Speedos, Hairy & Natural, Tattoos & Piercings, Locker Room & Showers, Wet & Messy, Sensory Play & Blindfolds, Cosplay & Superheroes, Selfies & Mirror Shots, Kissing & Intimacy, Oral & Deepthroat.
