@@ -173,7 +173,8 @@ def _load_records(sync_db, media_ids):
         rows = sync_db.media.find(
             {"_id": {"$in": oids[:500]}},
             {"title": 1, "tags": 1, "category": 1, "ai_caption": 1, "author_id": 1,
-             "is_deleted": 1, "is_private": 1, "hidden": 1})
+             "is_deleted": 1, "is_private": 1, "hidden": 1, "created_at": 1, "media_type": 1,
+             "likes_count": 1, "views": 1})
     except Exception:
         logger.warning("ksi_access_lookup_failed")
         return {}
@@ -199,7 +200,7 @@ def _banned_ids(sync_db, records):
     return {str(row.get("_id")) for row in rows}
 
 
-def _vector_hits(sync_db, qvec, blocked, staff):
+def _vector_hits(sync_db, qvec, blocked, staff, deep=False):
     import ksi
     if not qvec:
         return {}, "v1"
@@ -207,7 +208,7 @@ def _vector_hits(sync_db, qvec, blocked, staff):
     meta_on = _flag("KSI_VECTOR_METADATA") and not staff
     filt = ksi_rank.metadata_filter(blocked, metadata_enabled=meta_on)
     try:
-        remote = ksi.VECTORS.similarities(sync_db, qvec, 80, filt, "v2" if use_v2 else None)
+        remote = ksi.VECTORS.similarities(sync_db, qvec, 100 if deep else 80, filt, "v2" if use_v2 else None)
     except Exception:
         logger.warning("ksi_vector_fallback_failed")
         remote = {}
@@ -217,7 +218,7 @@ def _vector_hits(sync_db, qvec, blocked, staff):
     return kept, ("v2" if use_v2 else "v1")
 
 
-def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
+def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=None):
     import workers_ai
     started = time.perf_counter()
     limit = max(1, min(int(limit or 20), 60))
@@ -230,14 +231,14 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
         vec = workers_ai.embed_text(query) if workers_ai.enabled() else []
         e_ms = _ms(t0)
         t1 = time.perf_counter()
-        found, name = _vector_hits(sync_db, vec, blocked, staff)
+        found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters))
         return found, name, e_ms, _ms(t1)
 
     semantic_job = _POOL.submit(_semantic)
     keyword_started = time.perf_counter()
     keyword_docs = 0
     try:
-        keyword_ids, keyword_docs = keyword_index().search(sync_db, query, 80)
+        keyword_ids, keyword_docs = keyword_index().search(sync_db, query, 200 if filters else 80)
     except Exception:
         logger.warning("ksi_keyword_failed")
         keyword_ids = []
@@ -251,9 +252,9 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
     except Exception:
         logger.warning("ksi_semantic_leg_failed")
         sims, index_name, embed_ms, vector_ms = {}, "v1", 0, 0
-    vector_ids = list(sims.keys())[:40]
+    vector_ids = list(sims.keys())[:100 if filters else 40]
     fused, _scores = ksi_rank.reciprocal_rank_fusion([vector_ids, keyword_ids, concept_ids])
-    records = _load_records(sync_db, fused[:120])
+    records = _load_records(sync_db, fused[:400 if filters else 120])
     banned = set() if staff else _banned_ids(sync_db, records)
     rerank = _flag("KSI_RERANK", "1")
     elapsed = time.perf_counter() - started
@@ -264,7 +265,8 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
     if rerank and elapsed >= 0.45:
         rerank = False
     if rerank:
-        visible_preview = [media_id for media_id in fused if ksi_rank.content_visible(records.get(media_id), blocked, banned, staff=staff)][:20]
+        visible_preview = [media_id for media_id in fused if ksi_rank.content_visible(records.get(media_id), blocked, banned, staff=staff)
+                           and ksi_rank.matches_filters(records.get(media_id), filters)][:20]
         texts = [ksi_rank.rerank_passage(records.get(media_id)) for media_id in visible_preview]
         if len([text for text in texts if text]) >= 2:
             rerank_started = time.perf_counter()
@@ -280,7 +282,7 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False):
     kept, mode, scores = ksi_rank.assemble_results(
         vector_ids, keyword_ids, concept_ids, records, blocked, banned,
         limit=limit, rerank_rows=rerank_rows, timed_out=timed_out, failed=failed,
-        staff=staff, rerank=rerank or timed_out)
+        staff=staff, rerank=rerank or timed_out, filters=filters)
     results = []
     for media_id in kept:
         results.append({

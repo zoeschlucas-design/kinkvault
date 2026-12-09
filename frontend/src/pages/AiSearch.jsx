@@ -82,9 +82,12 @@ function AiSearchContent({ cacheKey }) {
         </div>
       )}
 
-      {interpreted && (interpreted.tags?.length || interpreted.category) && (
+      {interpreted && (interpreted.tags?.length || interpreted.category || interpreted.filters?.length) && (
         <div className="flex flex-wrap items-center gap-2 mb-6" data-testid="ai-search-interpreted">
           <span className="text-[#52525B] font-mono text-[10px] uppercase tracking-wider">Reading as:</span>
+          {(interpreted.filters || []).map((f) => (
+            <span key={"f-" + f} data-testid="ai-search-filter" className="bg-[rgb(0_102_255_/_0.15)] text-[var(--kv-link)] border border-[rgb(106_168_255_/_0.40)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider rounded-full">{f}</span>
+          ))}
           {interpreted.category && <span className="bg-[rgb(0_102_255_/_0.15)] text-[var(--kv-link)] border border-[rgb(106_168_255_/_0.40)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider rounded-full">{interpreted.category}</span>}
           {(interpreted.tags || []).map((t) => (
             <span key={t} className="bg-[#141414] text-[#A1A1AA] border border-[#1C1C1F] px-2.5 py-1 font-mono text-[10px] rounded-full">#{t}</span>

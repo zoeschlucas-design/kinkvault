@@ -8,6 +8,7 @@ import shutil
 def install(out, replace_once, root):
     shutil.copy(root / "cloudflare" / "ksi_rank.py", out / "backend" / "ksi_rank.py")
     shutil.copy(root / "cloudflare" / "ksi_query.py", out / "backend" / "ksi_query.py")
+    shutil.copy(root / "cloudflare" / "ksi_nl.py", out / "backend" / "ksi_nl.py")
     _patch_workers_ai(out, replace_once)
     _patch_bridge(out, replace_once)
     _patch_worker(out, replace_once)
@@ -271,11 +272,11 @@ def _patch_ksi(out, replace_once):
     return [{"media_id": mid, "score": round(f, 3), "semantic": rec["semantic"],
              "matched_concepts": rec["concepts"]} for f, mid, rec in ranked[:limit]], matched
 """,
-        """def search(sync_db, query, limit=20, blocked_ids=None, staff=False):
+        """def search(sync_db, query, limit=20, blocked_ids=None, staff=False, filters=None):
     \"\"\"Hybrid retrieval. Vector neighbors, exact keyword hits, and ontology concepts
     are fused, privacy-filtered, then reranked. The result shape is unchanged.\"\"\"
     from ksi_query import run_search
-    return run_search(sync_db, query, limit, blocked_ids or (), staff=staff)
+    return run_search(sync_db, query, limit, blocked_ids or (), staff=staff, filters=filters)
 """)
     replace_once(out / "backend/ksi.py",
         """    # Phase 3b: store a semantic text embedding of the item for vector search.
@@ -304,7 +305,7 @@ def _patch_ksi(out, replace_once):
 def _patch_server(out, replace_once):
     replace_once(out / "backend/server.py",
         "import ksi\nimport scraper\n",
-        "import ksi\nimport ksi_rank\nimport ksi_query\nimport scraper\n")
+        "import ksi\nimport ksi_rank\nimport ksi_query\nimport ksi_nl\nimport scraper\n")
     replace_once(out / "backend/server.py",
         '''async def _media_by_ids(ids: list) -> list:
     """Fetch public media for ids in ONE query, preserving the given order."""
@@ -386,34 +387,52 @@ async def public_ksi_search(req: AiSearchReq, request: Request):
 ''',
         '''@api_router.post("/ksi/search")
 async def public_ksi_search(req: AiSearchReq, request: Request):
-    """KSI search: vector + keyword + concepts, then a second access check on the rows we return."""
+    """KSI search: natural-language filters, then vector + keyword + concepts, then a second access check."""
     cu = await optional_user(request)
     q = (req.query or "").strip()
     if not q:
         return {"items": [], "stories": [], "concepts": []}
     blocked = await _blocked_pair_ids(str(cu["_id"])) if cu else set()
-    results, expanded = await run_in_threadpool(ksi.search, sync_db(), q, 60, blocked)
+    parsed = ksi_nl.parse(q)
+    text, nl_filters = parsed["query"], (parsed["filters"] or None)
+    if text:
+        results, expanded = await run_in_threadpool(ksi.search, sync_db(), text, 60, blocked, False, nl_filters)
+    else:
+        results, expanded = [], []
     docs = await _media_by_ids([r["media_id"] for r in results])
     docs = _ksi_keep(docs, blocked, set())
     seen = {str(d["_id"]) for d in docs}
     if len(docs) < 40:
-        kw = [t for t in re.split(r"\\W+", q.lower()) if len(t) > 2]
-        or_terms = [{"title": {"$regex": re.escape(q), "$options": "i"}},
-                    {"ai_caption": {"$regex": re.escape(q), "$options": "i"}}]
-        if kw:
-            or_terms.append({"tags": {"$in": kw}})
-        cur = await db.media.find({"is_deleted": {"$ne": True}, "is_private": {"$ne": True},
-                                   "hidden": {"$ne": True}, "$or": or_terms}).sort("created_at", -1).limit(60).to_list(60)
+        base = {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}}
+        if nl_filters and nl_filters.get("media_type"):
+            base["media_type"] = nl_filters["media_type"]
+        if nl_filters and nl_filters.get("since"):
+            base["created_at"] = {"$gte": nl_filters["since"]}
+            if nl_filters.get("until"):
+                base["created_at"]["$lt"] = nl_filters["until"]
+        if text:
+            kw = [t for t in re.split(r"\\W+", text.lower()) if len(t) > 2]
+            or_terms = [{"title": {"$regex": re.escape(text), "$options": "i"}},
+                        {"ai_caption": {"$regex": re.escape(text), "$options": "i"}}]
+            if kw:
+                or_terms.append({"tags": {"$in": kw}})
+            base["$or"] = or_terms
+        cap = 200 if nl_filters else 60
+        cur = await db.media.find(base).sort("created_at", -1).limit(cap).to_list(cap)
+        cur = [d for d in cur if ksi_rank.matches_filters(d, nl_filters)]
         extra = _ksi_keep([d for d in cur if str(d["_id"]) not in seen], blocked, await _ksi_banned([d.get("author_id") for d in cur]))
         docs.extend(extra)
+    if nl_filters and nl_filters.get("sort"):
+        by_id = {str(d["_id"]): d for d in docs}
+        docs = [by_id[i] for i in ksi_rank.apply_sort(list(by_id), by_id, nl_filters["sort"])]
     items = await _attach_liked(docs[:60], cu)
-    stories = await _search_stories(q, limit=12)
+    stories = await _search_stories(text, limit=12) if text else []
     stories = _ksi_keep(
         [{"author_id": s.get("author_id"), "is_deleted": False, "is_private": False, "hidden": False, "_story": s} for s in stories],
         blocked, await _ksi_banned([s.get("author_id") for s in stories]))
     stories = [row["_story"] for row in stories]
     return {"items": items, "stories": stories, "concepts": expanded,
-            "interpreted": {"tags": expanded, "keywords": []}, "count": len(items)}
+            "interpreted": {"tags": expanded, "keywords": [], "filters": parsed["chips"], "query": text}, "count": len(items)}
 ''')
     replace_once(out / "backend/server.py",
         "    results, expanded = await run_in_threadpool(ksi.search, sync_db(), req.query, min(req.limit, 50))\n",
