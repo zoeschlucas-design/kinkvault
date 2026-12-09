@@ -970,15 +970,15 @@ def perf_shell(out):
         raise RuntimeError("Google Fonts link not found in index.html")
     for host in ("https://fonts.googleapis.com", "https://fonts.gstatic.com"):
         text = re.sub(r'\s*<link rel="preconnect" href="%s"[^>]*/>' % re.escape(host), "", text)
-    # Session recording is off for good (owner decision): the client flag wins over any remote setting.
-    text, n = re.subn(r"session_recording:\s*\{[^}]*\},", "disable_session_recording: true,\n                disable_surveys: true,", text, count=1)
-    if n != 1 or "disable_session_recording: true" not in text:
-        raise RuntimeError("PostHog session_recording block not found in index.html")
-    # PostHog snippet: unchanged, but started after load + idle so it never competes with first paint.
-    pattern = re.compile(r"(<script>\s*)(!\(function \(t, e\) \{.*?posthog\.init\(.*?\}\);\s*)(<\/script>)", re.S)
-    if len(pattern.findall(text)) != 1:
+    # Third-party trackers are removed outright (owner decision): the PostHog snippet that came with the
+    # Emergent template, and Emergent's builder script if the archive ever carries it. Fail loudly on return.
+    text, n = re.subn(r"<script>\s*!\(function \(t, e\) \{.*?posthog\.init\(.*?\}\);\s*<\/script>", "", text, flags=re.S)
+    if n != 1:
         raise RuntimeError("PostHog snippet not found in index.html")
-    text = pattern.sub(lambda m: m.group(1) + "window.addEventListener('load',function(){(window.requestIdleCallback||function(f){setTimeout(f,1)})(function(){" + m.group(2) + "},{timeout:4000});});\n        " + m.group(3), text)
+    text = re.sub(r'\s*<script[^>]*src="https://assets\.emergent\.sh/[^"]*"[^>]*><\/script>', "", text)
+    for banned in ("posthog", "emergent.sh", "emergent-main"):
+        if banned in text.lower():
+            raise RuntimeError("Third-party tracker still present in index.html: " + banned)
     # Start the health probe while the bundle downloads; StartupGate uses it for its first check only.
     early = ("<script>try{window.__kvHealth=fetch('/api/health',{credentials:'same-origin',cache:'no-store'})"
              ".then(function(r){return r.ok?r.json():null}).catch(function(){return null})}catch(e){}<" + "/script>\n        ")
