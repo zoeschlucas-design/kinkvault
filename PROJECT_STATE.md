@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Scene backfill and smart collections (Dec 9): #79, #82, #86
+
+- #79 (781d2ca) KV-014 scene backfill for existing videos. Admin > KSI > Video scene analysis has "Caption existing videos" (confirms the estimate first), a progress bar, Stop and Resume, all on the shared job runner: one video every 3 s, one at a time, retries, dead letter and the job cost cap (one call per video, not the 3x video factor). Already-captioned or deleted videos are skipped, so a resume never pays twice. POST /api/admin/ai/scenes/backfill is admin only; ?dry_run=true returns the count and estimate. Nothing starts on deploy and the backfill has not been started. Estimate: 1,978 public videos x about $0.00055 per call (Mistral Small 3.1) = about $1.09, plus any private or hidden videos; Admin shows the exact figure. Needs Lucas's yes.
+- #82 (4688991) Smart collections on Explore (All, no search): up to 3 "New this week in <concept>" and 3 "Trending <concept>" rows. Live it returned {"collections":[]} because rows came only from KSI concept links, and the posts of the last 30 days (about 2,900 imported on Dec 1) have tags but almost no KSI concept links.
+- #86 fixes that: when fewer than half of the candidate public posts have KSI concept links, tags that equal an active concept key also count; the New rows widen to 30 days ("New this month in ...") when fewer than 150 public posts are from the last 7 days; generic concepts and object/environment kinds are skipped; the date window is applied in Python on parsed dates; empty results are not cached. Privacy unchanged: public, non-deleted, non-hidden posts by non-banned authors; per-request re-hydration through _media_by_ids; viewer blocks and undiscoverable authors removed; the shared cache holds ids and labels only. Replayed on the public media list: "New this month in Solo", "Trending Boots", "New this month in workwear", "Trending overalls", "New this month in bearded", "Trending Denim".
+
 ## KSI search latency (Dec 9): #74, #76, #77
 
 Live and verified for each merge: the live revision matched the merge SHA, the four smoke checks returned 200, and a live search worked. Measured with scripts/ksi_live_probe.py --passes 2 (16 queries, signed out). Pass 1 is the first time each query is seen after a fresh container; pass 2 repeats them.
