@@ -31,6 +31,32 @@ def _build_prompt() -> str:
 '''
 
 
+UNTITLED_PATTERN = (
+    '    r"^[^\\s/]+\\.(?:jpe?g|png|heic|heif|gif|webp|bmp|tiff?|mp4|mov|m4v|avi|wmv|mkv|webm|3gp)$",\n'
+)
+
+UNTITLED_BACKFILL = '''@api_router.post("/admin/backfill-untitled")
+async def admin_backfill_untitled(staff: dict = Depends(require_staff), dry_run: bool = False,
+                                  limit: int = 100000):
+    """Name posts that have no real title. Posts with a member-written title are skipped
+    entirely, including their tags. One file at a time with the shared job controls."""
+    cursor = db.media.find({"is_deleted": {"$ne": True}}, _BACKFILL_PROJ).sort("_id", -1)
+    docs = [m async for m in cursor if _is_generic_title(m.get("title") or "")][:max(0, limit)]
+    if dry_run:
+        return {"ok": True, "matched": len(docs)}
+    job_id = _create_backfill_job("untitled", len(docs), "sequential")
+    payload = [{"id": str(m["_id"]), "author_id": m.get("author_id"),
+                "storage_path": m["storage_path"], "title": m.get("title"),
+                "thumb_path": m.get("thumb_path"), "ai_analyzed": m.get("ai_analyzed"),
+                "media_type": m.get("media_type", "image")} for m in docs if m.get("storage_path")]
+    if payload:
+        threading.Thread(target=_run_backfill, args=(job_id, payload, _ai_data_worker, 1, 2.0, True),
+                         daemon=True).start()
+    return {"ok": True, "queued": len(payload), "job_id": job_id}
+
+
+'''
+
 def replace_block(source, start, end, replacement=""):
     first = source.index(start)
     last = source.index(end, first + len(start))
@@ -214,6 +240,12 @@ async def health(response: StarletteResponse):
         '    return {"ok": True, "ai_metadata_status": "queued"}\n\n@api_router.post("/media/{media_id}/reanalyze")',
         1,
     )
+    # Bare file names (holiday.jpg, clip_final.mov) count as placeholder titles too.
+    generic = '    r"^tmp[-_ ]?\\w*\\d", r"^temp[-_ ]?\\d", r"^untitled",\n'
+    if server.count(generic) != 1:
+        raise RuntimeError("Generic title patterns changed")
+    server = server.replace(generic, generic + UNTITLED_PATTERN, 1)
+    server = server.replace("# ---- KSI (KinkVault Semantic Index)", UNTITLED_BACKFILL + "# ---- KSI (KinkVault Semantic Index)", 1)
     server = server.replace(
         "# ---- KSI (KinkVault Semantic Index)",
         """@api_router.post("/admin/ai/diagnose")

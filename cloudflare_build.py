@@ -861,6 +861,7 @@ def prepare(mongo_only=False):
         "frontend/src/pages/Feed.jsx",
         "frontend/src/pages/MediaDetail.jsx",
         "frontend/src/components/VisionDiagnostic.jsx",
+        "frontend/src/components/UntitledBackfill.jsx",
         "frontend/src/lib/visionStatus.js",
         "frontend/src/components/SiteTheme.jsx",
         "frontend/src/components/FeedFYP.jsx",
@@ -876,8 +877,9 @@ def prepare(mongo_only=False):
     admin_text = admin.read_text(encoding="utf-8")
     content_start = admin_text.index("function Content() {")
     progress = admin_text.index("      <BackfillProgress", content_start)
-    admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n' +
-                     admin_text[:progress] + '      <VisionDiagnostic />\n' + admin_text[progress:],
+    admin.write_text('import VisionDiagnostic from "../components/VisionDiagnostic";\n'
+                     'import UntitledBackfill from "../components/UntitledBackfill";\n' +
+                     admin_text[:progress] + '      <VisionDiagnostic />\n      <UntitledBackfill />\n' + admin_text[progress:],
                      encoding="utf-8")
 
     # The native archive has no donation route or email verification banner.
