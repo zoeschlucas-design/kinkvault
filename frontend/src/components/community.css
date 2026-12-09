@@ -294,3 +294,22 @@ body:has(.kv-drawer[open]) { overflow: hidden; }
   .kv-gallery-card, .kv-member-card { transition: none; }
   .kv-switch, .kv-switch::after { transition: none; }
 }
+
+/* Floating bottom pill: keep page bottoms and fixed bottom panels clear of it on mobile/tablet. */
+:root {
+  --kv-bottom-nav-height: 64px;
+  --kv-bottom-nav-gap: 10px;
+  --kv-bottom-nav-space: calc(var(--kv-bottom-nav-height) + var(--kv-bottom-nav-gap) + env(safe-area-inset-bottom, 0px));
+}
+.kv-mobile-nav { pointer-events: none; }
+.kv-mobile-nav > * { pointer-events: auto; }
+@media (max-width: 1023px) {
+  main#main-content.safe-main-pb { padding-bottom: calc(var(--kv-bottom-nav-space) + 16px); }
+  [data-testid="backfill-progress-panel"],
+  [data-testid="push-prompt"],
+  [data-testid="profile-song-toggle"],
+  [data-testid="pwa-install-banner"],
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(var(--kv-bottom-nav-space) + 12px) !important;
+  }
+}

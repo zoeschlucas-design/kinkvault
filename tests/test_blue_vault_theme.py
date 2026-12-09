@@ -93,5 +93,18 @@ class BlueVaultPhase2Test(unittest.TestCase):
         self.assertIn("text-white", button)
 
 
+class BottomNavClearanceTest(unittest.TestCase):
+    def test_bottom_nav_space_variable_and_pointer_events(self):
+        css = (SRC / "components/community.css").read_text(encoding="utf-8")
+        self.assertIn("--kv-bottom-nav-space: calc(var(--kv-bottom-nav-height) + var(--kv-bottom-nav-gap) + env(safe-area-inset-bottom, 0px))", css)
+        self.assertIn("main#main-content.safe-main-pb { padding-bottom: calc(var(--kv-bottom-nav-space) + 16px); }", css)
+        self.assertIn('[data-testid="backfill-progress-panel"]', css)
+        self.assertIn(".kv-mobile-nav { pointer-events: none; }", css)
+        self.assertIn(".kv-mobile-nav > * { pointer-events: auto; }", css)
+        layout = (SRC / "components/Layout.jsx").read_text(encoding="utf-8")
+        self.assertIn('id="main-content"', layout)
+        self.assertIn("safe-main-pb", layout)
+
+
 if __name__ == "__main__":
     unittest.main()
