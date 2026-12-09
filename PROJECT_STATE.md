@@ -497,3 +497,10 @@ Owner is reconnecting the GitHub build to the intended kinkvault-cloud-preview W
 
 ## Handoff protocol
 Read AGENTS.md and this file at session start. Retrieve only relevant code/logs. Update this file after meaningful changes with commits, tests, deployment evidence, blockers and next steps. Distinguish reported and verified facts. Never record credentials or tokens.
+
+
+## KV-002 mobile performance (Dec 9, 2026)
+- #75 (4a00f18): the floating bottom nav hides while a text field is focused or the keyboard is open (html[data-kv-typing]); the Messages composer is pinned to the visual viewport.
+- #78 (d6ca4d5): route-level code splitting (App.js patched last in cloudflare_build.py prepare), self-hosted fonts under /static/fonts with immutable cache for hashed files only, PostHog deferred, early /api/health probe used by StartupGate's first check, layout-shift reservations. Spinner, auth, age gate and privacy unchanged.
+- Live mobile Lighthouse medians: gate score 0.47 -> 0.68, LCP 7.0 -> 4.7 s, CLS 0.29 -> 0; main page score 0.69 -> 0.85, CLS 0.36 -> 0.
+- Open decisions: PostHog session recording is on; public media is served private, no-store; avatars are served at full size. PRs #11 (feed) is already covered and #4 (R2 media) is D1-based, so neither was merged.
