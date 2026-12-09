@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-008 neural super-resolution pilot
+
+Added the CPU FSRCNN 2× model and isolated photo/video inference in scripts/super_resolution.py. The optional processor keeps source files and writes validated outputs to a separate path. On a synthetic 320 × 180 input, photo and two-second clip processed in 0.33 s and 2.28 s respectively. Video kept 24 fps, all 48 frames, and byte-identical audio packets. Real inference tests passed for photo transparency, preservation of originals, overwrite protection and video output. This processor is not wired to production. Next, add durable variant storage and isolated jobs before replacing the existing destructive photo upscaler. See docs/super-resolution.md.
+
 ## KV-010 editorial redesign and Workers AI inventory
 
 PR #32 adds a graphite and copper palette, serif page headings, an original compressed WebP masthead, redesigned profile covers and identity panels, and gallery captions visible on touch screens. Gallery links and bookmark controls are separate keyboard targets. Scope includes Home, Explore, shared navigation, profiles, and shared cards. The generated MongoDB production frontend builds locally. Chromium layout and flow checks use synthetic data at 320, 390, 768 and 1440 px. An owner-only preview uses synthetic data. Production deployment remains pending.
