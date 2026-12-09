@@ -297,7 +297,7 @@ body:has(.kv-drawer[open]) { overflow: hidden; }
 
 /* Floating bottom pill: keep page bottoms and fixed bottom panels clear of it on mobile/tablet. */
 :root {
-  --kv-bottom-nav-height: 64px;
+  --kv-bottom-nav-height: 66px;
   --kv-bottom-nav-gap: 10px;
   --kv-bottom-nav-space: calc(var(--kv-bottom-nav-height) + var(--kv-bottom-nav-gap) + env(safe-area-inset-bottom, 0px));
 }
@@ -312,4 +312,19 @@ body:has(.kv-drawer[open]) { overflow: hidden; }
   [data-sonner-toaster][data-y-position="bottom"] {
     bottom: calc(var(--kv-bottom-nav-space) + 12px) !important;
   }
+}
+
+/* Dedicated opaque strip behind the floating pill (mobile/tablet): content never shows under the pill. */
+.kv-bottom-nav-strip { display: none; }
+@media (max-width: 1023px) {
+  .kv-bottom-nav-strip {
+    display: block; position: fixed; left: 0; right: 0; bottom: 0;
+    height: var(--kv-bottom-nav-space);
+    background: var(--kv-bg); opacity: 1;
+    z-index: 49; pointer-events: auto;
+  }
+  /* inner full-height panes end above the strip */
+  .fyp-scroll, .fyp-pane { height: calc(100dvh - 3.25rem - var(--kv-bottom-nav-space)) !important; }
+  /* sticky story action bar sits above the strip */
+  .kv-story-actions { bottom: calc(var(--kv-bottom-nav-space) + 8px) !important; }
 }

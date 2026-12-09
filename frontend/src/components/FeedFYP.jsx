@@ -106,11 +106,11 @@ function FeedSlides({ user, mediaType, following }) {
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };
 
-  if (loading) return <div className="flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
+  if (loading) return <div className="fyp-pane flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
   if (loadError === "initial") return <p role="status" className="text-center py-32">Couldn’t load the feed. <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>Try again</button></p>;
 
   if (items.length === 0) return (
-    <div className="flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
+    <div className="fyp-pane flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
       <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">{following ? "Your feed is empty" : "Nothing here yet"}</p>
       <p className="text-[#52525B] text-sm mb-6">{following ? "Follow creators to see their drops." : "Be the first to drop something."}</p>
       <Link to="/upload" className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#0055CC] transition-colors">Upload Media</Link>
