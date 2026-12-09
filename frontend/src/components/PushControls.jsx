@@ -25,13 +25,15 @@ export const PushToggle = () => {
     setBusy(false);
   };
   if (st === "needs-install") {
-    return <span data-testid="push-needs-install" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] text-xs px-3 py-2.5 rounded-lg"><Share size={13} /> Add to Home Screen for alerts</span>;
+    return <span data-testid="push-needs-install" className="kv-toggle-row"><span className="kv-toggle-text"><span className="kv-toggle-title">Phone notifications</span><span className="kv-toggle-desc flex items-center gap-1"><Share size={13} /> Add to Home Screen for alerts</span></span></span>;
   }
   return (
-    <button data-testid="push-toggle" onClick={flip} disabled={busy || st === "denied"} title={st === "denied" ? "Blocked in browser settings" : ""}
-      className={`flex items-center gap-2 border font-semibold text-sm px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50 ${st === "on" ? "border-[#31A24C]/50 text-[#31A24C]" : "border-white/10 text-[#9CA3AF] hover:text-white"}`}>
-      {busy ? <Loader2 size={14} className="animate-spin" /> : st === "on" ? <BellRing size={14} /> : <BellOff size={14} />}
-      {st === "denied" ? "Alerts blocked" : st === "on" ? "Alerts: on" : "Alerts: off"}
+    <button type="button" role="switch" aria-checked={st === "on"} data-testid="push-toggle" onClick={flip} disabled={busy || st === "denied"} title={st === "denied" ? "Blocked in browser settings" : ""} className="kv-toggle-row">
+      <span className="kv-toggle-text">
+        <span className="kv-toggle-title flex items-center gap-2">{busy ? <Loader2 size={14} className="animate-spin" /> : st === "on" ? <BellRing size={14} /> : <BellOff size={14} />} Phone notifications</span>
+        <span className="kv-toggle-desc">{st === "denied" ? "Alerts blocked in browser settings" : st === "on" ? "Alerts: on" : "Alerts: off"}</span>
+      </span>
+      <span className="kv-switch" data-on={st === "on" ? "true" : "false"} aria-hidden="true" />
     </button>
   );
 };

@@ -23,10 +23,12 @@ export const ActivityToggle = ({ user, setUser }) => {
     setBusy(false);
   };
   return (
-    <button data-testid="activity-status-toggle" onClick={flip} disabled={busy}
-      className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white transition-colors disabled:opacity-50">
-      <span className={`w-2.5 h-2.5 rounded-full ${on ? "bg-[#31A24C] shadow-[0_0_8px_rgba(49,162,76,0.8)]" : "bg-[#52525B]"}`} />
-      {on ? "Activity: on" : "Activity: off"}
+    <button type="button" role="switch" aria-checked={on} data-testid="activity-status-toggle" onClick={flip} disabled={busy} className="kv-toggle-row">
+      <span className="kv-toggle-text">
+        <span className="kv-toggle-title">Activity status</span>
+        <span className="kv-toggle-desc">{on ? "Activity: on. Members can see when you're active." : "Activity: off. Hidden from other members."}</span>
+      </span>
+      <span className="kv-switch" data-on={on ? "true" : "false"} aria-hidden="true" />
     </button>
   );
 };
