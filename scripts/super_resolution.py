@@ -137,27 +137,53 @@ def upscale_video(source, destination, model):
         raise ValueError("Enhanced clip did not preserve frame rate, frame count, or audio tracks")
 
 
+def generative_photo(source, enhanced, strength):
+    """KV-008 generative detail (Real-ESRGAN + GFPGAN). Video stays on FSRCNN: about 9 s per
+    640x480 frame on one vCPU, over an hour for a 15 s clip. Any failure (models missing,
+    download or checksum error, time budget) leaves no output so FSRCNN runs instead."""
+    import sys
+
+    try:
+        try:
+            import generative_enhance
+        except ImportError:
+            sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "cloudflare"))
+            import generative_enhance
+        faces = generative_enhance.enhance_photo(source, enhanced, max(0.0, min(1.0, strength)))
+        return f"{generative_enhance.MODEL_LABEL} ({faces} faces)"
+    except Exception as exc:  # noqa: BLE001 - every failure falls back to FSRCNN
+        Path(enhanced).unlink(missing_ok=True)
+        print(f"Generative pass unavailable, using FSRCNN: {exc}", file=sys.stderr)
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=["photo", "video"])
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--generative", action="store_true",
+                        help="Real-ESRGAN + GFPGAN for photos; falls back to FSRCNN if the models fail")
+    parser.add_argument("--strength", type=float, default=0.8, help="GFPGAN face blend, 0 to 1")
     args = parser.parse_args()
     destination = args.destination
     allowed = (".png", ".jpg") if args.kind == "photo" else (".mp4",)
     extension = destination.suffix.lower()
     if extension not in allowed or destination.exists():
         parser.error(f"Choose a new output path ending in {' or '.join(allowed)}")
+    label = "FSRCNN 2×"
     try:
-        model = load_model()
-        enhance = upscale_photo if args.kind == "photo" else upscale_video
         with TemporaryDirectory(prefix=".kv-sr-", dir=destination.parent) as directory:
             enhanced = Path(directory) / f"enhanced{extension}"
-            enhance(args.source, enhanced, model)
+            if args.kind == "photo" and args.generative:
+                label = generative_photo(args.source, enhanced, args.strength) or label
+            if not enhanced.exists():
+                enhance = upscale_photo if args.kind == "photo" else upscale_video
+                enhance(args.source, enhanced, load_model())
             os.link(enhanced, destination)  # Atomic publish without overwriting a concurrent output.
     except (OSError, RuntimeError, ValueError, KeyError, ImportError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Super-resolution failed: {exc}\n")
-    print(f"Enhanced with FSRCNN 2×: {destination}")
+    print(f"Enhanced with {label}: {destination}")
 
 
 if __name__ == "__main__":
