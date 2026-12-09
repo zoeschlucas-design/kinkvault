@@ -99,13 +99,23 @@ def _schedule_rerank(rkey, query, texts):
     _RERANK_POOL.submit(run)
 
 
-def _embed_cached(workers_ai, query):
-    key = " ".join((query or "").lower().split())[:300]
+def _index_choice():
+    """"v2" only when KSI_INDEX is exactly v2. Anything else serves v1."""
+    return "v2" if os.environ.get("KSI_INDEX", "v1").strip().lower() == "v2" else "v1"
+
+
+def _embed_cached(workers_ai, query, index="v1"):
+    key = ("v2:" if index == "v2" else "") + " ".join((query or "").lower().split())[:300]
     now = time.time()
     hit = _EMBED_CACHE.get(key)
     if hit and now - hit[0] < EMBED_TTL:
         return hit[1], True
-    vec = workers_ai.embed_text(query) if workers_ai.enabled() else []
+    if not workers_ai.enabled():
+        vec = []
+    elif index == "v2":
+        vec = workers_ai.embed_model(query, workers_ai.V2_EMBED_MODEL)
+    else:
+        vec = workers_ai.embed_text(query)
     if vec:
         if len(_EMBED_CACHE) >= EMBED_MAX:
             for old, _v in sorted(_EMBED_CACHE.items(), key=lambda kv: kv[1][0])[:EMBED_MAX // 10]:
@@ -323,19 +333,19 @@ def _banned_ids(sync_db, records):
     return {str(row.get("_id")) for row in rows}
 
 
-def _vector_hits(sync_db, qvec, blocked, staff, deep=False):
+def _vector_hits(sync_db, qvec, blocked, staff, deep=False, index="v1"):
     import ksi
     if not qvec:
         return {}, "v1"
-    use_v2 = _flag("KSI_INDEX")
-    meta_on = _flag("KSI_VECTOR_METADATA") and not staff
+    use_v2 = index == "v2"
+    # v2 vectors carry vis/deleted/author metadata, so the filter is always on for them.
+    meta_on = (_flag("KSI_VECTOR_METADATA") or use_v2) and not staff
     filt = ksi_rank.metadata_filter(blocked, metadata_enabled=meta_on)
     try:
-        remote = ksi.VECTORS.similarities(sync_db, qvec, 100 if deep else 80, filt, "v2" if use_v2 else None)
+        remote = ksi.VECTORS.similarities(sync_db, qvec, 100 if (deep or use_v2) else 80, filt, "v2" if use_v2 else None)
     except Exception:
         logger.warning("ksi_vector_fallback_failed")
         remote = {}
-        use_v2 = False
     ranked = sorted((remote or {}).items(), key=lambda item: (-float(item[1] or 0), str(item[0])))
     kept = {media_id: score for media_id, score in ranked if float(score or 0) > 0.15}
     return kept, ("v2" if use_v2 else "v1")
@@ -351,16 +361,21 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         return [], []
     def _semantic():
         t0 = time.perf_counter()
-        vec, cached = _embed_cached(workers_ai, query)
+        choice = _index_choice()
+        vec, cached = _embed_cached(workers_ai, query, choice)
         e_ms = _ms(t0)
         t1 = time.perf_counter()
-        vkey = (" ".join(query.lower().split())[:300], bool(filters), bool(staff),
+        vkey = (choice, " ".join(query.lower().split())[:300], bool(filters), bool(staff),
                 repr(ksi_rank.metadata_filter(blocked, metadata_enabled=_flag("KSI_VECTOR_METADATA") and not staff)))
         hit = _VECTOR_CACHE.get(vkey)
         if hit and time.time() - hit[0] < EMBED_TTL:
             found, name = hit[1], hit[2]
         else:
-            found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters))
+            found, name = _vector_hits(sync_db, vec, blocked, staff, deep=bool(filters), index=choice)
+            if choice == "v2" and not found:
+                # v2 answered nothing: serve v1 with a v1 embedding (the two models do not mix).
+                vec1, _c1 = _embed_cached(workers_ai, query, "v1")
+                found, name = _vector_hits(sync_db, vec1, blocked, staff, deep=bool(filters), index="v1")
             if vec:
                 _remember(_VECTOR_CACHE, vkey, (time.time(), found, name))
         cache_state["embed"] = 1 if cached else 0
@@ -459,10 +474,14 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
 
 
 def index_vectors(sync_db, media, concept_labels, notes, now):
-    """Embed the lead passage into the v1 index. v2 is filled only by the backfill job."""
+    """Embed the lead passage into v1, and every passage (up to four) into v2 for new uploads."""
     import ksi
     import workers_ai
     passages = ksi_rank.prepare_passages(media, concept_labels, notes)
+    try:
+        _index_v2(media, passages)
+    except Exception:
+        logger.warning("ksi_v2_write_deferred")
     lead = passages[0][:1500]
     vec = workers_ai.embed_text(lead)
     media_id = str(media.get("_id") or "")
@@ -475,6 +494,26 @@ def index_vectors(sync_db, media, concept_labels, notes, now):
     meta = ksi_rank.vector_metadata(media) if _flag("KSI_VECTOR_METADATA") else None
     ksi.VECTORS.upsert(media_id, vec, meta)
     ksi_rank.image_understanding(_flag("KSI_IMAGE_UNDERSTANDING"), media.get("media_type"))
+
+
+def _index_v2(media, passages):
+    """Write the bge-m3 passages for one item into v2. Off with KSI_V2_WRITE=0. Never raises into the caller."""
+    import ksi
+    import workers_ai
+    if not _flag("KSI_V2_WRITE", "1") or not passages or not workers_ai.enabled():
+        return 0
+    media_id = str(media.get("_id") or "")
+    if not media_id:
+        return 0
+    meta = ksi_rank.vector_metadata(media)
+    wrote = 0
+    for index, passage in enumerate(passages[: ksi_rank.MAX_PASSAGES]):
+        vec = workers_ai.embed_model(passage, workers_ai.V2_EMBED_MODEL)
+        if not vec or len(vec) != ksi_rank.V2_DIMENSIONS:
+            break
+        ksi.VECTORS.upsert(f"{media_id}#{index}", vec, meta, index="v2")
+        wrote += 1
+    return wrote
 
 
 def backfill_step(sync_db):
