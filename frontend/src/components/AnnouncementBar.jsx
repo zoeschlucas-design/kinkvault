@@ -5,7 +5,9 @@ import { HOLIDAYS } from "../lib/holidays";
 
 // Site-wide scrolling announcement bar, configured from the admin console.
 export default function AnnouncementBar() {
-  const [cfg, setCfg] = useState(null);
+  // Last public announcement is remembered so the bar paints in place on return visits; on a first
+  // visit an empty bar-height spacer holds the spot until the answer arrives (no layout shift).
+  const [cfg, setCfg] = useState(() => { try { return JSON.parse(localStorage.getItem("kv_announcement") || "null"); } catch { return null; } });
   const [hol, setHol] = useState(window.__kvHoliday || null);
   useEffect(() => {
     const on = (e) => setHol(e.detail);
@@ -15,12 +17,13 @@ export default function AnnouncementBar() {
 
   useEffect(() => {
     let alive = true;
-    api.get("/announcement").then(({ data }) => { if (alive) setCfg(data); }).catch(() => {});
+    api.get("/announcement").then(({ data }) => { try { localStorage.setItem("kv_announcement", JSON.stringify(data)); } catch {} if (alive) setCfg(data); }).catch(() => { if (alive) setCfg((c) => c || { enabled: false }); });
     return () => { alive = false; };
   }, []);
 
   const h = hol?.greeting && hol.holiday ? HOLIDAYS[hol.holiday] : null;
   const text = cfg?.enabled ? cfg.text?.trim() : "";
+  if (!cfg && !h) return <div aria-hidden="true" data-testid="announcement-spacer" style={{ height: 31 }} />;
   if (!text && !h) return null;
 
   const accent = h && !text ? h.colors[0] : cfg?.color || "#0066FF";

@@ -64,7 +64,7 @@ export default function Feed() {
       </nav>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
-          {!loading && <Composer user={user} />}
+          {loading ? <div aria-hidden="true" style={{ visibility: "hidden" }}><Composer user={null} /></div> : <Composer user={user} />}
           <div className="kv-feed-heading">
             <h2>{!user ? "Community feed" : following ? "From people you follow" : "Curated for you"}</h2>
             {user && (
