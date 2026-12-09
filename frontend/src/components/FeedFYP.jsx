@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { Heart, MessageCircle, Eye, Volume2, VolumeX, Share2, Loader2, Play, Plus, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { useFitHeight } from "../lib/useFitHeight";
 
 const PAGE = 8;
 
@@ -25,6 +26,9 @@ function FeedSlides({ user, mediaType, following }) {
   const [loadError, setLoadError] = useState(null);
   const [retry, setRetry] = useState(0);
   const scrollRef = useRef(null);
+  const [fitRef, fitH] = useFitHeight({ lockScroll: false });
+  const setPaneRef = (node) => { scrollRef.current = node; fitRef(node); };
+  const fitStyle = fitH ? { height: fitH } : undefined;
   const seenRef = useRef(new Set());
   const request = useRef(null);
   const paginating = useRef(false);
@@ -106,11 +110,11 @@ function FeedSlides({ user, mediaType, following }) {
     else { navigator.clipboard?.writeText(url); toast.success("Link copied"); }
   };
 
-  if (loading) return <div className="fyp-pane flex justify-center items-center h-[calc(100dvh-3.25rem)]"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
+  if (loading) return <div ref={fitRef} className="fyp-pane flex justify-center items-center h-[calc(100dvh-3.25rem)]" style={fitStyle}><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
   if (loadError === "initial") return <p role="status" className="text-center py-32">Couldn’t load the feed. <button type="button" className="underline" onClick={() => setRetry((value) => value + 1)}>Try again</button></p>;
 
   if (items.length === 0) return (
-    <div className="fyp-pane flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6">
+    <div ref={fitRef} className="fyp-pane flex flex-col justify-center items-center h-[calc(100dvh-3.25rem)] text-center px-6" style={fitStyle}>
       <p className="font-heading text-3xl uppercase text-[#2A2A2E] mb-3">{following ? "Your feed is empty" : "Nothing here yet"}</p>
       <p className="text-[#52525B] text-sm mb-6">{following ? "Follow creators to see their drops." : "Be the first to drop something."}</p>
       <Link to="/upload" className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 hover:bg-[#0055CC] transition-colors">Upload Media</Link>
@@ -118,7 +122,7 @@ function FeedSlides({ user, mediaType, following }) {
   );
 
   return (
-    <div ref={scrollRef} data-testid="fyp-feed" className="fyp-scroll h-[calc(100dvh-3.25rem)] overflow-y-scroll snap-y snap-mandatory bg-black" style={{ scrollbarWidth: "none" }}>
+    <div ref={setPaneRef} data-testid="fyp-feed" className="fyp-scroll h-[calc(100dvh-3.25rem)] overflow-y-scroll snap-y snap-mandatory bg-black" style={{ scrollbarWidth: "none", ...(fitStyle || {}) }}>
       <style>{`.fyp-scroll::-webkit-scrollbar{display:none}
         @keyframes heartburst{0%{transform:translate(-50%,-50%) scale(0);opacity:0}15%{opacity:1}40%{transform:translate(-50%,-50%) scale(1.15)}100%{transform:translate(-50%,-50%) scale(1.4);opacity:0}}
         .heart-burst{animation:heartburst .8s ease-out forwards}`}</style>

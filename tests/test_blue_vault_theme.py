@@ -121,12 +121,18 @@ class BottomNavStripTest(unittest.TestCase):
                      "background: var(--kv-bg)", "opacity: 1", "z-index: 49"):
             self.assertIn(rule, block)
         self.assertIn("--kv-bottom-nav-height: 66px;", css)
-        self.assertIn(".fyp-scroll, .fyp-pane { height: calc(100dvh - 3.25rem - var(--kv-bottom-nav-space)) !important; }", css)
+        self.assertNotIn(".fyp-scroll, .fyp-pane { height:", css)
+        fyp = (SRC / "components/FeedFYP.jsx").read_text(encoding="utf-8")
+        self.assertIn("useFitHeight({ lockScroll: false })", fyp)
         self.assertIn(".kv-story-actions { bottom: calc(var(--kv-bottom-nav-space) + 8px) !important; }", css)
 
-    def test_chat_pane_counts_the_gap_under_the_pill(self):
+    def test_panes_are_sized_from_their_own_top_to_the_strip(self):
         hook = (SRC / "lib/useFitHeight.js").read_text(encoding="utf-8")
-        self.assertIn("navH + navBottom", hook)
+        self.assertIn("strip.getBoundingClientRect().top", hook)
+        self.assertIn("el.getBoundingClientRect().top", hook)
+        self.assertIn("ResizeObserver", hook)
+        self.assertIn("MutationObserver", hook)
+        self.assertIn('visualViewport', hook)
 
 
 if __name__ == "__main__":

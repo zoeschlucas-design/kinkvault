@@ -323,8 +323,7 @@ body:has(.kv-drawer[open]) { overflow: hidden; }
     background: var(--kv-bg); opacity: 1;
     z-index: 49; pointer-events: auto;
   }
-  /* inner full-height panes end above the strip */
-  .fyp-scroll, .fyp-pane { height: calc(100dvh - 3.25rem - var(--kv-bottom-nav-space)) !important; }
+  /* swipe feed and chat pane heights are set from their own top edge by useFitHeight */
   /* sticky story action bar sits above the strip */
   .kv-story-actions { bottom: calc(var(--kv-bottom-nav-space) + 8px) !important; }
 }
