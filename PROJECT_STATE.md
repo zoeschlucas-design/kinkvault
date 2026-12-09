@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-010 site-wide editorial theme
+
+Moved the graphite and copper palette, heading type, focus treatment and shared surfaces into the global styles so archived and newer routes share the same theme. Auth pages use a shared shell with the archive's local leather image. Mobile browser and installed-app colors match. Native account handling and custom theme settings are retained. The optimized generated frontend compiled and Chromium fixtures covered 27 screens at 390 px and 1440 px, including authentication, media, uploads, chat and administration. This visual change is separate from the AI metadata release.
+
 ## Released UI and KV-001 metadata diagnostics
 
 PR #32 is live at `5a3920a42ec867af022863fe322c31460fc9460d`. The production Worker build succeeded, and homepage, MongoDB health, feed and media all returned 200 with the matching revision. The separate benchmark Worker check on the production branch failed as expected for a different Worker and branch.
