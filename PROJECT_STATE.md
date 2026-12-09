@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Released UI and KV-001 metadata diagnostics
+
+PR #32 is live at `5a3920a42ec867af022863fe322c31460fc9460d`. The production Worker build succeeded, and homepage, MongoDB health, feed and media all returned 200 with the matching revision. The separate benchmark Worker check on the production branch failed as expected for a different Worker and branch.
+
+The proposed AI patch distinguishes queued, completed, unreadable, empty and failed results. It preserves custom titles and appends generated tags without replacing manually entered tags. An administrator can explicitly POST /api/admin/ai/diagnose for a synthetic Workers AI probe without member data. The generated backend compiled, unit tests passed, and a mock production handler verified title and tag update behavior. A standalone local MongoDB test was blocked by the workspace disk limit. Actual Workers AI inference and production metadata persistence still need authenticated verification.
+
 ## KV-010 editorial redesign and Workers AI inventory
 
 PR #32 adds a graphite and copper palette, serif page headings, an original compressed WebP masthead, redesigned profile covers and identity panels, and gallery captions visible on touch screens. Gallery links and bookmark controls are separate keyboard targets. Scope includes Home, Explore, shared navigation, profiles, and shared cards. The generated MongoDB production frontend builds locally. Chromium layout and flow checks use synthetic data at 320, 390, 768 and 1440 px. An owner-only preview uses synthetic data. Production deployment remains pending.
