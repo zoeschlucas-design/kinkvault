@@ -399,6 +399,7 @@ async def public_ksi_search(req: AiSearchReq, request: Request, response: Starle
     timing = {}
     parsed = ksi_nl.parse(q)
     text, nl_filters = parsed["query"], (parsed["filters"] or None)
+    stories_task = asyncio.create_task(_search_stories(text, limit=12)) if text else None
     if text:
         results, expanded = await run_in_threadpool(ksi.search, sync_db(), text, 60, blocked, False, nl_filters, timing)
     else:
@@ -437,7 +438,7 @@ async def public_ksi_search(req: AiSearchReq, request: Request, response: Starle
     items = await _attach_liked(docs[:60], cu)
     timing["attach"] = int((time.perf_counter() - t_step) * 1000)
     t_step = time.perf_counter()
-    stories = await _search_stories(text, limit=12) if text else []
+    stories = (await stories_task) if stories_task else []
     stories = _ksi_keep(
         [{"author_id": s.get("author_id"), "is_deleted": False, "is_private": False, "hidden": False, "_story": s} for s in stories],
         blocked, await _ksi_banned([s.get("author_id") for s in stories]))
