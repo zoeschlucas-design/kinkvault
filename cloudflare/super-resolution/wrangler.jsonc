@@ -1,0 +1,18 @@
+{
+  "name": "kinkvault-sr-benchmark",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "containers": [{
+    "class_name": "BenchmarkContainer",
+    "image": "./.image/Dockerfile",
+    "instance_type": "standard-1",
+    "max_instances": 1
+  }],
+  "durable_objects": {
+    "bindings": [{ "name": "BENCHMARK", "class_name": "BenchmarkContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BenchmarkContainer"] }]
+}

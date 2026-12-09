@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## KV-008 isolated Cloudflare CPU benchmark
+
+Prepared a separate Worker and one-shot Container in cloudflare/super-resolution with only synthetic files, its own Durable Object and no KinkVault data bindings. Local staged inference and HTTP checks passed. The 640 × 360 photo took 0.595 s and the 320 × 180 two-second clip took 2.174 s. Peak inference-process RSS was 337 MiB. The video preserved 48 frames at 24 fps and its compressed audio payload. Wrangler bundled the Worker, then stopped during the Docker build because the local disk was full. Wrangler reported no authenticated Cloudflare session. Next, use an authorized Cloudflare deployment session and a build host with available Docker storage, then run the authenticated benchmark once and record actual Container results. No Cloudflare resources were provisioned.
+
 ## KV-008 neural super-resolution pilot
 
 Added the CPU FSRCNN 2× model and isolated photo/video inference in scripts/super_resolution.py. The optional processor keeps source files and writes validated outputs to a separate path. On a synthetic 320 × 180 input, photo and two-second clip processed in 0.33 s and 2.28 s respectively. Video kept 24 fps, all 48 frames, and byte-identical audio packets. Real inference tests passed for photo transparency, preservation of originals, overwrite protection and video output. This processor is not wired to production. Next, add durable variant storage and isolated jobs before replacing the existing destructive photo upscaler. See docs/super-resolution.md.

@@ -1,0 +1,12 @@
+{
+  "name": "kinkvault-super-resolution-benchmark",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-image": "python3 prepare_image.py",
+    "check": "node --check worker.mjs",
+    "deploy": "npm run prepare-image && wrangler deploy --config wrangler.jsonc"
+  },
+  "dependencies": { "@cloudflare/containers": "0.3.7" },
+  "devDependencies": { "wrangler": "4.172.1" }
+}
