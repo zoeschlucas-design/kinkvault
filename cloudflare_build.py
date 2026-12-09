@@ -105,23 +105,12 @@ export default function StartupGate({ children }) {
   out.headers.set('Cache-Control','public, max-age=31536000, immutable');
  }
  return out;""")
-    # Gallery cards already prefer thumb_url and lazy-load images. Do not
-    # start detail/related requests or full-size downloads on hover or touch.
-    card = out / "frontend/src/components/MediaCard.jsx"
-    replace_once(card, 'import { mediaSrc, prefetchMedia } from "../lib/api";',
-        'import { mediaSrc } from "../lib/api";')
-    replace_once(card,
-        '      onMouseEnter={() => prefetchMedia(item.id)}\n      onTouchStart={() => prefetchMedia(item.id)}\n      onFocus={() => prefetchMedia(item.id)}\n',
-        '')
-    replace_once(card, 'loading="lazy"', 'loading="lazy" decoding="async"')
+    # Remove the account-agnostic media-detail prefetch cache from the archive
+    # while retaining the production Axios timeout and response guard.
     api = out / "frontend/src/lib/api.js"
-    # Other callers may still prefetch metadata, but never original image bytes.
-    replace_once(api,
-        '    if (d?.media_type === "image" && d.url) { const im = new Image(); im.src = mediaSrc(d.url); }\n',
-        '')
-    replace_once(api,
-        '  if (imgUrl) { const im = new Image(); im.src = mediaSrc(imgUrl); }\n',
-        '')
+    api_source = api.read_text(encoding="utf-8")
+    api.write_text(api_source[:api_source.index("const _prefetched")] +
+                   api_source[api_source.index("export const avatarSrc"):], encoding="utf-8")
     remote = out / "backend/remote_store.py"
     # Reuse a complete immutable base after a later revision; all overlay rows
     # are persistent upserts or tombstones, never removed by the native bridge.
@@ -862,6 +851,15 @@ def prepare(mongo_only=False):
                 z.extract(info,OUT)
     optimize(OUT)
     for component in (
+        "frontend/src/components/ArchiveParts.jsx",
+        "frontend/src/components/community.css",
+        "frontend/src/components/editorial-leather.webp",
+        "frontend/src/components/Layout.jsx",
+        "frontend/src/components/MediaCard.jsx",
+        "frontend/src/components/PostCard.jsx",
+        "frontend/src/components/SearchBox.jsx",
+        "frontend/src/pages/Feed.jsx",
+        "frontend/src/pages/MediaDetail.jsx",
         "frontend/src/components/SiteTheme.jsx",
         "frontend/src/components/FeedFYP.jsx",
         "frontend/src/pages/Profile.jsx",
@@ -872,6 +870,24 @@ def prepare(mongo_only=False):
         "frontend/src/pages/ConceptPage.jsx",
     ):
         shutil.copyfile(ROOT / component, OUT / component)
+    # The native archive has no donation route or email verification banner.
+    layout = OUT / "frontend/src/components/Layout.jsx"
+    layout_source = layout.read_text(encoding="utf-8")
+    layout_source = "".join(line for line in layout_source.splitlines(keepends=True)
+                            if 'to="/donate"' not in line and "<VerifyBanner />" not in line)
+    layout.write_text(layout_source, encoding="utf-8")
+
+    server = OUT / "backend/server.py"
+    discovery_start = '@api_router.get("/search/suggest")'
+    discovery_end = '@api_router.get("/media/{media_id}")'
+    authored_server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
+    native_server = server.read_text(encoding="utf-8")
+    discovery = authored_server[authored_server.index("def _public_discovery_media"):
+                                authored_server.index(discovery_end, authored_server.index(discovery_start))]
+    replace_once(server, native_server[native_server.index(discovery_start):
+                                      native_server.index(discovery_end, native_server.index(discovery_start))],
+                 discovery)
+
     replace_once(OUT / "worker.mjs", "import {bridge} from './bridge.mjs';",
         "import {bridge} from './bridge.mjs';\nimport {checkAtlasFromWorker} from './atlas-worker-probe.mjs';")
     replace_once(OUT / "worker.mjs", "export class Backend extends Container {",

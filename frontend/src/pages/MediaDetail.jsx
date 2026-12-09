@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
-import api, { mediaSrc, avatarSrc, formatApiError, takePrefetched, takePrefetchedRelated } from "../lib/api";
+import api, { mediaSrc, avatarSrc, formatApiError } from "../lib/api";
 import { ScheduleControl } from "../components/ScheduleControl";
 import { OnlineDot } from "../components/OnlineDot";
 import { DownloadButton } from "../components/DownloadButton";
@@ -22,8 +22,14 @@ import { NotesModal, PostMenu, ReblogButton } from "../components/PostExtras";
 
 export default function MediaDetail() {
   const { id } = useParams();
-  const nav = useNavigate();
   const { user } = useAuth();
+  return <MediaDetailView key={JSON.stringify([user?.id, id])} id={id} user={user} />;
+}
+
+function MediaDetailView({ id, user }) {
+  const nav = useNavigate();
+  const [error, setError] = useState(null);
+  const [retry, setRetry] = useState(0);
   const [media, setMedia] = useState(null);
   const [showNotes, setShowNotes] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -37,16 +43,22 @@ export default function MediaDetail() {
   const [related, setRelated] = useState([]);
 
   useEffect(() => {
-    const pre = takePrefetched(id);
-    (pre || api.get(`/media/${id}`).then((r) => r.data)).then((data) => {
-      if (data) setMedia(data);
-      else return api.get(`/media/${id}`).then((r) => setMedia(r.data));
-    }).catch(() => nav("/"));
-    const preRel = takePrefetchedRelated(id);
-    (preRel || Promise.resolve(null)).then((d) => d || api.get(`/media/${id}/related`, { params: { limit: 12 } }).then((r) => r.data))
-      .then((d) => setRelated(d || [])).catch(() => setRelated([]));
+    const controller = new AbortController();
+    const { signal } = controller;
+    const path = `/media/${encodeURIComponent(id)}`;
+    setError(null);
+    api.get(path, { signal }).then(({ data }) => {
+      if (signal.aborted) return;
+      setMedia(data);
+      api.get(`${path}/related`, { signal, params: { limit: 12 } })
+        .then(({ data: matches }) => { if (!signal.aborted) setRelated(matches || []); })
+        .catch(() => {});
+    }).catch((err) => {
+      if (!signal.aborted) setError([403, 404].includes(err.response?.status) ? "unavailable" : "request");
+    });
     window.scrollTo(0, 0);
-  }, [id, nav]);
+    return () => controller.abort();
+  }, [id, retry]);
 
   const like = async () => {
     if (!user) return nav("/login");
@@ -163,6 +175,16 @@ export default function MediaDetail() {
       setTogglingVis(false);
     }
   };
+
+  if (error) return (
+    <section className="kv-state mx-auto my-12 max-w-md" role="status">
+      <h1>{error === "unavailable" ? "This post is unavailable" : "Couldn’t load this post"}</h1>
+      <div className="flex flex-wrap justify-center gap-3 mt-4">
+        {error === "request" && <button type="button" className="kv-button kv-button-primary" onClick={() => setRetry((value) => value + 1)}>Try again</button>}
+        <Link to="/explore" className="kv-button">Back to Explore</Link>
+      </div>
+    </section>
+  );
 
   if (!media) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={32} /></div>;
 

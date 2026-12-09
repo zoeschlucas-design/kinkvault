@@ -173,28 +173,27 @@ function ProfileContent({ username, user, setUser }) {
   const bannerSrc = bannerItem ? mediaSrc(bannerItem.thumb_url || bannerItem.url) : null;
 
   return (
-    <div>
-      {/* cinematic banner */}
-      <div className="relative h-44 sm:h-60 overflow-hidden" data-testid="profile-banner">
+    <div className="kv-profile">
+      <div className="kv-profile-cover relative overflow-hidden" data-testid="profile-banner">
         {profile.cover_url ? (
           <img data-testid="profile-cover-img" src={avatarSrc(profile.cover_url)} alt="" className="absolute inset-0 w-full h-full object-cover" />
         ) : bannerSrc ? (
           <img src={bannerSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-[2px] opacity-60" />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#0066FF]/40 via-[#0F1117] to-[#00E5FF]/20" />
+          <div className="absolute inset-0 kv-profile-default-cover" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08090C] via-[#08090C]/40 to-transparent" />
+        <div className="absolute inset-0 kv-profile-cover-fade" />
         {isMe && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
         {profile.profile_song && <ProfileSongPlayer key={profile.profile_song.url} song={profile.profile_song} />}
       </div>
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 relative -mt-16 sm:-mt-20 z-10">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-5">
+      <div className="kv-profile-intro relative z-10">
+        <div className="kv-profile-identity">
           <div className="relative shrink-0">
             {profile.avatar_url ? (
-              <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="w-28 h-28 sm:w-32 sm:h-32 object-cover rounded-2xl ring-4 ring-[#08090C] bg-[#161922]" />
+              <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="kv-profile-avatar object-cover" />
             ) : (
-              <div data-testid="profile-avatar" className="w-28 h-28 sm:w-32 sm:h-32 rounded-2xl ring-4 ring-[#08090C] bg-[#0066FF] flex items-center justify-center font-heading text-white text-5xl">{profile.username[0].toUpperCase()}</div>
+              <div data-testid="profile-avatar" className="kv-profile-avatar kv-avatar-fallback flex items-center justify-center">{profile.username[0].toUpperCase()}</div>
             )}
             <OnlineDot username={profile.username} size={20} className="-bottom-1 -right-1 ring-4 ring-[#08090C]" />
             {isMe && editing && (
@@ -218,8 +217,8 @@ function ProfileContent({ username, user, setUser }) {
               </div>
             ) : (
               <>
-                <h1 data-testid="profile-name" className="font-heading text-3xl sm:text-4xl tracking-tight text-white leading-none flex items-center gap-2">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={24} testId="profile-donor-badge" /></h1>
-                <p className="font-mono text-xs text-[#0066FF] mt-1.5">@{profile.username}<ActiveText username={profile.username} /></p>
+                <h1 data-testid="profile-name" className="kv-profile-name">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={24} testId="profile-donor-badge" /></h1>
+                <p className="kv-profile-handle mt-1.5">@{profile.username}<ActiveText username={profile.username} /></p>
               </>
             )}
             {editing ? (
@@ -227,7 +226,7 @@ function ProfileContent({ username, user, setUser }) {
             ) : profile.bio ? (
               <p className="text-[#9CA3AF] text-sm mt-3 max-w-md leading-relaxed">{profile.bio}</p>
             ) : null}
-            <div className="flex items-center gap-6 mt-4 font-mono text-xs">
+            <div className="kv-profile-stats">
               <span className="text-white font-semibold">{profile.media_count} <span className="text-[#6B7280] font-normal">POSTS</span></span>
               <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
               <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[#00E5FF] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
@@ -269,8 +268,8 @@ function ProfileContent({ username, user, setUser }) {
         </div>
       </div>
 
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-16">
-        <div className="flex border-b border-white/[0.08] mb-6" data-testid="profile-tabs" role="tablist">
+      <div className="kv-profile-gallery">
+        <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
           {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark]] : [])].map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
               className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
@@ -285,7 +284,7 @@ function ProfileContent({ username, user, setUser }) {
         ) : tab === "posts" && postsStatus === "unavailable" ? (
           <p role="status" className="text-center py-20">Couldn’t load posts. <button type="button" className="underline" onClick={retry}>Try again</button></p>
         ) : shown.length === 0 ? (
-          <p data-testid={`profile-empty-${tab}`} className="text-center py-20 font-heading text-2xl text-[#2A2A2E]">{EMPTY[tab]}</p>
+          <p data-testid={`profile-empty-${tab}`} className="kv-state">{EMPTY[tab]}</p>
         ) : (
           <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`}>
             {shown.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}

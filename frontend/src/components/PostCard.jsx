@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import api, { mediaSrc, avatarSrc, prefetchMedia } from "../lib/api";
+import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCarousel from "./MediaCarousel";
 import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookmark, Loader2 } from "lucide-react";
@@ -85,7 +85,7 @@ export default function PostCard({ item: initial }) {
   const name = item.author_username;
 
   return (
-    <article data-testid={`post-card-${item.id}`} className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl overflow-hidden mb-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
+    <article data-testid={`post-card-${item.id}`} className="kv-post-card overflow-hidden mb-4">
       {/* header */}
       <div className="flex items-center justify-between p-3 sm:p-4">
         <Link to={`/u/${name}`} data-testid={`post-author-${item.id}`} className="flex items-center gap-3 group min-w-0">
@@ -93,7 +93,7 @@ export default function PostCard({ item: initial }) {
           {item.author_avatar ? (
             <img data-testid={`post-avatar-${item.id}`} src={avatarSrc(item.author_avatar)} alt={name} className="w-11 h-11 rounded-full object-cover bg-[#141414] shrink-0" />
           ) : (
-            <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full bg-[#0066FF] flex items-center justify-center text-white font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
+            <div data-testid={`post-avatar-${item.id}`} className="w-11 h-11 rounded-full kv-avatar-fallback flex items-center justify-center font-semibold shrink-0">{(item.author_display_name || name)?.[0]?.toUpperCase()}</div>
           )}
           <OnlineDot username={name} />
           </span>
@@ -142,7 +142,7 @@ export default function PostCard({ item: initial }) {
           <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="media-fit" onImageClick={() => nav(`/media/${item.id}`)} />
         </div>
       ) : (
-      <Link to={`/media/${item.id}`} ref={containerRef} onMouseEnter={() => prefetchMedia(item.id)} onTouchStart={() => prefetchMedia(item.id)} className="group block relative bg-black media-fit overflow-hidden ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] shadow-[0_0_16px_-2px_rgb(var(--kv-glow)/calc(0.4*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i)))] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
+      <Link to={`/media/${item.id}`} ref={containerRef} className="group block relative bg-black media-fit overflow-hidden ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] shadow-[0_0_16px_-2px_rgb(var(--kv-glow)/calc(0.4*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i)))] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
         <div className="kv-topper" /><div className="kv-sweep" /><div data-testid={`post-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[3] rounded-xl" style={{ boxShadow: "inset 0 0 70px 14px rgba(0,0,0,0.7)" }} />
         {isVideo && item.processing && (
           <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[#00E5FF] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
