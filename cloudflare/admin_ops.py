@@ -245,10 +245,11 @@ def _scene_estimate(videos):
             "frames_per_video": SCENE_FRAMES}
 
 
-def _video_scene_pass(media_id, frames):
-    """Opt-in: one vision call on a 4-keyframe sheet; stores short scene captions. Best effort."""
-    if not _SCENES["enabled"] or len(frames or []) < 2:
-        return
+def _video_scene_pass(media_id, frames, force=False, raise_errors=False):
+    """Opt-in: one vision call on a 4-keyframe sheet; stores short scene captions. Best effort,
+    unless raise_errors (the backfill job, which retries). Returns True when scenes were stored."""
+    if not (force or _SCENES["enabled"]) or len(frames or []) < 2:
+        return False
     try:
         step = max(1, len(frames) // SCENE_FRAMES)
         picked = [f for f in frames[::step] if f is not None][:SCENE_FRAMES]
@@ -267,8 +268,13 @@ def _video_scene_pass(media_id, frames):
                 "video_scenes": scenes, "video_scenes_provenance": {
                     "model": holder.get("last") or _ai_active_model(), "prompt": "scenes-v1",
                     "at": datetime.now(timezone.utc).isoformat()}}})
+            return True
+        return False
     except Exception as error:
+        if raise_errors:
+            raise
         logger.warning(f"video scene pass skipped: {type(error).__name__}")
+        return False
 
 
 class ScenesReq(BaseModel):
@@ -280,8 +286,66 @@ async def admin_ai_scenes(staff: dict = Depends(require_staff)):
     base = {"media_type": "video", "is_deleted": {"$ne": True}}
     total = await db.media.count_documents(base)
     done = await db.media.count_documents({**base, "video_scenes.0": {"$exists": True}})
+    job = await db.backfill_jobs.find_one({"kind": "scenes"}, {"_id": 0, "job_id": 1, "status": 1, "cancel": 1},
+                                          sort=[("created_at", -1)])
     return {"enabled": _SCENES["enabled"], "videos": total, "with_scenes": done,
-            "backfill_estimate": _scene_estimate(max(0, total - done)), "backfill_started": False}
+            "backfill_estimate": _scene_estimate(max(0, total - done)), "backfill_started": bool(job),
+            "job": job}
+
+
+# --- Scene backfill for existing videos (KV-014). Never starts on its own: an admin presses Start.
+SCENE_BACKFILL_PACE = 3.0   # seconds between videos, one at a time (rate limit)
+_SCENE_BACKFILL_PROJ = {"storage_path": 1, "title": 1, "media_type": 1}
+
+
+def _scene_backfill_query():
+    return {"media_type": "video", "is_deleted": {"$ne": True}, "storage_path": {"$nin": [None, ""]},
+            "video_scenes.0": {"$exists": False}}
+
+
+def _scene_backfill_worker(m):
+    """One existing video: 4 keyframes, one vision call. Already captioned or deleted videos are
+    skipped, so Resume and a second run never pay twice."""
+    doc = sync_db().media.find_one({"_id": ObjectId(m["id"])}, {"is_deleted": 1, "video_scenes": 1, "storage_path": 1})
+    if not doc or doc.get("is_deleted") or doc.get("storage_path") != m.get("storage_path"):
+        return _PERM + "video removed or replaced"
+    if doc.get("video_scenes"):
+        return True
+    if not object_exists(m["storage_path"]):
+        return _PERM + "original file missing in storage"
+    if not workers_ai.enabled():
+        return "Workers AI binding unavailable"
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    frames = _video_frames(m["storage_path"], ext, SCENE_FRAMES)
+    if len(frames) < 2:
+        return _PERM + "could not read enough frames"
+    if _video_scene_pass(m["id"], frames, force=True, raise_errors=True):
+        return True
+    return "model returned no scenes"
+
+
+@api_router.post("/admin/ai/scenes/backfill")
+async def admin_ai_scenes_backfill(admin: dict = Depends(require_admin), dry_run: bool = False):
+    """Caption existing videos that have no scenes yet. dry_run returns the count and estimate only.
+    Uses the shared job runner: progress, Stop, Resume, retries, dead letter and the cost cap."""
+    running = await db.backfill_jobs.find_one({"kind": "scenes", "status": {"$in": ["running", "retrying"]},
+                                               "cancel": {"$ne": True}}, {"job_id": 1})
+    docs = await db.media.find(_scene_backfill_query(), _SCENE_BACKFILL_PROJ).sort("_id", -1).to_list(200000)
+    estimate = _scene_estimate(len(docs))
+    if dry_run:
+        return {"ok": True, "matched": len(docs), "estimate": estimate, "running_job_id": (running or {}).get("job_id")}
+    if running:
+        raise HTTPException(status_code=409, detail="A scene backfill is already running. Stop it first.")
+    if not workers_ai.enabled():
+        raise HTTPException(status_code=503, detail="Workers AI is not configured.")
+    job_id = _create_backfill_job("scenes", len(docs), "sequential")
+    await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"estimate_usd": estimate["est_cost_usd"]}})
+    payload = [{"id": str(m["_id"]), "storage_path": m["storage_path"], "title": m.get("title"),
+                "media_type": "video"} for m in docs]
+    if payload:
+        threading.Thread(target=_run_backfill, args=(job_id, payload, _scene_backfill_worker, 1, SCENE_BACKFILL_PACE, True),
+                         daemon=True).start()
+    return {"ok": True, "queued": len(payload), "job_id": job_id, "estimate": estimate}
 
 
 @api_router.put("/admin/ai/scenes")
