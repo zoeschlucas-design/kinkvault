@@ -96,7 +96,7 @@ def sr_enhance_media(media_id):
         stream_object_to_file(path, local)
         verdict = _sr_assess(media_type, local, cfg)
         if not verdict["eligible"]:
-            _sr_mark(sync, oid, "skipped", reasons=verdict["reasons"] or ["sharp"], metrics=verdict["metrics"])
+            _sr_mark(sync, oid, "skipped", reasons=verdict["reasons"] or ["sharp"], labels=[], metrics=verdict["metrics"])
             return True
         if media_type == "image":
             alpha = ext == "png" or Image.open(local).mode in ("RGBA", "LA", "P")
@@ -109,7 +109,7 @@ def sr_enhance_media(media_id):
                                  capture_output=True, timeout=SR_PHOTO_TIMEOUT if kind == "photo" else SR_VIDEO_TIMEOUT)
         if run.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             reason = (run.stderr or b"").decode("utf-8", "ignore").strip().splitlines()[-1:] or ["enhance failed"]
-            _sr_mark(sync, oid, "failed", reasons=verdict["reasons"], error=reason[0][:200], metrics=verdict["metrics"])
+            _sr_mark(sync, oid, "failed", reasons=verdict["reasons"], labels=verdict.get("labels", []), error=reason[0][:200], metrics=verdict["metrics"])
             return _PERM + "enhance failed, original kept: " + reason[0][:120]
         new_path = f"{APP_NAME}/uploads/{doc.get('author_id', 'anon')}/{uuid.uuid4()}.{out_ext}"
         size = out.stat().st_size
@@ -119,7 +119,7 @@ def sr_enhance_media(media_id):
                   "original_path": path, "original_content_type": doc.get("content_type"),
                   "original_size": doc.get("size_bytes"), "original_thumb_path": doc.get("thumb_path"),
                   "original_compressed": doc.get("compressed"), "enhanced_path": new_path,
-                  "reasons": verdict["reasons"], "metrics": verdict["metrics"]}
+                  "reasons": verdict["reasons"], "labels": verdict.get("labels", []), "metrics": verdict["metrics"]}
         res = sync.media.update_one({"_id": oid, "storage_path": path, "is_deleted": {"$ne": True}}, {"$set": {
             "storage_path": new_path, "content_type": out_ct, "size_bytes": size, "compressed": "skipped", "sr": record}})
         if not res.modified_count:
@@ -134,6 +134,10 @@ def sr_enhance_media(media_id):
     except subprocess.TimeoutExpired:
         _sr_mark(sync, oid, "failed", error="timed out")
         return _PERM + "enhance timed out, original kept"
+    except Exception as e:
+        logger.error(f"sr enhance error {media_id}: {e}")
+        _sr_mark(sync, oid, "failed", error=str(e)[:200])
+        return _PERM + "enhance error, original kept: " + str(e)[:120]
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -159,6 +163,132 @@ def _sr_queue_upload(media_id):
         _SR_UPLOADS.put_nowait(str(media_id))
     except Exception as e:
         logger.warning(f"sr upload queue skipped {media_id}: {e}")
+
+
+
+SR_JOB_STALE_SECONDS = 600
+SR_JOB_LEASE_SECONDS = 600
+_SR_JOB_RUNNER = uuid.uuid4().hex
+_SR_JOB_THREAD = {"t": None}
+
+
+def _sr_now():
+    return datetime.now(timezone.utc)
+
+
+def _sr_age_seconds(value):
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return (_sr_now() - value).total_seconds()
+
+
+def _sr_job_view(sync, job):
+    """Public job status with a stale flag: running in the record, but no heartbeat."""
+    if not job:
+        return None
+    age = _sr_age_seconds(job.get("heartbeat_at") or job.get("updated_at"))
+    active = job.get("status") == "running" and not job.get("cancel")
+    stale = bool(active and (age is None or age > SR_JOB_STALE_SECONDS))
+    return {"job_id": job.get("job_id"), "status": "stale" if stale else job.get("status"),
+            "total": job.get("total", 0), "checked": job.get("processed", 0),
+            "enhanced": job.get("enhanced", 0), "skipped": job.get("sr_skipped", 0),
+            "failed": job.get("failed", 0), "labels": job.get("labels", {}),
+            "heartbeat_age_seconds": None if age is None else int(age),
+            "resumes": job.get("resumes", 0)}
+
+
+def _sr_latest_job(sync):
+    return sync.backfill_jobs.find_one({"kind": "enhance"}, sort=[("created_at", -1)])
+
+
+def _sr_claim(sync, job_id):
+    now = _sr_now()
+    lease_before = now - timedelta(seconds=SR_JOB_LEASE_SECONDS)
+    res = sync.backfill_jobs.update_one(
+        {"job_id": job_id, "status": "running", "cancel": {"$ne": True},
+         "$or": [{"runner": _SR_JOB_RUNNER}, {"runner": {"$exists": False}}, {"lease_at": {"$lt": lease_before}}]},
+        {"$set": {"runner": _SR_JOB_RUNNER, "lease_at": now, "heartbeat_at": now}})
+    return bool(res.modified_count)
+
+
+def _sr_job_loop(job_id):
+    """Durable sequential enhance job. Progress and heartbeat live in MongoDB, so a
+    container restart only pauses it; startup resumes it from the unchecked posts."""
+    import time as _t
+    sync = sync_db()
+    if not _sr_claim(sync, job_id):
+        return
+    try:
+        while True:
+            job = sync.backfill_jobs.find_one({"job_id": job_id}, {"cancel": 1, "status": 1, "runner": 1})
+            if not job or job.get("cancel") or job.get("status") != "running":
+                break
+            if job.get("runner") != _SR_JOB_RUNNER:
+                return
+            if not _sr_settings(sync)["enabled"]:
+                sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "paused", "updated_at": _sr_now()}})
+                break
+            doc = sync.media.find(_SR_CANDIDATES, {"_id": 1}).sort("_id", -1).limit(1)
+            doc = next(iter(doc), None)
+            now = _sr_now()
+            if doc is None:
+                sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {
+                    "status": "done", "heartbeat_at": now, "updated_at": now}})
+                break
+            media_id = str(doc["_id"])
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"heartbeat_at": now, "current": media_id}})
+            try:
+                result = sr_enhance_media(media_id)
+            except Exception as e:
+                logger.error(f"sr job item failed {media_id}: {e}")
+                result = str(e)
+            after = sync.media.find_one({"_id": doc["_id"]}, {"sr": 1}) or {}
+            sr = after.get("sr") or {}
+            if not sr:
+                # Nothing recorded (for example a deleted post): record it so the job advances.
+                sync.media.update_one({"_id": doc["_id"]}, {"$set": {"sr": {
+                    "status": "skipped", "reasons": [str(result)[:200]], "at": now.isoformat()}}})
+                sr = {"status": "skipped"}
+            status = sr.get("status")
+            inc = {"processed": 1}
+            if status == "enhanced":
+                inc["enhanced"] = 1
+                for label in sr.get("labels") or []:
+                    inc[f"labels.{label}"] = 1
+            elif status == "failed":
+                inc["failed"] = 1
+            else:
+                inc["sr_skipped"] = 1
+            now = _sr_now()
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$inc": inc, "$set": {
+                "heartbeat_at": now, "updated_at": now, "lease_at": now}})
+            _t.sleep(0.2)
+    finally:
+        sync.backfill_jobs.update_one({"job_id": job_id, "runner": _SR_JOB_RUNNER}, {"$unset": {"runner": ""}})
+
+
+def _sr_start_job_thread(job_id):
+    t = _SR_JOB_THREAD.get("t")
+    if t is not None and t.is_alive():
+        return
+    _SR_JOB_THREAD["t"] = threading.Thread(target=_sr_job_loop, args=(job_id,), daemon=True)
+    _SR_JOB_THREAD["t"].start()
+
+
+def _sr_resume_jobs():
+    """Container startup: continue an enhance job that a restart interrupted."""
+    try:
+        sync = sync_db()
+        job = _sr_latest_job(sync)
+        if job and job.get("status") == "running" and not job.get("cancel"):
+            # A restart killed the previous runner thread; drop its lease so this process can claim.
+            sync.backfill_jobs.update_one({"job_id": job["job_id"]}, {"$inc": {"resumes": 1}, "$unset": {"runner": ""}})
+            _sr_start_job_thread(job["job_id"])
+            logger.info("sr enhance job resumed after startup")
+    except Exception as e:
+        logger.warning(f"sr resume skipped: {e}")
 
 
 def _sr_backfill_worker(m):
@@ -192,20 +322,38 @@ async def admin_sr_settings_save(req: SrSettingsReq, admin: dict = Depends(requi
 
 @api_router.post("/admin/enhance-media")
 async def admin_enhance_media(admin: dict = Depends(require_admin), dry_run: bool = False, limit: int = 100000):
-    """Check every post not yet checked; enhance only pixelated or blurry ones (2x).
-    Sharp files are recorded as skipped so they are never checked twice."""
+    """Check every post not yet checked; enhance only small, pixelated or blurry ones (2x).
+    The job state lives in MongoDB (backfill_jobs) and resumes after a container restart.
+    Pressing the button while an earlier job is running or stale continues that job."""
     conf = await run_in_threadpool(_sr_settings)
-    docs = await db.media.find(_SR_CANDIDATES, {"_id": 1, "title": 1, "media_type": 1}).sort("_id", -1).to_list(max(0, min(limit, 100000)))
+    matched = await db.media.count_documents(_SR_CANDIDATES)
     if dry_run:
-        images = sum(1 for d in docs if d.get("media_type") == "image")
-        return {"ok": True, "matched": len(docs), "images": images, "videos": len(docs) - images, "enabled": conf["enabled"]}
+        images = await db.media.count_documents({**_SR_CANDIDATES, "media_type": "image"})
+        latest = await run_in_threadpool(_sr_latest_job, sync_db())
+        return {"ok": True, "matched": matched, "images": images, "videos": matched - images,
+                "enabled": conf["enabled"], "job": _sr_job_view(sync_db(), latest)}
     if not conf["enabled"]:
         raise HTTPException(status_code=409, detail="Super-resolution is switched off.")
-    job_id = _create_backfill_job("enhance", len(docs), "sequential")
-    payload = [{"id": str(d["_id"]), "title": d.get("title"), "media_type": d.get("media_type", "image")} for d in docs]
-    if payload:
-        threading.Thread(target=_run_backfill, args=(job_id, payload, _sr_backfill_worker, 1, 0.5, False), daemon=True).start()
-    return {"ok": True, "queued": len(payload), "job_id": job_id}
+    sync = sync_db()
+    latest = await run_in_threadpool(_sr_latest_job, sync)
+    resumed = False
+    if latest and latest.get("status") in ("running", "paused") and not latest.get("cancel"):
+        job_id = latest["job_id"]
+        resumed = True
+        await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "running"}, "$unset": {"runner": ""}})
+    else:
+        job_id = await run_in_threadpool(_create_backfill_job, "enhance", matched, "sequential")
+    if matched:
+        _sr_start_job_thread(job_id)
+    else:
+        await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "done"}})
+    return {"ok": True, "queued": matched, "job_id": job_id, "resumed": resumed}
+
+
+@api_router.get("/admin/enhance-media/job")
+async def admin_enhance_job(admin: dict = Depends(require_admin)):
+    sync = sync_db()
+    return {"job": _sr_job_view(sync, await run_in_threadpool(_sr_latest_job, sync))}
 
 
 @api_router.get("/admin/enhance-media/recent")
@@ -214,7 +362,8 @@ async def admin_enhance_recent(admin: dict = Depends(require_admin), limit: int 
         .sort("sr.at", -1).limit(max(1, min(limit, 100))).to_list(100)
     return [{"id": str(r["_id"]), "title": r.get("title") or "Untitled", "media_type": r.get("media_type"),
              "thumb_url": media_url(r["thumb_path"]) if r.get("thumb_path") else None,
-             "reasons": (r.get("sr") or {}).get("reasons", []), "at": (r.get("sr") or {}).get("at")} for r in rows]
+             "reasons": (r.get("sr") or {}).get("labels") or (r.get("sr") or {}).get("reasons", []),
+             "at": (r.get("sr") or {}).get("at")} for r in rows]
 
 
 @api_router.post("/admin/media/{media_id}/enhance/revert")
@@ -303,3 +452,7 @@ def install_super_resolution(root, out):
                 out / "frontend" / "src" / "components" / "EnhanceBackfill.jsx")
     admin = out / "frontend" / "src" / "pages" / "Admin.jsx"
     admin.write_text(patch_admin(admin.read_text(encoding="utf-8")), encoding="utf-8")
+    hook = "    threading.Thread(target=_janitor_loop,daemon=True).start()\n"
+    text = server.read_text(encoding="utf-8")
+    server.write_text(_once(text, hook, hook + "    threading.Thread(target=_sr_resume_jobs,daemon=True).start()\n",
+                            "startup hook"), encoding="utf-8")
