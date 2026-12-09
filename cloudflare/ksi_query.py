@@ -62,10 +62,11 @@ def warm_queries(sync_db, phrases, pause=0.05):
         if not phrase:
             continue
         try:
-            vec, cached = _embed_cached(workers_ai, phrase)
+            choice = _index_choice()
+            vec, cached = _embed_cached(workers_ai, phrase, choice)
             if vec and not cached:
-                vkey = (phrase.lower(), False, False, repr(ksi_rank.metadata_filter((), metadata_enabled=_flag("KSI_VECTOR_METADATA"))))
-                found, name = _vector_hits(sync_db, vec, set(), False)
+                vkey = _vector_key(choice, phrase, None, False, ())
+                found, name = _vector_hits(sync_db, vec, set(), False, index=choice)
                 _remember(_VECTOR_CACHE, vkey, (time.time(), found, name))
                 done += 1
                 time.sleep(pause)
@@ -102,6 +103,15 @@ def _schedule_rerank(rkey, query, texts):
 def _index_choice():
     """"v2" only when KSI_INDEX is exactly v2. Anything else serves v1."""
     return "v2" if os.environ.get("KSI_INDEX", "v1").strip().lower() == "v2" else "v1"
+
+
+def _meta_enabled(index, staff):
+    return (_flag("KSI_VECTOR_METADATA") or index == "v2") and not staff
+
+
+def _vector_key(index, query, filters, staff, blocked):
+    filt = ksi_rank.metadata_filter(blocked, metadata_enabled=_meta_enabled(index, staff))
+    return (index, " ".join((query or "").lower().split())[:300], bool(filters), bool(staff), repr(filt))
 
 
 def _embed_cached(workers_ai, query, index="v1"):
@@ -339,7 +349,7 @@ def _vector_hits(sync_db, qvec, blocked, staff, deep=False, index="v1"):
         return {}, "v1"
     use_v2 = index == "v2"
     # v2 vectors carry vis/deleted/author metadata, so the filter is always on for them.
-    meta_on = (_flag("KSI_VECTOR_METADATA") or use_v2) and not staff
+    meta_on = _meta_enabled(index, staff)
     filt = ksi_rank.metadata_filter(blocked, metadata_enabled=meta_on)
     try:
         remote = ksi.VECTORS.similarities(sync_db, qvec, 100 if (deep or use_v2) else 80, filt, "v2" if use_v2 else None)
@@ -365,8 +375,7 @@ def run_search(sync_db, query, limit=20, blocked_ids=(), staff=False, filters=No
         vec, cached = _embed_cached(workers_ai, query, choice)
         e_ms = _ms(t0)
         t1 = time.perf_counter()
-        vkey = (choice, " ".join(query.lower().split())[:300], bool(filters), bool(staff),
-                repr(ksi_rank.metadata_filter(blocked, metadata_enabled=_flag("KSI_VECTOR_METADATA") and not staff)))
+        vkey = _vector_key(choice, query, filters, staff, blocked)
         hit = _VECTOR_CACHE.get(vkey)
         if hit and time.time() - hit[0] < EMBED_TTL:
             found, name = hit[1], hit[2]
