@@ -26,13 +26,17 @@ def patch_server(source):
                    "    try:\n        return await serve_cached_file(path, content_type, request)\n"
                    "    except FileNotFoundError:\n        raise HTTPException(status_code=404, detail=\"File not found\")\n\n"
                    "@api_router.get(\"/chat-files/{path:path}\")",
-                   "    try:\n        cache_control = None\n"
+                   "    try:\n        cache_control = None\n        why = \"private\"\n"
                    "        if public:\n"
                    "            try:\n"
                    "                cache_control = await media_cache_policy.cache_control_for(db, member_privacy, path, ObjectId)\n"
+                   "                why = \"public\" if cache_control else \"not-public\"\n"
                    "            except Exception as e:\n"
+                   "                why = \"error-\" + type(e).__name__[:40]\n"
                    "                logger.warning(f\"media cache decision failed for {path}, serving no-store: {e}\")\n"
-                   "        return await serve_cached_file(path, content_type, request, cache_control)\n"
+                   "        served = await serve_cached_file(path, content_type, request, cache_control)\n"
+                   "        served.headers[\"X-KV-Cache-Decision\"] = why\n"
+                   "        return served\n"
                    "    except FileNotFoundError:\n        raise HTTPException(status_code=404, detail=\"File not found\")\n\n"
                    "@api_router.get(\"/chat-files/{path:path}\")", "download_file return")
     return source
