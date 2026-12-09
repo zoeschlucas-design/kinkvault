@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## KV-001 releases and untitled-post backfill
+
+PR #39 is live at `7d3b2de8975381900b93e93a195fbe70d6ff1c36`. It adds automatic upload analysis and caption-grounded metadata. The production build and container rollout succeeded, the live revision matched, and homepage, health, feed and media returned 200. PR #37, the graphite and copper theme, was merged by the release script moments before the owner decided not to ship it. PR #40 reverted it to the identical tree of PR #39 and is live at `29e0561757c36a2b767e6cce30db6f7bd694e394`. The same smoke checks passed. A blue-forward redesign is being handled separately.
+
+The owner approved a backfill only for posts without proper names. Admin → Content & AI → Name untitled posts first previews how many posts match, then runs the shared sequential backfill job with auto-retry and stop controls. Posts with member-written titles are skipped entirely, including their tags. Matching titles are empty, camera or app defaults, screenshots, UUID or hash slugs, bare file names with extensions, and existing placeholder patterns. A public listing scan matched 1,912 of 12,461 public posts, 161 of them videos. The estimated Workers AI cost is under $1. Next, the owner presses the button and confirms progress.
+
 ## KV-001 Workers AI license, automatic analysis and grounded metadata
 
 PR #38 is live at `afca69f9b9df353ca11a453af7533007037ac409`. Its first production build deployed the Worker, but the container image push failed with a registry upload error. A manual rebuild of the same commit succeeded and the backend container rolled out as version 39. The live revision matched, and homepage, MongoDB health, feed and media returned 200.
