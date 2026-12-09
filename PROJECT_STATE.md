@@ -1,5 +1,15 @@
 # KinkVault — project state
 
+## KV-001 Workers AI license, automatic analysis and grounded metadata
+
+PR #38 is live at `afca69f9b9df353ca11a453af7533007037ac409`. Its first production build deployed the Worker, but the container image push failed with a registry upload error. A manual rebuild of the same commit succeeded and the backend container rolled out as version 39. The live revision matched, and homepage, MongoDB health, feed and media returned 200.
+
+A direct synthetic probe showed the real vision failure: Workers AI error 5016, because the account had not accepted the `@cf/meta/llama-3.2-11b-vision-instruct` license. With owner approval, the one-time agreement was sent for that model only, covering the Llama 3.2 Community License and Acceptable Use Policy. A synthetic image then returned a correct description, and the owner confirmed the admin vision test passes.
+
+Uploads already queued analysis in the background job after compression and thumbnailing, but earlier jobs failed on the license and the post page only followed results after a manual AI Data Config press. Uploads now record a queued status. The post page follows the queued job automatically for the owner and staff. Transient provider failures retry twice in the same job. The prompt no longer offers the kink vocabulary as a menu. Tags naming acts, roles, dynamics, settings or specific gear must be supported by the model's own caption, and title words must appear in the caption or kept tags. Categories need visible evidence. Custom titles are kept. Member-entered tags are never removed. Re-analysis removes only unsupported tags the AI itself added, which are now tracked separately. Unit tests cover the reported shirtless outdoor post. The production build, Python and JavaScript tests passed locally.
+
+Not run: the 12,530-post batch backfill, which is an owner cost decision estimated at about $2.50 to $10 of Workers AI usage. Next, upload one new photo while signed in and confirm the title, description and tags appear without pressing a button.
+
 ## KV-001 distinguish Workers AI failures
 
 After PR #36 went live, a member-authorized metadata request queued and failed. The Worker bridge previously flattened every inference exception into a generic 503. This patch passes only documented, allowlisted failure categories to the container and adds an admin vision test under Content & AI. It sends a synthetic image and does not expose provider error text or member data. Live bridge routing was reachable and rejected unauthenticated calls. Generated bridge and Python-client tests passed with simulated provider replies. The provider's live reason, including whether its model terms were accepted, remains unverified. Next, deploy the diagnostic and run one signed-in synthetic probe before changing models or settings.
