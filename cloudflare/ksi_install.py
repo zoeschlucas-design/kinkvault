@@ -9,6 +9,7 @@ def install(out, replace_once, root):
     shutil.copy(root / "cloudflare" / "ksi_rank.py", out / "backend" / "ksi_rank.py")
     shutil.copy(root / "cloudflare" / "ksi_query.py", out / "backend" / "ksi_query.py")
     shutil.copy(root / "cloudflare" / "ksi_nl.py", out / "backend" / "ksi_nl.py")
+    shutil.copy(root / "cloudflare" / "ksi_prefs.py", out / "backend" / "ksi_prefs.py")
     _patch_workers_ai(out, replace_once)
     _patch_bridge(out, replace_once)
     _patch_worker(out, replace_once)
@@ -305,7 +306,7 @@ def _patch_ksi(out, replace_once):
 def _patch_server(out, replace_once):
     replace_once(out / "backend/server.py",
         "import ksi\nimport scraper\n",
-        "import ksi\nimport ksi_rank\nimport ksi_query\nimport ksi_nl\nimport scraper\n")
+        "import ksi\nimport ksi_rank\nimport ksi_query\nimport ksi_nl\nimport ksi_prefs\nimport scraper\n")
     replace_once(out / "backend/server.py",
         '''async def _media_by_ids(ids: list) -> list:
     """Fetch public media for ids in ONE query, preserving the given order."""
@@ -476,6 +477,83 @@ async def ksi_embed_backfill(staff: dict = Depends(require_staff)):
     seen = set()
     for m in sorted(candidates, key=score, reverse=True):
 """)
+    _patch_for_you(out, replace_once)
     replace_once(out / "backend/server.py",
         '    ("/api/ai/search", (60, 600)),\n',
         '    ("/api/ai/search", (60, 600)),\n    ("/api/ksi/search", (60, 600)),\n')
+
+
+def _patch_for_you(out, replace_once):
+    """Member controls for For You: pause personalization and "show less like this"."""
+    server = out / "backend/server.py"
+    replace_once(server,
+        """    ckey = ("foryou", uid, len(liked), len(saved))
+    cached = None if (refresh and skip == 0) else _cache_get(ckey, 900)
+    if cached is None:
+        cached = _cache_set(ckey, await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, [], 600))
+    recs, interest = cached
+""",
+        """    prefs = ksi_prefs.normalize(await db.ksi_prefs.find_one({"_id": uid}) or {})
+    ckey = ("foryou", uid, len(liked), len(saved), ksi_prefs.version(prefs))
+    cached = None if (refresh and skip == 0) else _cache_get(ckey, 900)
+    if cached is None:
+        if prefs["paused"]:
+            cached = _cache_set(ckey, ([], []))
+        else:
+            raw_recs, raw_interest = await run_in_threadpool(ksi.recommend, sync_db(), liked, saved, prefs["hidden"], 600)
+            cached = _cache_set(ckey, (ksi_prefs.apply(raw_recs, prefs), ksi_prefs.interest(raw_interest, prefs)))
+    recs, interest = cached
+""")
+    replace_once(server,
+        """"_id": {"$nin": rec_oids}}).sort("created_at", -1).skip(offset).limit(limit - len(docs)).to_list(limit)
+    items = await _attach_liked(docs, user)
+""",
+        """"_id": {"$nin": rec_oids + [ObjectId(h) for h in prefs["hidden"] if ObjectId.is_valid(h)]}}).sort("created_at", -1).skip(offset).limit(limit - len(docs)).to_list(limit)
+    docs = _ksi_keep(docs, await _blocked_pair_ids(uid), await _ksi_banned([d.get("author_id") for d in docs]))
+    items = await _attach_liked(docs, user)
+""")
+    replace_once(server,
+        """    return {"items": items, "interest": interest, "count": len(items),
+            "personalized": bool(reasons), "has_more": len(items) >= limit}
+""",
+        """    return {"items": items, "interest": interest, "count": len(items),
+            "personalized": bool(reasons), "has_more": len(items) >= limit, "paused": prefs["paused"]}
+
+
+class KsiPrefsReq(BaseModel):
+    paused: Optional[bool] = None
+    reset: bool = False
+
+
+class KsiLessReq(BaseModel):
+    media_id: str
+
+
+@api_router.get("/ksi/prefs")
+async def ksi_prefs_get(request: Request):
+    user = await get_current_user(request)
+    return ksi_prefs.public_view(await db.ksi_prefs.find_one({"_id": str(user["_id"])}) or {})
+
+
+@api_router.put("/ksi/prefs")
+async def ksi_prefs_put(req: KsiPrefsReq, request: Request):
+    user = await get_current_user(request)
+    uid = str(user["_id"])
+    prefs = ksi_prefs.update(await db.ksi_prefs.find_one({"_id": uid}) or {}, paused=req.paused, reset=req.reset)
+    await db.ksi_prefs.update_one({"_id": uid}, {"$set": prefs}, upsert=True)
+    return ksi_prefs.public_view(prefs)
+
+
+@api_router.post("/ksi/less")
+async def ksi_show_less(req: KsiLessReq, request: Request):
+    user = await get_current_user(request)
+    uid = str(user["_id"])
+    if not ObjectId.is_valid(req.media_id):
+        raise HTTPException(status_code=400, detail="Invalid media id")
+    rows = await db.ksi_content_concept.find(
+        {"media_id": req.media_id, "state": {"$in": ["CONFIRMED", "PROBABLE", "POSSIBLE"]}},
+        {"concept_key": 1, "confidence": 1}).sort("confidence", -1).limit(3).to_list(3)
+    prefs = ksi_prefs.add_less(await db.ksi_prefs.find_one({"_id": uid}) or {}, req.media_id, [r.get("concept_key") for r in rows])
+    await db.ksi_prefs.update_one({"_id": uid}, {"$set": prefs}, upsert=True)
+    return ksi_prefs.public_view(prefs)
+""")
