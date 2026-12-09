@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import api, { formatApiError } from "../lib/api";
 
 // Share of checked files the detector flagged as pixelated or blurry on a public sample (Dec 2026).
-const EXPECTED_SHARE = 0.35;
+const EXPECTED_SHARE = 0.34;
 
 export default function EnhanceBackfill() {
   const { user } = useAuth();

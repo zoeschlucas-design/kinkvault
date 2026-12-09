@@ -36,9 +36,28 @@ class DetectorTests(unittest.TestCase):
         self.assertTrue(verdict["blurry"], verdict)
         self.assertTrue(verdict["eligible"])
 
-    def test_low_resolution_photo_is_pixelated(self):
-        verdict = mq.assess_image(_bytes(_photo((500, 375))), use_pixel_scan=False)
-        self.assertTrue(verdict["pixelated"] and verdict["eligible"], verdict)
+    def test_small_sharp_photo_qualifies_as_small(self):
+        # Owner decision: small images look pixelated when blown up on screen.
+        for size in ((500, 375), (220, 160), (130, 110)):
+            verdict = mq.assess_image(_bytes(_photo(size)), use_pixel_scan=False)
+            self.assertTrue(verdict["eligible"], (size, verdict))
+            self.assertEqual(verdict["labels"][0], "small", verdict)
+        big = mq.assess_image(_bytes(_photo((1200, 900))), use_pixel_scan=False)
+        self.assertNotIn("small", big["labels"])
+        raised = mq.assess_image(_bytes(_photo((1200, 900))), {"small_long_side": 1300}, use_pixel_scan=False)
+        self.assertIn("small", raised["labels"])
+
+    def test_pixel_scan_small_size_score_does_not_qualify(self):
+        from unittest import mock
+        fake = mock.Mock()
+        fake.score_image.return_value = {"score": 0.98, "reasons": ["very small: 110x150"]}
+        with mock.patch.dict("sys.modules", {"pixel_scan": fake}):
+            verdict = mq.assess_image(_bytes(_photo((1500, 1100))))
+        self.assertFalse(verdict["eligible"], verdict)
+        fake.score_image.return_value = {"score": 0.9, "reasons": ["smoothly enlarged about 6x from a roughly 32px grid"]}
+        with mock.patch.dict("sys.modules", {"pixel_scan": fake}):
+            verdict = mq.assess_image(_bytes(_photo((1500, 1100))))
+        self.assertEqual(verdict["labels"], ["pixelated"], verdict)
 
     def test_nearest_neighbour_blocks_are_pixelated(self):
         from PIL import Image
@@ -46,24 +65,37 @@ class DetectorTests(unittest.TestCase):
         verdict = mq.assess_image(_bytes(blocky, "PNG"), use_pixel_scan=False)
         self.assertTrue(verdict["pixelated"], verdict)
         self.assertTrue(any("blocks" in r for r in verdict["reasons"]))
+        jpeg = mq.assess_image(_bytes(blocky, "JPEG"), use_pixel_scan=False)
+        self.assertTrue(jpeg["pixelated"], jpeg)
 
     def test_tiny_and_huge_files_are_not_enhanced(self):
         self.assertFalse(mq.assess_image(_bytes(_photo((64, 64))), use_pixel_scan=False)["eligible"])
         self.assertFalse(mq.assess_image(_bytes(_photo((2600, 1800))), use_pixel_scan=False)["eligible"])
 
     def test_thresholds_are_configurable(self):
-        cfg = mq.settings({"lowres_long_side": 100, "bogus": 3, "blur_laplacian_var": True})
-        self.assertEqual(cfg["lowres_long_side"], 100)
+        from PIL import Image
+        cfg = mq.settings({"block_ratio": 2.5, "bogus": 3, "blur_laplacian_var": True})
+        self.assertEqual(cfg["block_ratio"], 2.5)
         self.assertNotIn("bogus", cfg)
+        self.assertNotIn("lowres_long_side", cfg)
         self.assertEqual(cfg["blur_laplacian_var"], mq.DEFAULTS["blur_laplacian_var"])
-        verdict = mq.assess_image(_bytes(_photo((500, 375))), {"lowres_long_side": 100}, use_pixel_scan=False)
-        self.assertFalse(verdict["pixelated"])
+        blocky = _bytes(_photo((200, 150)).resize((800, 600), Image.NEAREST), "PNG")
+        self.assertTrue(mq.assess_image(blocky, use_pixel_scan=False)["pixelated"])
+        self.assertFalse(mq.assess_image(blocky, {"block_ratio": 1e9}, use_pixel_scan=False)["pixelated"])
 
     def test_video_rules(self):
+        from PIL import Image, ImageFilter
         frames = [_photo((480, 360), seed=i) for i in range(3)]
-        self.assertTrue(mq.assess_frames(frames, 480, 360, 8)["eligible"])
+        small = mq.assess_frames(frames, 480, 360, 8)
+        self.assertTrue(small["eligible"] and small["labels"] == ["small"], small)
+        self.assertFalse(mq.assess_frames(frames, 480, 360, 8, {"video_small_long_side": 320})["eligible"])
         self.assertFalse(mq.assess_frames(frames, 480, 360, 40)["eligible"])
         self.assertFalse(mq.assess_frames(frames, 1280, 720, 8)["eligible"])
+        blocky = [f.resize((120, 90)).resize((480, 360), Image.NEAREST) for f in frames]
+        self.assertTrue(mq.assess_frames(blocky, 480, 360, 8)["pixelated"])
+        blurry = [f.filter(ImageFilter.GaussianBlur(6)) for f in frames]
+        self.assertTrue(mq.assess_frames(blurry, 480, 360, 8)["blurry"])
+        self.assertFalse(mq.assess_frames(blurry, 480, 360, 40)["eligible"])
 
 
 class RuntimeTests(unittest.TestCase):

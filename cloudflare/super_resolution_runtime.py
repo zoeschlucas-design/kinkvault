@@ -96,7 +96,7 @@ def sr_enhance_media(media_id):
         stream_object_to_file(path, local)
         verdict = _sr_assess(media_type, local, cfg)
         if not verdict["eligible"]:
-            _sr_mark(sync, oid, "skipped", reasons=verdict["reasons"] or ["sharp"], metrics=verdict["metrics"])
+            _sr_mark(sync, oid, "skipped", reasons=verdict["reasons"] or ["sharp"], labels=[], metrics=verdict["metrics"])
             return True
         if media_type == "image":
             alpha = ext == "png" or Image.open(local).mode in ("RGBA", "LA", "P")
@@ -109,7 +109,7 @@ def sr_enhance_media(media_id):
                                  capture_output=True, timeout=SR_PHOTO_TIMEOUT if kind == "photo" else SR_VIDEO_TIMEOUT)
         if run.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             reason = (run.stderr or b"").decode("utf-8", "ignore").strip().splitlines()[-1:] or ["enhance failed"]
-            _sr_mark(sync, oid, "failed", reasons=verdict["reasons"], error=reason[0][:200], metrics=verdict["metrics"])
+            _sr_mark(sync, oid, "failed", reasons=verdict["reasons"], labels=verdict.get("labels", []), error=reason[0][:200], metrics=verdict["metrics"])
             return _PERM + "enhance failed, original kept: " + reason[0][:120]
         new_path = f"{APP_NAME}/uploads/{doc.get('author_id', 'anon')}/{uuid.uuid4()}.{out_ext}"
         size = out.stat().st_size
@@ -119,7 +119,7 @@ def sr_enhance_media(media_id):
                   "original_path": path, "original_content_type": doc.get("content_type"),
                   "original_size": doc.get("size_bytes"), "original_thumb_path": doc.get("thumb_path"),
                   "original_compressed": doc.get("compressed"), "enhanced_path": new_path,
-                  "reasons": verdict["reasons"], "metrics": verdict["metrics"]}
+                  "reasons": verdict["reasons"], "labels": verdict.get("labels", []), "metrics": verdict["metrics"]}
         res = sync.media.update_one({"_id": oid, "storage_path": path, "is_deleted": {"$ne": True}}, {"$set": {
             "storage_path": new_path, "content_type": out_ct, "size_bytes": size, "compressed": "skipped", "sr": record}})
         if not res.modified_count:
@@ -214,7 +214,8 @@ async def admin_enhance_recent(admin: dict = Depends(require_admin), limit: int 
         .sort("sr.at", -1).limit(max(1, min(limit, 100))).to_list(100)
     return [{"id": str(r["_id"]), "title": r.get("title") or "Untitled", "media_type": r.get("media_type"),
              "thumb_url": media_url(r["thumb_path"]) if r.get("thumb_path") else None,
-             "reasons": (r.get("sr") or {}).get("reasons", []), "at": (r.get("sr") or {}).get("at")} for r in rows]
+             "reasons": (r.get("sr") or {}).get("labels") or (r.get("sr") or {}).get("reasons", []),
+             "at": (r.get("sr") or {}).get("at")} for r in rows]
 
 
 @api_router.post("/admin/media/{media_id}/enhance/revert")
