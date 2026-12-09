@@ -221,6 +221,7 @@ export function PrivacyPanel() {
       <h3 id="privacy-panel-title" className="text-white"><ShieldCheck size={16} className="text-[#A9D3FF]" aria-hidden="true" /> Your privacy</h3>
       <ActivityToggle user={user} setUser={setUser} />
       <PushToggle />
+      <Link to="/settings" data-testid="rail-privacy-settings" className="kv-rail-link inline-flex items-center min-h-[44px] text-sm font-semibold">All privacy settings</Link>
     </section>
   );
 }
