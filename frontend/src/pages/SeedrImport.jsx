@@ -81,8 +81,8 @@ export default function SeedrImport() {
   if (configured === false) {
     return (
       <div className="max-w-2xl mx-auto px-5 py-12" data-testid="seedr-not-configured">
-        <h1 className="font-heading text-2xl text-white flex items-center gap-2"><Cloud size={22} className="text-[#00E5FF]" /> Seedr import</h1>
-        <p className="text-[#A1A1AA] mt-3">Connect your Seedr account first. An admin can add the Seedr email &amp; password under <Link to="/admin" className="text-[#00E5FF] hover:underline">Admin</Link>, then this page will let you pull files straight into the archive.</p>
+        <h1 className="font-heading text-2xl text-white flex items-center gap-2"><Cloud size={22} className="text-[var(--kv-link)]" /> Seedr import</h1>
+        <p className="text-[#A1A1AA] mt-3">Connect your Seedr account first. An admin can add the Seedr email &amp; password under <Link to="/admin" className="text-[var(--kv-link)] hover:underline">Admin</Link>, then this page will let you pull files straight into the archive.</p>
       </div>
     );
   }
@@ -92,7 +92,7 @@ export default function SeedrImport() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="seedr-import-page">
-      <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[#00E5FF]" /> Seedr import</h1>
+      <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[var(--kv-link)]" /> Seedr import</h1>
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your Seedr cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
       {jobId && job && (
@@ -101,7 +101,7 @@ export default function SeedrImport() {
             <span className="font-mono text-xs text-white uppercase tracking-wider">{job.status === "completed" ? "Import complete" : job.status === "cancelled" ? "Cancelled" : "Importing from Seedr…"}</span>
             <span className="font-mono text-xs text-[#A1A1AA]" data-testid="seedr-job-count">{done}/{job.total}{job.failed ? ` · ${job.failed} failed` : ""}</span>
           </div>
-          <div className="h-2 bg-[#1C1C1F] rounded-full overflow-hidden"><div className="h-full bg-[#00E5FF] transition-all" style={{ width: `${pct}%` }} /></div>
+          <div className="h-2 bg-[#1C1C1F] rounded-full overflow-hidden"><div className="h-full bg-[#0066FF] transition-all" style={{ width: `${pct}%` }} /></div>
           <div className="mt-3 max-h-60 overflow-auto space-y-1">
             {(job.items || []).map((it, i) => (
               <div key={i} className="flex items-center gap-2 text-xs">
@@ -122,7 +122,7 @@ export default function SeedrImport() {
             ))}
           </div>
           {["completed", "cancelled"].includes(job.status) && (
-            <button onClick={() => { setJobId(null); setJob(null); browse(folderId); }} data-testid="seedr-import-more" className="mt-3 text-xs text-[#00E5FF] hover:underline">Import more</button>
+            <button onClick={() => { setJobId(null); setJob(null); browse(folderId); }} data-testid="seedr-import-more" className="mt-3 text-xs text-[var(--kv-link)] hover:underline">Import more</button>
           )}
         </div>
       )}
@@ -139,35 +139,35 @@ export default function SeedrImport() {
 
       <div className="rounded-2xl border border-white/10 bg-[#0B0B0D] overflow-hidden">
         {loading ? (
-          <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#00E5FF]" /></div>
+          <div className="py-16 flex justify-center"><Loader2 className="animate-spin text-[#0066FF]" /></div>
         ) : (
           <div className="divide-y divide-white/[0.05]">
             {(node?.folders || []).map((f) => (
               <div key={f.id} className="flex items-center gap-2 px-4 py-3 hover:bg-white/[0.03]">
                 <button onClick={() => openFolder(f)} data-testid={`seedr-folder-${f.id}`} className="flex items-center gap-3 text-left flex-1 min-w-0">
-                  <Folder size={18} className="text-[#00E5FF] shrink-0" />
+                  <Folder size={18} className="text-[var(--kv-link)] shrink-0" />
                   <span className="text-white text-sm truncate flex-1">{f.name}</span>
                 </button>
-                <button onClick={() => importFolder(f)} data-testid={`seedr-import-folder-${f.id}`} title="Import this whole folder (incl. subfolders)" className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#00E5FF]/40 text-[#00E5FF] text-[10px] font-mono uppercase tracking-wider hover:bg-[#00E5FF]/10">
+                <button onClick={() => importFolder(f)} data-testid={`seedr-import-folder-${f.id}`} title="Import this whole folder (incl. subfolders)" className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] text-[10px] font-mono uppercase tracking-wider hover:bg-[rgb(0_102_255_/_0.10)]">
                   <Download size={12} /> All
                 </button>
                 <ChevronRight size={16} className="text-[#52525B] shrink-0" />
               </div>
             ))}
             {(node?.folders?.length || 0) > 0 && folderId && (
-              <button onClick={importWholeCurrent} data-testid="seedr-import-whole-folder" className="w-full flex items-center justify-center gap-2 px-4 py-3 text-[11px] font-mono uppercase tracking-wider text-[#00E5FF] hover:bg-[#00E5FF]/5 border-b border-white/[0.05]">
+              <button onClick={importWholeCurrent} data-testid="seedr-import-whole-folder" className="w-full flex items-center justify-center gap-2 px-4 py-3 text-[11px] font-mono uppercase tracking-wider text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.05)] border-b border-white/[0.05]">
                 <Download size={13} /> Import this entire folder &amp; all subfolders
               </button>
             )}
             {files.length > 0 && (
               <div className="flex items-center justify-between px-4 py-2 bg-white/[0.02]">
-                <button onClick={toggleAll} data-testid="seedr-select-all" className="font-mono text-[10px] uppercase tracking-wider text-[#00E5FF]">{allSel ? "Deselect all" : "Select all"}</button>
+                <button onClick={toggleAll} data-testid="seedr-select-all" className="font-mono text-[10px] uppercase tracking-wider text-[var(--kv-link)]">{allSel ? "Deselect all" : "Select all"}</button>
                 <span className="font-mono text-[10px] text-[#52525B]">{selected.size} selected</span>
               </div>
             )}
             {files.map((f) => (
               <label key={f.file_id} data-testid={`seedr-file-${f.file_id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-white/[0.03] cursor-pointer">
-                <input type="checkbox" checked={selected.has(f.file_id)} onChange={() => toggle(f.file_id)} className="accent-[#00E5FF]" />
+                <input type="checkbox" checked={selected.has(f.file_id)} onChange={() => toggle(f.file_id)} className="accent-[var(--kv-link)]" />
                 {f.media_type === "video" ? <Film size={18} className="text-[#A855F7] shrink-0" /> : <ImageIcon size={18} className="text-[#31A24C] shrink-0" />}
                 <span className="text-white text-sm truncate flex-1">{f.name}</span>
                 {f.size ? <span className="font-mono text-[10px] text-[#52525B]">{(f.size / 1048576).toFixed(1)} MB</span> : null}
@@ -184,9 +184,9 @@ export default function SeedrImport() {
         <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3" data-testid="seedr-import-bar">
           <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Add tags (comma separated)…" data-testid="seedr-tags" className="flex-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-[#52525B]" />
           <label className="flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer">
-            <input type="checkbox" checked={privateImport} onChange={(e) => setPrivateImport(e.target.checked)} className="accent-[#00E5FF]" data-testid="seedr-private" /> Import as private drafts
+            <input type="checkbox" checked={privateImport} onChange={(e) => setPrivateImport(e.target.checked)} className="accent-[var(--kv-link)]" data-testid="seedr-private" /> Import as private drafts
           </label>
-          <button onClick={() => doImport()} disabled={submitting || selected.size === 0} data-testid="seedr-import-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-black font-semibold disabled:opacity-40">
+          <button onClick={() => doImport()} disabled={submitting || selected.size === 0} data-testid="seedr-import-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0066FF] text-white font-semibold disabled:opacity-40">
             {submitting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}
           </button>
         </div>

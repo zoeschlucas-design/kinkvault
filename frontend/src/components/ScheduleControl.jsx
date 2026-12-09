@@ -32,14 +32,14 @@ export const ScheduleControl = ({ mediaId, publishAt, onChange }) => {
   return (
     <div data-testid="schedule-control" className="mt-4 bg-[#0A0A0A] border border-white/10 rounded-2xl p-4">
       <p className="flex items-center gap-2 font-heading uppercase tracking-widest text-xs text-white mb-3">
-        <CalendarClock size={14} className="text-[#00E5FF]" /> {publishAt ? "Scheduled to publish" : "Schedule publishing"}
+        <CalendarClock size={14} className="text-[var(--kv-link)]" /> {publishAt ? "Scheduled to publish" : "Schedule publishing"}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input data-testid="schedule-datetime-input" type="datetime-local" value={when} min={toLocalInput(new Date().toISOString())}
           onChange={(e) => setWhen(e.target.value)}
-          className="bg-[#141414] border border-white/10 rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[#00E5FF] outline-none" />
+          className="bg-[#141414] border border-white/10 rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-[var(--kv-focus)] outline-none" />
         <button data-testid="schedule-save-btn" onClick={save} disabled={busy || !when}
-          className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-[11px] hover:bg-white transition-colors disabled:opacity-50">
+          className="flex items-center gap-2 px-4 py-2 rounded-full bg-[#0066FF] text-white font-heading uppercase tracking-widest text-[11px] hover:bg-white transition-colors disabled:opacity-50">
           {busy ? <Loader2 size={13} className="animate-spin" /> : <CalendarClock size={13} />} {publishAt ? "Update" : "Schedule"}
         </button>
         {publishAt && (

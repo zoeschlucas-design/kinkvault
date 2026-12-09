@@ -353,11 +353,11 @@ function VerifyBanner() {
   };
 
   return (
-    <div data-testid="verify-banner" className="bg-[#00E5FF]/10 border-b border-[#00E5FF]/30">
+    <div data-testid="verify-banner" className="bg-[rgb(0_102_255_/_0.10)] border-b border-[rgb(106_168_255_/_0.30)]">
       <div className="max-w-[1600px] mx-auto px-4 py-2.5 flex items-center gap-3 text-sm">
-        <MailWarning size={17} className="text-[#00E5FF] shrink-0" />
+        <MailWarning size={17} className="text-[var(--kv-link)] shrink-0" />
         <span className="text-[#E4E6EB] flex-1 min-w-0">Confirm your email to secure your account.</span>
-        <button data-testid="verify-resend" onClick={resend} disabled={sending} className="text-[#00E5FF] hover:text-white font-semibold whitespace-nowrap disabled:opacity-50">
+        <button data-testid="verify-resend" onClick={resend} disabled={sending} className="text-[var(--kv-link)] hover:text-white font-semibold whitespace-nowrap disabled:opacity-50">
           {sending ? "Sending…" : "Resend link"}
         </button>
         <button data-testid="verify-dismiss" onClick={() => setDismissed(true)} className="text-[#6B7280] hover:text-white shrink-0" aria-label="Dismiss"><X size={16} /></button>

@@ -42,7 +42,7 @@ export const ReadReceipt = ({ msg, reads, group }) => {
   }
   const latest = seen.map((r) => r.last_read_at).sort().pop();
   return (
-    <span data-testid="read-receipt" className="flex items-center gap-1 text-[10px] text-[#00E5FF] mt-0.5 px-1">
+    <span data-testid="read-receipt" className="flex items-center gap-1 text-[10px] text-[var(--kv-link)] mt-0.5 px-1">
       <CheckCheck size={11} /> {group ? `Seen by ${seen.length}` : "Seen"} · {fmt(latest)}
     </span>
   );

@@ -197,7 +197,7 @@ function ExploreGrid({ viewer }) {
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
             {(q || tag) && (
-              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[#00E5FF] border border-white/10 hover:border-[#00E5FF] px-3 py-1.5 rounded-full transition-colors">
+              <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[var(--kv-link)] border border-white/10 hover:border-[var(--kv-link)] px-3 py-1.5 rounded-full transition-colors">
                 Clear ✕
               </button>
             )}

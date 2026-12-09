@@ -116,7 +116,7 @@ export default function MediaCarousel({
             disabled={i === coverIndex}
             data-testid={`${testid}-set-cover`}
             className={`absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full font-mono text-[11px] flex items-center gap-1.5 transition-colors ${
-              i === coverIndex ? "bg-[#00E5FF] text-black cursor-default" : "bg-black/70 text-white hover:bg-black/90 cursor-pointer"
+              i === coverIndex ? "bg-[#0066FF] text-white cursor-default" : "bg-black/70 text-white hover:bg-black/90 cursor-pointer"
             }`}
           >
             <Star size={11} fill={i === coverIndex ? "black" : "none"} />
@@ -138,7 +138,7 @@ export default function MediaCarousel({
         {compact && n > 1 && (
           <div className="absolute bottom-3 left-0 right-0 z-10 flex justify-center gap-1.5 pointer-events-none">
             {assets.map((_, idx) => (
-              <span key={idx} className={`h-1.5 rounded-full transition-all duration-300 ${idx === i ? "w-5 bg-[#00E5FF]" : "w-1.5 bg-white/50"}`} />
+              <span key={idx} className={`h-1.5 rounded-full transition-all duration-300 ${idx === i ? "w-5 bg-[#0066FF]" : "w-1.5 bg-white/50"}`} />
             ))}
           </div>
         )}
@@ -147,11 +147,11 @@ export default function MediaCarousel({
       {!compact && n > 1 && (
         <div className="flex gap-2 mt-2 overflow-x-auto py-1" data-testid={`${testid}-strip`}>
           {assets.map((a, idx) => (
-            <button key={idx} type="button" onClick={() => setI(idx)} data-testid={`${testid}-thumb-${idx}`} className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 transition-all ${idx === i ? "border-[#00E5FF]" : "border-transparent opacity-55 hover:opacity-100"}`}>
+            <button key={idx} type="button" onClick={() => setI(idx)} data-testid={`${testid}-thumb-${idx}`} className={`relative shrink-0 w-16 h-16 rounded-lg overflow-hidden border-2 transition-all ${idx === i ? "border-[var(--kv-link)]" : "border-transparent opacity-55 hover:opacity-100"}`}>
               <img src={mediaSrc(a.thumb_url || a.url)} alt="" loading="lazy" className="w-full h-full object-cover" />
               {idx === coverIndex && (
-                <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-[#00E5FF] flex items-center justify-center" title="Album cover">
-                  <Star size={9} className="text-black" fill="black" />
+                <span className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-[#0066FF] flex items-center justify-center" title="Album cover">
+                  <Star size={9} className="text-white" fill="white" />
                 </span>
               )}
             </button>

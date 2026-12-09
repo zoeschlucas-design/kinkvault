@@ -2,7 +2,7 @@ import { Heart, Award, Crown, Gem } from "lucide-react";
 
 export const DONOR_TIERS = {
   supporter: { label: "Supporter", color: "#FF2A5F", icon: Heart },
-  patron: { label: "Patron", color: "#00E5FF", icon: Gem },
+  patron: { label: "Patron", color: "#6AA8FF", icon: Gem },
   champion: { label: "Champion", color: "#C084FC", icon: Award },
   legend: { label: "Legend", color: "#FFB020", icon: Crown },
 };

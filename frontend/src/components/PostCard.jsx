@@ -116,9 +116,9 @@ export default function PostCard({ item: initial }) {
           data-testid={`post-save-${item.id}`}
           onClick={toggleSave}
           aria-label={item.saved ? "Remove from saved" : "Save for later"}
-          className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-colors hover:bg-[#141414] ${item.saved ? "text-[#00E5FF]" : "text-[#A1A1AA]"}`}
+          className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center transition-colors hover:bg-[#141414] ${item.saved ? "text-[var(--kv-link)]" : "text-[#A1A1AA]"}`}
         >
-          <Bookmark size={18} fill={item.saved ? "#00E5FF" : "none"} />
+          <Bookmark size={18} fill={item.saved ? "#6AA8FF" : "none"} />
         </button>
         <PostMenu item={item} />
         </div>
@@ -145,7 +145,7 @@ export default function PostCard({ item: initial }) {
       <Link to={`/media/${item.id}`} ref={containerRef} className="group block relative bg-black media-fit overflow-hidden ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] shadow-[0_0_16px_-2px_rgb(var(--kv-glow)/calc(0.4*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i)))] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
         <div className="kv-topper" /><div className="kv-sweep" /><div data-testid={`post-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[3] rounded-xl" style={{ boxShadow: "inset 0 0 70px 14px rgba(0,0,0,0.7)" }} />
         {isVideo && item.processing && (
-          <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[#00E5FF] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
+          <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[var(--kv-link)] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
             <Loader2 size={11} className="animate-spin" /> Compressing…
           </span>
         )}

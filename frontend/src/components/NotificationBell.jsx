@@ -25,7 +25,7 @@ const ICON = {
   mention: { Icon: AtSign, color: "#A855F7" },
   verification: { Icon: BadgeCheck, color: "#0066FF" },
   tag: { Icon: Tag, color: "#4599FF" },
-  new_post: { Icon: Sparkles, color: "#00E5FF" },
+  new_post: { Icon: Sparkles, color: "#6AA8FF" },
   reblog: { Icon: Repeat2, color: "#00E676" },
 };
 

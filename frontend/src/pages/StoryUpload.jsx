@@ -74,13 +74,13 @@ export default function StoryUpload() {
     if (st === "published") return { icon: CheckCircle2, color: "#31A24C", label: "Published" };
     if (st === "review") return { icon: AlertTriangle, color: "#F1A817", label: "Held for review" };
     if (st === "blocked") return { icon: ShieldAlert, color: "#E60023", label: "Blocked (policy)" };
-    return { icon: Loader2, color: "#00E5FF", label: "Scanning…" };
+    return { icon: Loader2, color: "#0066FF", label: "Scanning…" };
   };
 
   return (
     <div className="max-w-[820px] mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="story-upload-page">
       <div className="flex items-center gap-3 mb-2">
-        <PenLine className="text-[#00E5FF]" size={28} />
+        <PenLine className="text-[var(--kv-link)]" size={28} />
         <h1 className="font-heading text-3xl sm:text-4xl uppercase tracking-tighter text-white">Add a story</h1>
       </div>
       <p className="text-[#A1A1AA] text-sm mb-8">Upload <span className="text-white">.txt, .pdf, .docx, .html</span> files (single or in bulk) or paste your text below. Our AI writes a title, summary, tags &amp; category and screens every submission for safety.</p>
@@ -93,9 +93,9 @@ export default function StoryUpload() {
             onClick={() => inputRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
-            className="border-2 border-dashed border-[#1C1C1F] hover:border-[#00E5FF]/50 rounded-2xl p-8 text-center cursor-pointer transition-colors bg-[#0A0A0A]"
+            className="border-2 border-dashed border-[#1C1C1F] hover:border-[rgb(106_168_255_/_0.50)] rounded-2xl p-8 text-center cursor-pointer transition-colors bg-[#0A0A0A]"
           >
-            <UploadCloud className="text-[#00E5FF] mx-auto mb-3" size={34} />
+            <UploadCloud className="text-[var(--kv-link)] mx-auto mb-3" size={34} />
             <p className="text-white font-semibold">Drop files or click to browse</p>
             <p className="text-[#52525B] text-xs mt-1 font-mono">.txt · .pdf · .docx · .html · up to 15MB each</p>
             <input ref={inputRef} data-testid="story-file-input" type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => e.target.files && addFiles(e.target.files)} />
@@ -105,7 +105,7 @@ export default function StoryUpload() {
             <div className="mt-4 flex flex-col gap-2" data-testid="story-file-list">
               {files.map((f, i) => (
                 <div key={i} className="flex items-center gap-3 bg-[#141414] border border-[#1C1C1F] rounded-xl px-4 py-2.5">
-                  <FileText size={16} className="text-[#00E5FF] shrink-0" />
+                  <FileText size={16} className="text-[var(--kv-link)] shrink-0" />
                   <span className="text-white text-sm truncate flex-1">{f.name}</span>
                   <span className="text-[#52525B] text-xs font-mono">{(f.size / 1024).toFixed(0)} KB</span>
                   <button data-testid={`story-file-remove-${i}`} onClick={() => removeFile(i)} className="text-[#52525B] hover:text-[#E60023]"><X size={16} /></button>
@@ -125,7 +125,7 @@ export default function StoryUpload() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Optional title (AI writes one if left blank)"
-            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mb-3 focus:outline-none focus:border-[#00E5FF] placeholder:text-[#52525B]"
+            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mb-3 focus:outline-none focus:border-[var(--kv-focus)] placeholder:text-[#52525B]"
           />
           <textarea
             data-testid="story-text-input"
@@ -133,21 +133,21 @@ export default function StoryUpload() {
             onChange={(e) => setText(e.target.value)}
             rows={10}
             placeholder="Paste your story, memoir or scene here…"
-            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm focus:outline-none focus:border-[#00E5FF] placeholder:text-[#52525B] resize-y leading-relaxed"
+            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm focus:outline-none focus:border-[var(--kv-focus)] placeholder:text-[#52525B] resize-y leading-relaxed"
           />
           <input
             data-testid="story-tags-input"
             value={tags}
             onChange={(e) => setTags(e.target.value)}
             placeholder="Extra tags, comma-separated (optional)"
-            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mt-3 focus:outline-none focus:border-[#00E5FF] placeholder:text-[#52525B]"
+            className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 rounded-xl text-sm mt-3 focus:outline-none focus:border-[var(--kv-focus)] placeholder:text-[#52525B]"
           />
 
           <button
             data-testid="story-submit-btn"
             onClick={submit}
             disabled={submitting}
-            className="w-full mt-6 flex items-center justify-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-widest text-sm py-3.5 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50"
+            className="w-full mt-6 flex items-center justify-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm py-3.5 rounded-xl hover:bg-[#0052D6] transition-colors disabled:opacity-50"
           >
             {submitting ? <Loader2 className="animate-spin" size={18} /> : <PenLine size={18} />} Scan &amp; publish
           </button>
@@ -164,7 +164,7 @@ export default function StoryUpload() {
             <span className="text-[#52525B] font-mono text-xs">{job.done}/{job.total}</span>
           </div>
           <div className="h-2 bg-[#141414] rounded-full overflow-hidden mb-5">
-            <div className="h-full bg-[#00E5FF] transition-all duration-500" style={{ width: `${job.total ? (job.done / job.total) * 100 : 0}%` }} />
+            <div className="h-full bg-[#0066FF] transition-all duration-500" style={{ width: `${job.total ? (job.done / job.total) * 100 : 0}%` }} />
           </div>
 
           <div className="flex flex-col gap-2" data-testid="story-job-items">
@@ -180,7 +180,7 @@ export default function StoryUpload() {
                   </div>
                   <span className="text-xs font-mono shrink-0" style={{ color: m.color }}>{m.label}</span>
                   {it.status === "published" && it.story_id && (
-                    <Link to={`/stories/${it.story_id}`} data-testid={`story-job-open-${i}`} className="text-[#00E5FF] text-xs font-semibold hover:underline shrink-0">Read →</Link>
+                    <Link to={`/stories/${it.story_id}`} data-testid={`story-job-open-${i}`} className="text-[var(--kv-link)] text-xs font-semibold hover:underline shrink-0">Read →</Link>
                   )}
                 </div>
               );
@@ -189,8 +189,8 @@ export default function StoryUpload() {
 
           {job.status === "completed" && (
             <div className="flex gap-3 mt-6">
-              <button data-testid="story-job-another" onClick={reset} className="flex-1 py-3 rounded-xl border border-[#1C1C1F] text-white hover:border-[#00E5FF] text-sm font-semibold transition-colors flex items-center justify-center gap-2"><PenLine size={15} /> Add another</button>
-              <button data-testid="story-job-browse" onClick={() => nav("/stories")} className="flex-1 py-3 rounded-xl bg-[#00E5FF] text-black text-sm font-semibold hover:bg-[#00c9e0] transition-colors flex items-center justify-center gap-2"><BookOpen size={15} /> Browse stories</button>
+              <button data-testid="story-job-another" onClick={reset} className="flex-1 py-3 rounded-xl border border-[#1C1C1F] text-white hover:border-[var(--kv-link)] text-sm font-semibold transition-colors flex items-center justify-center gap-2"><PenLine size={15} /> Add another</button>
+              <button data-testid="story-job-browse" onClick={() => nav("/stories")} className="flex-1 py-3 rounded-xl bg-[#0066FF] text-white text-sm font-semibold hover:bg-[#0052D6] transition-colors flex items-center justify-center gap-2"><BookOpen size={15} /> Browse stories</button>
             </div>
           )}
           {job.blocked > 0 && (

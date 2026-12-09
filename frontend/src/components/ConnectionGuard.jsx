@@ -56,16 +56,16 @@ export default function ConnectionGuard() {
     <div
       data-testid="connection-guard"
       className="fixed inset-0 z-[9999] bg-[#020202] flex items-center justify-center px-6"
-      style={{ backgroundImage: "radial-gradient(circle at 50% 30%, rgba(0,229,255,0.08), transparent 60%)" }}
+      style={{ backgroundImage: "radial-gradient(circle at 50% 30%, rgba(0,102,255,0.08), transparent 60%)" }}
     >
       <div className="max-w-md w-full text-center animate-in fade-in zoom-in-95 duration-500">
         <div className="flex items-center justify-center gap-2 mb-8">
-          <Flame className="text-[#00E5FF]" size={26} strokeWidth={2.5} />
-          <span className="font-heading text-2xl uppercase tracking-tighter text-white">Kink<span className="text-[#00E5FF]">Vault</span></span>
+          <Flame className="text-[var(--kv-link)]" size={26} strokeWidth={2.5} />
+          <span className="font-heading text-2xl uppercase tracking-tighter text-white">Kink<span className="text-[var(--kv-link)]">Vault</span></span>
         </div>
         <div className="relative mx-auto mb-7 w-16 h-16">
-          <span className="absolute inset-0 rounded-full border-2 border-[#00E5FF]/20" />
-          <Loader2 className="absolute inset-0 m-auto text-[#00E5FF] animate-spin" size={40} />
+          <span className="absolute inset-0 rounded-full border-2 border-[rgb(106_168_255_/_0.20)]" />
+          <Loader2 className="absolute inset-0 m-auto text-[#0066FF] animate-spin" size={40} />
         </div>
         <h1 className="font-heading text-3xl uppercase tracking-tight text-white mb-3">We'll be right back</h1>
         <p className="text-[#A1A1AA] text-sm leading-relaxed mb-8">
@@ -75,7 +75,7 @@ export default function ConnectionGuard() {
           data-testid="connection-retry"
           onClick={check}
           disabled={checking}
-          className="inline-flex items-center gap-2 bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-xs px-6 py-3 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 shadow-[0_0_18px_rgba(0,229,255,0.35)]"
+          className="inline-flex items-center gap-2 bg-[#0066FF] text-white font-heading uppercase tracking-[0.2em] text-xs px-6 py-3 rounded-xl hover:bg-[#0052D6] transition-colors disabled:opacity-50 shadow-[0_0_18px_rgba(0,102,255,0.35)]"
         >
           {checking ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />} Try again
         </button>

@@ -21,7 +21,7 @@ export const ConnectionsModal = ({ userId, kind, onClose }) => {
           <button data-testid="connections-close" onClick={onClose} className="text-[#A1A1AA] hover:text-white"><X size={18} /></button>
         </div>
         <div className="overflow-y-auto p-2">
-          {list === null && <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#00E5FF]" /></div>}
+          {list === null && <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#0066FF]" /></div>}
           {list?.length === 0 && <p className="text-center text-sm text-[#71717A] py-10">No {kind} yet</p>}
           {list?.map((u) => (
             <Link key={u.id} to={`/u/${u.username}`} onClick={onClose} data-testid={`connection-${u.username}`} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-white/[0.04] transition-colors">

@@ -40,7 +40,7 @@ export default function StoryReview() {
       <p className="text-[#A1A1AA] text-sm mb-8">Borderline submissions the AI couldn't clearly clear. Approve to publish, or reject to remove. (Content depicting minors is auto-blocked and never reaches this queue.)</p>
 
       {loading ? (
-        <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#00E5FF]" size={30} /></div>
+        <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>
       ) : items.length === 0 ? (
         <div className="border border-dashed border-[#1C1C1F] rounded-2xl py-20 text-center" data-testid="story-review-empty">
           <ShieldCheck className="text-[#31A24C] mx-auto mb-3" size={44} />
@@ -55,7 +55,7 @@ export default function StoryReview() {
                   <h3 className="text-white font-heading uppercase tracking-tight text-lg">{s.title}</h3>
                   <p className="text-[#8A8D91] font-mono text-xs mt-1">@{s.author_username} · {s.category} · {s.word_count} words</p>
                 </div>
-                <Link to={`/stories/${s.id}`} className="flex items-center gap-1 text-[#00E5FF] text-xs font-semibold hover:underline shrink-0"><ExternalLink size={13} /> Read</Link>
+                <Link to={`/stories/${s.id}`} className="flex items-center gap-1 text-[var(--kv-link)] text-xs font-semibold hover:underline shrink-0"><ExternalLink size={13} /> Read</Link>
               </div>
               {s.safety_reason && (
                 <div className="flex items-start gap-2 bg-[#F1A817]/10 border border-[#F1A817]/25 rounded-lg px-3 py-2 mt-3 text-[#F1A817] text-xs">

@@ -321,8 +321,8 @@ export default function Upload() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-4">Drop your <span className="text-[#00E5FF]">media</span></h1>
-      <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[#00E5FF]/40 text-[#7fe9ff] hover:bg-[#00E5FF]/10 hover:border-[#00E5FF] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs rounded-lg">
+      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-4">Drop your <span className="text-[var(--kv-link)]">media</span></h1>
+      <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.10)] hover:border-[var(--kv-link)] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs rounded-lg">
         <Link2 size={14} /> Or import from a URL instead
       </Link>
 
@@ -333,7 +333,7 @@ export default function Upload() {
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
-            className="border-2 border-dashed border-[#1C1C1F] hover:border-[#00E5FF] transition-colors cursor-pointer py-20 flex flex-col items-center justify-center bg-[#0A0A0A] rounded-2xl"
+            className="border-2 border-dashed border-[#1C1C1F] hover:border-[var(--kv-link)] transition-colors cursor-pointer py-20 flex flex-col items-center justify-center bg-[#0A0A0A] rounded-2xl"
           >
             <UploadCloud className="text-[#52525B] mb-4" size={48} />
             <p className="font-heading uppercase tracking-widest text-sm text-white">Click or drag files &amp; folders</p>
@@ -342,7 +342,7 @@ export default function Upload() {
               type="button"
               data-testid="upload-pick-folder"
               onClick={(e) => { e.stopPropagation(); folderRef.current?.click(); }}
-              className="mt-5 inline-flex items-center gap-2 border border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors px-4 py-2 rounded-lg font-heading uppercase tracking-widest text-[11px]"
+              className="mt-5 inline-flex items-center gap-2 border border-[#1C1C1F] hover:border-[var(--kv-link)] text-[#A1A1AA] hover:text-white transition-colors px-4 py-2 rounded-lg font-heading uppercase tracking-widest text-[11px]"
             >
               <FolderOpen size={14} /> Select a folder
             </button>
@@ -358,17 +358,17 @@ export default function Upload() {
                     <span data-testid="upload-speed" className="font-mono text-[11px] text-[#A1A1AA]">{stats.mbps.toFixed(stats.mbps < 10 ? 2 : 1)} MB/s</span>
                   )}
                   {stats.eta != null && (
-                    <span data-testid="upload-eta" className="font-mono text-[11px] text-[#00E5FF]">{fmtEta(stats.eta)}</span>
+                    <span data-testid="upload-eta" className="font-mono text-[11px] text-[var(--kv-link)]">{fmtEta(stats.eta)}</span>
                   )}
                   <span className="font-mono text-[11px] text-[#52525B]">{stats.overall}%</span>
                 </span>
               </div>
               <div className="h-2 bg-[#141414] rounded-full overflow-hidden">
-                <div className="h-full bg-[#00E5FF] rounded-full transition-all duration-300 shadow-[0_0_10px_#00E5FF]" style={{ width: `${stats.overall}%` }} />
+                <div className="h-full bg-[#0066FF] rounded-full transition-all duration-300 shadow-[0_0_10px_var(--kv-primary)]" style={{ width: `${stats.overall}%` }} />
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 font-mono text-[11px]">
                 <span className="text-[#3fb950]" data-testid="upload-stat-done">{stats.done} done</span>
-                <span className="text-[#00E5FF]">{stats.uploadingN} uploading</span>
+                <span className="text-[var(--kv-link)]">{stats.uploadingN} uploading</span>
                 <span className="text-[#A1A1AA]">{stats.queued} queued</span>
                 {stats.failed > 0 && <span className="text-[#ff3b5c]" data-testid="upload-stat-failed">{stats.failed} failed</span>}
                 <span className="ml-auto flex items-center gap-3">
@@ -398,12 +398,12 @@ export default function Upload() {
                     onChange={(e) => setTitle(it.id, e.target.value)}
                     disabled={it.status === "uploading" || it.status === "done"}
                     placeholder="Title"
-                    className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#00E5FF] rounded-xl disabled:opacity-60"
+                    className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[var(--kv-focus)] rounded-xl disabled:opacity-60"
                   />
                   <p className="font-mono text-[10px] text-[#52525B] mt-1 truncate">{it.file.name}</p>
                   {it.status === "uploading" && (
                     <div className="mt-2 h-1.5 bg-[#1C1C1F] rounded overflow-hidden">
-                      <div className="h-full bg-[#00E5FF] transition-all duration-200" style={{ width: `${it.progress}%` }} />
+                      <div className="h-full bg-[#0066FF] transition-all duration-200" style={{ width: `${it.progress}%` }} />
                     </div>
                   )}
                   {it.status === "error" && <p className="text-[#ff3b5c] font-mono text-[10px] mt-1 flex items-center gap-1"><AlertCircle size={11} /> {it.error}</p>}
@@ -412,7 +412,7 @@ export default function Upload() {
                   {it.status === "done" ? (
                     <span className="text-[#3fb950] flex items-center gap-1 font-mono text-[10px]"><Check size={14} /> Done</span>
                   ) : it.status === "uploading" ? (
-                    <span className="text-[#00E5FF] font-heading text-sm">{it.progress}%</span>
+                    <span className="text-[var(--kv-link)] font-heading text-sm">{it.progress}%</span>
                   ) : (
                     <button type="button" data-testid={`upload-remove-${it.id}`} onClick={() => removeItem(it.id)} className="text-[#52525B] hover:text-[#ff3b5c] transition-colors p-1"><X size={16} /></button>
                   )}
@@ -425,7 +425,7 @@ export default function Upload() {
                 type="button"
                 data-testid="upload-add-more"
                 onClick={() => fileRef.current?.click()}
-                className="border border-dashed border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
+                className="border border-dashed border-[#1C1C1F] hover:border-[var(--kv-link)] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
               >
                 <Plus size={15} /> Add files
               </button>
@@ -433,7 +433,7 @@ export default function Upload() {
                 type="button"
                 data-testid="upload-add-folder"
                 onClick={() => folderRef.current?.click()}
-                className="border border-dashed border-[#1C1C1F] hover:border-[#00E5FF] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
+                className="border border-dashed border-[#1C1C1F] hover:border-[var(--kv-link)] text-[#A1A1AA] hover:text-white transition-colors py-3 flex items-center justify-center gap-2 font-heading uppercase tracking-widest text-xs rounded-xl"
               >
                 <FolderOpen size={15} /> Add folder
               </button>
@@ -450,11 +450,11 @@ export default function Upload() {
             onClick={() => setAsSet((v) => !v)}
             className="flex items-center gap-3 w-full text-left"
           >
-            <span className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${asSet ? "bg-[#00E5FF]" : "bg-[#1C1C1F]"}`}>
+            <span className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${asSet ? "bg-[#0066FF]" : "bg-[#1C1C1F]"}`}>
               <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${asSet ? "translate-x-5" : ""}`} />
             </span>
             <span>
-              <span className="flex items-center gap-2 text-white font-heading uppercase tracking-widest text-xs"><Layers size={14} className="text-[#00E5FF]" /> Combine into one post (set)</span>
+              <span className="flex items-center gap-2 text-white font-heading uppercase tracking-widest text-xs"><Layers size={14} className="text-[var(--kv-link)]" /> Combine into one post (set)</span>
               <span className="block text-[#52525B] font-mono text-[10px] mt-1">All files become a single swipeable album instead of separate posts.</span>
             </span>
           </button>
@@ -464,17 +464,17 @@ export default function Upload() {
               value={albumTitle}
               onChange={(e) => setAlbumTitle(e.target.value)}
               placeholder="Set title (AI names it if blank)"
-              className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 mt-3 focus:outline-none focus:border-[#00E5FF] rounded-xl"
+              className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2.5 mt-3 focus:outline-none focus:border-[var(--kv-focus)] rounded-xl"
             />
           )}
         </div>
 
-        <MentionInput as="textarea" data-testid="upload-description" value={description} onChange={setDescription} placeholder="Description" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#00E5FF] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
+        <MentionInput as="textarea" data-testid="upload-description" value={description} onChange={setDescription} placeholder="Description" rows={2} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[var(--kv-focus)] transition-colors placeholder:text-[#52525B] rounded-xl resize-none" />
         <PeoplePicker value={people} onChange={setPeople} testid="upload-people" />
         <p className="text-[#52525B] font-mono text-[10px]">Videos up to 2.5 hours.</p>
 
         {stats.total > 0 && (
-          <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#00E5FF] text-black font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#00c9e0] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,229,255,0.35)]">
+          <button data-testid="upload-submit" disabled={uploading} className="w-full bg-[#0066FF] text-white font-heading uppercase tracking-[0.2em] text-sm py-4 rounded-xl hover:bg-[#0052D6] transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(0,102,255,0.35)]">
             {uploading ? <><Loader2 className="animate-spin" size={18} /> {asSet ? "Publishing set…" : `Uploading ${stats.done}/${stats.total}…`}</> : asSet ? <><Layers size={16} /> Publish set of {stats.total}</> : stats.failed > 0 ? <><RotateCcw size={16} /> Publish / retry {stats.queued + stats.failed} file{stats.queued + stats.failed === 1 ? "" : "s"}</> : `Publish ${stats.total} file${stats.total === 1 ? "" : "s"}`}
           </button>
         )}

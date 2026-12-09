@@ -279,14 +279,14 @@ function Thread({ convId, onActivity }) {
 
       {uploadPct !== null && (
         <div className="px-4 py-2 border-t border-white/10 bg-[#182132]" data-testid="chat-upload-progress">
-          <div className="flex items-center justify-between mb-1 text-xs"><span className="text-[#94A3B8]">Sending photo…</span><span className="text-[#00E5FF] font-semibold">{uploadPct}%</span></div>
+          <div className="flex items-center justify-between mb-1 text-xs"><span className="text-[#94A3B8]">Sending photo…</span><span className="text-[var(--kv-link)] font-semibold">{uploadPct}%</span></div>
           <div className="h-1 rounded-full bg-[#0B101D]"><div className="h-full rounded-full bg-[#0066FF] transition-all duration-200" style={{ width: `${uploadPct}%` }} /></div>
         </div>
       )}
 
       <form onSubmit={sendText} className="flex items-end gap-2 p-3 border-t border-white/10 shrink-0 bg-[#182132]">
         <input ref={fileRef} type="file" accept="image/*" className="hidden" data-testid="chat-file-input" onChange={(e) => { sendImage(e.target.files[0]); e.target.value = ""; }} />
-        <button type="button" data-testid="chat-image-btn" onClick={() => fileRef.current?.click()} className="w-10 h-10 rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[#00E5FF] hover:bg-white/10 transition-colors shrink-0" aria-label="Send photo"><ImagePlus size={20} /></button>
+        <button type="button" data-testid="chat-image-btn" onClick={() => fileRef.current?.click()} className="w-10 h-10 rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[var(--kv-link)] hover:bg-white/10 transition-colors shrink-0" aria-label="Send photo"><ImagePlus size={20} /></button>
         <textarea
           data-testid="chat-message-input"
           value={text}

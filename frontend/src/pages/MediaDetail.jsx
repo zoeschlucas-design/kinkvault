@@ -298,7 +298,7 @@ function MediaDetailView({ id, user }) {
               <p className="text-white text-sm font-semibold group-hover:text-[#0066FF] transition-colors flex items-center gap-1 min-w-0"><span className="truncate">{media.author_display_name || media.author_username}</span><VerifiedBadge show={media.author_verified} testId="media-author-verified" /><DonorBadge tier={media.author_donor_tier} testId="media-author-donor" /></p>
               <p className="font-mono text-[10px] text-[#52525B]">@{media.author_username}</p>
             </div>
-            <span className="ml-auto text-[#52525B] group-hover:text-[#00E5FF] font-mono text-[10px] uppercase tracking-wider transition-colors">View →</span>
+            <span className="ml-auto text-[#52525B] group-hover:text-[var(--kv-link)] font-mono text-[10px] uppercase tracking-wider transition-colors">View →</span>
           </Link>
 
           {!editing && media.tagged_users?.length > 0 && (
@@ -312,15 +312,15 @@ function MediaDetailView({ id, user }) {
           {!editing && (
             <div className="mb-5">
               <div className="flex items-center gap-3 mb-3">
-                <span className="h-px w-8 bg-[#00E5FF]/70" />
-                <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">Semantic Index</span>
+                <span className="h-px w-8 bg-[rgb(0_102_255_/_0.70)]" />
+                <span className="font-mono text-[10px] tracking-[0.3em] text-[var(--kv-link)] uppercase">Semantic Index</span>
               </div>
               <div className="flex flex-wrap gap-2 items-center">
               {media.category && (
                 <span data-testid="detail-category" className="rounded-full border border-[#a78bfa]/40 bg-[#a78bfa]/10 px-3 py-1 font-mono text-[10px] text-[#a78bfa] uppercase tracking-wider">{media.category}</span>
               )}
               {media.tags.map((t) => (
-                <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="rounded-full border border-white/[0.06] bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-[#A1A1AA] hover:text-[#00E5FF] hover:border-[#00E5FF]/40 transition-colors uppercase tracking-wider">#{t}</Link>
+                <Link key={t} to={`/explore?tag=${t}`} data-testid={`detail-tag-${t}`} className="rounded-full border border-white/[0.06] bg-white/[0.04] px-3 py-1 font-mono text-[10px] text-[#A1A1AA] hover:text-[var(--kv-link)] hover:border-[rgb(106_168_255_/_0.40)] transition-colors uppercase tracking-wider">#{t}</Link>
               ))}
               {canEdit && (
                 <button data-testid="ai-data-config-btn" onClick={aiDataConfig} disabled={reanalyzing} title="Run AI names, tags, description & thumbnail for this post" className="flex items-center gap-1.5 rounded-full border border-[#a78bfa]/40 px-3 py-1 font-mono text-[10px] text-[#a78bfa] hover:bg-[#7c3aed] hover:text-white transition-colors uppercase tracking-wider disabled:opacity-50">
@@ -376,7 +376,7 @@ function MediaDetailView({ id, user }) {
       {related.length > 0 && (
         <section className="mt-16" data-testid="related-section">
           <div className="flex items-center gap-3 mb-5">
-            <span className="font-mono text-[10px] tracking-[0.3em] text-[#00E5FF] uppercase">Matched by the Semantic Index</span>
+            <span className="font-mono text-[10px] tracking-[0.3em] text-[var(--kv-link)] uppercase">Matched by the Semantic Index</span>
             <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
           </div>
           <h2 className="font-heading uppercase text-2xl tracking-tight text-white mb-6">More like this</h2>
@@ -387,7 +387,7 @@ function MediaDetailView({ id, user }) {
                 {m.why_concepts?.length > 0 && (
                   <div className="flex flex-wrap gap-1 -mt-1 mb-1 px-0.5" data-testid={`related-concepts-${m.id}`}>
                     {m.why_concepts.map((c) => (
-                      <Link key={c.key} to={`/c/${c.key}`} className="text-[10px] text-[#00E5FF] bg-[#00E5FF]/10 border border-[#00E5FF]/25 px-2 py-0.5 rounded-full hover:bg-[#00E5FF]/20 transition-colors">{c.label}</Link>
+                      <Link key={c.key} to={`/c/${c.key}`} className="text-[10px] text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.10)] border border-[rgb(106_168_255_/_0.25)] px-2 py-0.5 rounded-full hover:bg-[rgb(0_102_255_/_0.20)] transition-colors">{c.label}</Link>
                     ))}
                   </div>
                 )}
