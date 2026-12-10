@@ -375,3 +375,17 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
   /* hardware keyboard or no resize: keep the composer clear of the home indicator */
   html[data-kv-typing]:not([data-kv-keyboard]) .kv-chat-composer { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* Phones: pin the chat screen to the visual viewport so iOS Safari can't pan the page (and the
+   composer) up under the keyboard. Height/offset come from useMobileChatViewport. */
+@media (max-width: 639px) {
+  .kv-chat-fixed {
+    position: fixed !important;
+    top: 0; left: 0; right: 0;
+    z-index: 55;
+    height: calc(var(--kv-vvh, 100dvh) - var(--kv-bottom-nav-space, 0px)) !important;
+    transform: translateY(var(--kv-vvtop, 0px));
+  }
+  .kv-chat-fixed.kv-chat-keyboard { height: var(--kv-vvh, 100dvh) !important; }
+  .kv-chat-fixed [data-testid="messages-container"] { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+}
