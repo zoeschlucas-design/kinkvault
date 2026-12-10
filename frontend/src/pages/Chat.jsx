@@ -28,6 +28,96 @@ function dayLabel(iso) {
   return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
 }
 
+
+// iOS Safari pans the whole layout viewport when the keyboard opens, which drags a
+// document-flow chat (and its composer) up under the keyboard. On phones, pin the chat box to
+// the visual viewport with position: fixed and snap any document scroll back to 0.
+function useMobileChatViewport(boxRef) {
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const vv = window.visualViewport;
+    const html = document.documentElement;
+    const body = document.body;
+    let raf = 0;
+    let active = false;
+    const saved = {};
+    const resetDoc = () => {
+      if (window.scrollY || window.pageYOffset || html.scrollTop || body.scrollTop) {
+        window.scrollTo(0, 0);
+        html.scrollTop = 0;
+        body.scrollTop = 0;
+      }
+    };
+    const apply = () => {
+      const el = boxRef.current;
+      if (!el) return;
+      const h = vv ? vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+      el.style.setProperty("--kv-vvh", Math.round(h) + "px");
+      el.style.setProperty("--kv-vvtop", Math.round(top) + "px");
+      const keyboard = !!vv && window.innerHeight - vv.height > 120;
+      el.classList.toggle("kv-chat-keyboard", keyboard);
+      resetDoc();
+    };
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; apply(); });
+    };
+    const lock = () => {
+      if (active) return;
+      active = true;
+      const el = boxRef.current;
+      if (!el) { active = false; return; }
+      saved.htmlOverflow = html.style.overflow;
+      saved.bodyOverflow = body.style.overflow;
+      saved.htmlOverscroll = html.style.overscrollBehavior;
+      saved.bodyOverscroll = body.style.overscrollBehavior;
+      html.style.overflow = "hidden";
+      body.style.overflow = "hidden";
+      html.style.overscrollBehavior = "none";
+      body.style.overscrollBehavior = "none";
+      el.classList.add("kv-chat-fixed");
+      apply();
+      vv?.addEventListener("resize", schedule);
+      vv?.addEventListener("scroll", schedule);
+      window.addEventListener("scroll", schedule, { passive: true });
+      window.addEventListener("orientationchange", schedule);
+      document.addEventListener("focusin", schedule);
+      document.addEventListener("focusout", schedule);
+    };
+    const unlock = () => {
+      if (!active) return;
+      active = false;
+      const el = boxRef.current;
+      if (el) {
+        el.classList.remove("kv-chat-fixed", "kv-chat-keyboard");
+        el.style.removeProperty("--kv-vvh");
+        el.style.removeProperty("--kv-vvtop");
+      }
+      html.style.overflow = saved.htmlOverflow;
+      body.style.overflow = saved.bodyOverflow;
+      html.style.overscrollBehavior = saved.htmlOverscroll;
+      body.style.overscrollBehavior = saved.bodyOverscroll;
+      vv?.removeEventListener("resize", schedule);
+      vv?.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      document.removeEventListener("focusin", schedule);
+      document.removeEventListener("focusout", schedule);
+    };
+    const sync = () => (mq.matches ? lock() : unlock());
+    sync();
+    if (mq.addEventListener) mq.addEventListener("change", sync);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", sync);
+      unlock();
+      if (raf) cancelAnimationFrame(raf);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
+
 export default function Chat() {
   const { id } = useParams();
   const [convos, setConvos] = useState([]);
@@ -49,7 +139,10 @@ export default function Chat() {
   }, [loadList]);
 
   const shown = convos.filter((c) => !filter || (c.title || "").toLowerCase().includes(filter.toLowerCase()));
-  const [boxRef, boxH] = useFitHeight();
+  const [fitRef, boxH] = useFitHeight();
+  const chatBoxRef = useRef(null);
+  const boxRef = useCallback((node) => { chatBoxRef.current = node; fitRef(node); }, [fitRef]);
+  useMobileChatViewport(chatBoxRef);
 
   return (
     <div className="max-w-[1200px] mx-auto px-0 sm:px-6 lg:px-8 sm:pt-4 sm:pb-6" data-testid="chat-page">
