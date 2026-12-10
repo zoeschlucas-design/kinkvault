@@ -136,9 +136,37 @@ function Thread({ convId, onActivity }) {
   const activity = useRef(onActivity);
   activity.current = onActivity;
 
-  const scrollToBottom = () => requestAnimationFrame(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  });
+  // Sticky-bottom: remember whether the reader is at the bottom so polling refreshes never yank
+  // them away from older messages, and so keyboard open/close (which resizes the pane) keeps the
+  // latest message in view instead of leaving the list stranded part-way up.
+  const stick = useRef(true);
+  const onListScroll = () => {
+    const el = scrollRef.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  const scrollToBottom = (force = true) => {
+    if (force) stick.current = true;
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+    });
+  };
+  const listEl = scrollRef.current;
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [listEl]);
+  // iOS keyboard animation resizes the viewport over several frames; re-pin after it settles.
+  const onComposerFocus = () => {
+    stick.current = true;
+    [0, 120, 300, 600].forEach((ms) => setTimeout(() => {
+      const el = scrollRef.current;
+      if (el && stick.current) el.scrollTop = el.scrollHeight;
+    }, ms));
+  };
   const markRead = () => api.post(`/conversations/${convId}/read`).then(() => activity.current?.()).catch(() => {});
 
   useEffect(() => {
@@ -169,7 +197,7 @@ function Thread({ convId, onActivity }) {
             return [...prev, ...data.filter((d) => !seen.has(d.id))];
           });
           lastTs.current = data[data.length - 1].created_at;
-          scrollToBottom();
+          scrollToBottom(false);
           markRead();
         }
       } catch { /* retry next tick */ }
@@ -238,7 +266,7 @@ function Thread({ convId, onActivity }) {
         </div>
       </header>
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto custom-scrollbar px-3 sm:px-5 py-4 bg-[#0B101D]" data-testid="messages-container">
+      <div ref={scrollRef} onScroll={onListScroll} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 sm:px-5 py-4 bg-[#0B101D]" data-testid="messages-container">
         {messages.length === 0 && <p className="text-center text-[#64748B] text-sm py-10" data-testid="thread-empty">No messages yet</p>}
         {messages.map((m, i) => {
           const own = m.sender_id === me.id;
@@ -292,9 +320,10 @@ function Thread({ convId, onActivity }) {
           value={text}
           rows={1}
           onChange={(e) => setText(e.target.value)}
+          onFocus={onComposerFocus}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); } }}
           placeholder="Message…"
-          className="flex-1 resize-none max-h-32 bg-[#0B101D] border border-white/10 text-white text-sm px-4 py-2.5 rounded-2xl focus:outline-none focus:border-[#0066FF] placeholder:text-[#64748B]"
+          className="flex-1 resize-none max-h-32 bg-[#0B101D] border border-white/10 text-white text-base sm:text-sm px-4 py-2.5 rounded-2xl focus:outline-none focus:border-[#0066FF] placeholder:text-[#64748B]"
         />
         <button type="submit" data-testid="chat-send-btn" disabled={sending || !text.trim()} className="w-10 h-10 rounded-full bg-[#0066FF] hover:bg-[#0052CC] text-white flex items-center justify-center transition-colors disabled:opacity-40 shrink-0" aria-label="Send">
           {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
