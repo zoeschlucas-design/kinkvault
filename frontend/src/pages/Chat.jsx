@@ -155,7 +155,8 @@ function Thread({ convId, onActivity }) {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    const pin = () => { if (stick.current) el.scrollTop = el.scrollHeight; };
+    const ro = new ResizeObserver(() => { pin(); requestAnimationFrame(pin); setTimeout(pin, 120); });
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasConv]);
