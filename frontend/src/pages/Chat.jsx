@@ -151,14 +151,14 @@ function Thread({ convId, onActivity }) {
       if (el && stick.current) el.scrollTop = el.scrollHeight;
     });
   };
-  const listEl = scrollRef.current;
+  const hasConv = !!conv;  // the list only exists once the conversation has loaded
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [listEl]);
+  }, [hasConv]);
   // iOS keyboard animation resizes the viewport over several frames; re-pin after it settles.
   const onComposerFocus = () => {
     stick.current = true;
