@@ -140,9 +140,14 @@ function Thread({ convId, onActivity }) {
   // them away from older messages, and so keyboard open/close (which resizes the pane) keeps the
   // latest message in view instead of leaving the list stranded part-way up.
   const stick = useRef(true);
+  const lastH = useRef(0);
   const onListScroll = () => {
     const el = scrollRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    // A scroll event fired by the pane being resized (iOS keyboard) is the browser shifting
+    // content, not the reader scrolling up, so don't let it un-pin the list.
+    if (el.clientHeight !== lastH.current) { lastH.current = el.clientHeight; return; }
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
   const scrollToBottom = (force = true) => {
     if (force) stick.current = true;
@@ -155,6 +160,7 @@ function Thread({ convId, onActivity }) {
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
+    lastH.current = el.clientHeight;
     const pin = () => { if (stick.current) el.scrollTop = el.scrollHeight; };
     const ro = new ResizeObserver(() => { pin(); requestAnimationFrame(pin); setTimeout(pin, 120); });
     ro.observe(el);
