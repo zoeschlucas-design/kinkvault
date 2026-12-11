@@ -1,0 +1,44 @@
+name: Processor startup audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloudflare-performance]
+    paths:
+      - 'cloudflare_build.py'
+      - 'cloudflare/**'
+      - '.github/workflows/processor-startup-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare and inspect generated backend without deployment
+        env:
+          KV_PROVISION_PROCESSORS: '0'
+          KV_ATTACH_PROCESSOR_CONSUMERS: '0'
+          KV_DISTRIBUTED_JOBS: '0'
+        run: |
+          python - <<'PY'
+          import ast
+          import cloudflare_build as build
+          build.prepare(mongo_only=True)
+          build.audit_processor_startup()
+          source = build.OUT / "backend" / "server.py"
+          tree = ast.parse(source.read_text(encoding="utf-8"))
+          for node in ast.walk(tree):
+              if isinstance(node, ast.Call):
+                  name = getattr(node.func, "attr", "")
+                  if name in {"on_event", "add_event_handler", "add_api_route"}:
+                      if name != "add_api_route":
+                          print(f"Lifecycle registration: {name} at line {node.lineno}")
+                  if any(k.arg == "lifespan" for k in node.keywords):
+                      print(f"Lifespan configuration at line {node.lineno}")
+          compile(tree, str(source), "exec")
+          print("Generated backend syntax check passed")
+          PY
