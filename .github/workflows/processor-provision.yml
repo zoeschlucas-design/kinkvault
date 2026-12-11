@@ -1,0 +1,50 @@
+name: Provision processor containers
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloudflare-performance]
+    paths: ['.github/workflows/processor-provision.yml']
+permissions:
+  contents: read
+concurrency:
+  group: kinkvault-processor-provision
+  cancel-in-progress: false
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KV_PROVISION_PROCESSORS: '1'
+      KV_ATTACH_PROCESSOR_CONSUMERS: '0'
+      KV_DISTRIBUTED_JOBS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and validate
+        run: |
+          python cloudflare_build.py
+          python -m unittest cloudflare.test_processor_routing -v
+          node --test cloudflare/test_processor_queue.mjs
+          python - <<'PY'
+          import json
+          c=json.load(open('.cloud-native/wrangler.json'))
+          assert c['name']=='kinkvault-cloud-preview'
+          assert {'AI_BACKEND','MEDIA_BACKEND'} <= {x['name'] for x in c['durable_objects']['bindings']}
+          assert not {'kinkvault-ai-jobs','kinkvault-media-jobs'} & {x['queue'] for x in c['queues']['consumers']}
+          PY
+      - name: Provision without attaching consumers
+        working-directory: .cloud-native
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx wrangler deploy --keep-vars --message "Processor provisioning only"
+      - name: Check public health
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
