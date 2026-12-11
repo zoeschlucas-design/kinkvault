@@ -1128,7 +1128,43 @@ def prepare(mongo_only=False):
     # Install authenticated preference endpoints before the router is registered.
     native_source = native_backend.read_text(encoding="utf-8")
     anchor = '@api_router.get("/site-theme")'
-    replace_once(native_backend, anchor, """class CollectionSyncReq(BaseModel):
+    replace_once(native_backend, anchor, """class HistorySyncReq(BaseModel):
+    enabled: bool
+
+class HistoryEntryReq(BaseModel):
+    id: str
+    position: float = 0
+    duration: float = 0
+
+@api_router.get("/me/viewing-history")
+async def get_viewing_history(user: dict = Depends(get_current_user)):
+    return {"enabled": bool(user.get("history_enabled", False)), "entries": user.get("viewing_history", []) if user.get("history_enabled") else []}
+
+@api_router.put("/me/viewing-history")
+async def set_viewing_history(req: HistorySyncReq, user: dict = Depends(get_current_user)):
+    values = {"history_enabled": req.enabled}
+    if not req.enabled:
+        values["viewing_history"] = []
+    await db.users.update_one({"_id": user["_id"]}, {"$set": values})
+    return {"enabled": req.enabled}
+
+@api_router.delete("/me/viewing-history")
+async def clear_viewing_history(user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"viewing_history": [], "history_enabled": False}})
+    return {"enabled": False}
+
+@api_router.post("/me/viewing-history")
+async def record_viewing_history(req: HistoryEntryReq, user: dict = Depends(get_current_user)):
+    if not user.get("history_enabled") or not ObjectId.is_valid(req.id):
+        return {"recorded": False}
+    media = await db.media.find_one({"_id": ObjectId(req.id), "is_private": {"$ne": True}}, {"_id": 1})
+    if not media or not (0 <= req.position <= req.duration <= 864000):
+        return {"recorded": False}
+    entry = {"id": req.id, "at": int(time.time()*1000), "position": req.position, "duration": req.duration}
+    result = await db.users.update_one({"_id": user["_id"], "history_enabled": True}, [{"$set": {"viewing_history": {"$slice": [{"$concatArrays": [[entry], {"$filter": {"input": {"$ifNull": ["$viewing_history", []]}, "as": "item", "cond": {"$ne": ["$item.id", req.id]}}}]}, 100]}}}])
+    return {"recorded": bool(result.matched_count)}
+
+class CollectionSyncReq(BaseModel):
     rows: list
     revision: int = 0
 
