@@ -13,6 +13,15 @@ def install(root,out):
     block=block.replace('detail=str(e)','detail="Remote operation failed"').replace('error=str(e)','error="Remote transfer failed"')
     block=block.replace('Add your RapidSeedbox login in Settings.','Configure server-side SFTP credentials.')
     block=block.replace('and it.get("folder_id"):',':').replace('it["folder_id"])','it.get("folder_id"))')
+    block=block.replace('size = os.path.getsize(local_path)', '''size = os.path.getsize(local_path)
+            digest = dl["file_hash"]
+            existing = sync.media.find_one({"file_hash": digest, "author_id": user_id, "is_deleted": {"$ne": True}}, {"_id": 1})
+            if existing:
+                _job_item(i, "done", media_id=str(existing["_id"]), pct=100, inc={"done": 1})
+                continue''')
+    block=block.replace('"storage_path": result["path"],','"storage_path": result["path"],\n                "file_hash": digest,')
+    block=block.replace('for i, it in enumerate(items):','for i, it in enumerate(items):\n        prior = sync.import_jobs.find_one({"_id": job_oid}, {"items": 1})\n        if prior and prior["items"][i]["status"] == "done":\n            continue')
+    block=block.replace('"source": "rapidseedbox_import",\n        "playlist_title"', '"source": "rapidseedbox_import",\n        "remote_items": items,\n        "remote_tags": req.tags or "",\n        "remote_username": staff["username"],\n        "playlist_title"')
     p.write_text(s[:end]+block+s[end:])
     p=out/"backend/requirements-test.txt"
     p.write_text(p.read_text()+"\nparamiko>=3.5,<5\n")
