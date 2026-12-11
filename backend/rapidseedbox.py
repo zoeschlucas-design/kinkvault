@@ -1,4 +1,4 @@
-"""RapidSeedbox SFTP source adapter. No credentials are accepted from API clients."""
+"""RapidSeedbox SFTP source adapter. Credentials are encrypted at rest by the application."""
 import os
 import stat
 import hashlib
@@ -10,17 +10,41 @@ IMAGE = {"jpg","jpeg","png","webp","gif","bmp","avif"}
 VIDEO = {"mp4","mov","mkv","webm","avi","m4v"}
 MAX_FILES = 1000
 
+_settings_loader = None
+
+def configure_loader(loader):
+    global _settings_loader
+    _settings_loader = loader
+
+def settings():
+    if _settings_loader:
+        saved = _settings_loader()
+        if saved:
+            return saved
+    return None
+
 def enabled():
+    if settings():
+        return True
     return all(os.environ.get(k) for k in ("RAPIDSEEDBOX_HOST","RAPIDSEEDBOX_USER","RAPIDSEEDBOX_PASSWORD","RAPIDSEEDBOX_KNOWN_HOSTS"))
 
 @contextmanager
-def connection():
+def connection(config=None):
     import paramiko
     client = paramiko.SSHClient()
-    client.load_host_keys(os.environ["RAPIDSEEDBOX_KNOWN_HOSTS"])
+    config = config or settings()
+    if config:
+        import base64
+        host = config["host"]
+        port = int(config["port"])
+        kind, encoded = config["host_key"].split()[:2]
+        key = paramiko.PKey.from_type_string(kind, base64.b64decode(encoded, validate=True))
+        client.get_host_keys().add(host if port == 22 else f"[{host}]:{port}", kind, key)
+    else:
+        client.load_host_keys(os.environ["RAPIDSEEDBOX_KNOWN_HOSTS"])
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
     try:
-        client.connect(os.environ["RAPIDSEEDBOX_HOST"], port=int(os.environ.get("RAPIDSEEDBOX_PORT","22")), username=os.environ["RAPIDSEEDBOX_USER"], password=os.environ["RAPIDSEEDBOX_PASSWORD"], look_for_keys=False, allow_agent=False, timeout=15, banner_timeout=15, auth_timeout=15)
+        client.connect(config["host"] if config else os.environ["RAPIDSEEDBOX_HOST"], port=int(config["port"] if config else os.environ.get("RAPIDSEEDBOX_PORT","22")), username=config["username"] if config else os.environ["RAPIDSEEDBOX_USER"], password=config["password"] if config else os.environ["RAPIDSEEDBOX_PASSWORD"], look_for_keys=False, allow_agent=False, timeout=15, banner_timeout=15, auth_timeout=15)
         with client.open_sftp() as sftp:
             sftp.get_channel().settimeout(60)
             yield sftp
@@ -28,7 +52,7 @@ def connection():
         client.close()
 
 def resolve(sftp, relative):
-    root = sftp.normalize(os.environ.get("RAPIDSEEDBOX_ROOT","."))
+    root = sftp.normalize((settings() or {}).get("root",os.environ.get("RAPIDSEEDBOX_ROOT",".")))
     relative = relative or ""
     if relative.startswith("/") or ".." in relative.split("/") or "\x00" in relative:
         raise ValueError("Invalid remote path")
@@ -111,3 +135,19 @@ def download_file(item,tmpdir,progress=None):
             if isinstance(exc, (paramiko.AuthenticationException, paramiko.BadHostKeyException)) or attempt == 2:
                 raise
             time.sleep(2**attempt)
+
+def test_connection(config):
+    import socket, ipaddress
+    host = config["host"]
+    if not host.lower().endswith(".rapidseedbox.com"):
+        raise ValueError("Use your RapidSeedbox hostname")
+    if not 1 <= int(config["port"]) <= 65535:
+        raise ValueError("Invalid port")
+    for info in socket.getaddrinfo(host, int(config["port"]), type=socket.SOCK_STREAM):
+        if not ipaddress.ip_address(info[4][0]).is_global:
+            raise ValueError("Non-public address rejected")
+    with connection(config) as sftp:
+        root = sftp.normalize(config["root"])
+        if not stat.S_ISDIR(sftp.stat(root).st_mode):
+            raise ValueError("Not a directory")
+        sftp.listdir_attr(root)
