@@ -532,3 +532,7 @@ Lucas approved creating and filling the v2 index (t264s1194).
 - Compare (scripts/ksi_v2_compare.py, semantic leg, 32 queries, lexical proxy): v1 nDCG@10 0.823, v2 0.841. REST embed p50/p95 from the box: v1 358/533 ms, v2 583/725 ms. bge-m3 embeds slower, so first-seen queries may miss the 450 ms semantic budget.
 - Live v1 baseline (probe, signed out): core first pass p50/p95 593/763 ms, repeat 347/433; unwarmed set first 634/764, repeat 336/369.
 - Status: v2 filled and ready; serving switch (PR #89) not yet merged pending a live v2 probe against the 800 ms p95 target.
+
+
+## Remote import feature branch (2026-12-11)
+RapidSeedbox SFTP adapter, private import UI, admin-only route/navigation and native build installer committed on feature/remote-import. Reuses Seedr ingestion worker and Mongo import jobs. Not deployed or tested. Remaining: build validation, secret propagation and known-host provisioning, durable resume/retry, parallel transfer, deduplication, integration tests and production verification. No secrets committed.
