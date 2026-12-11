@@ -339,14 +339,15 @@ function ProfileContent({ username, user, setUser }) {
 }
 
 function PrivateHistory({userId}) {
-  const key = "kv-history:"+userId;
-  const read = () => {try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
-  const [enabled,setEnabled] = useState(()=>{try{return localStorage.getItem(key+":enabled")==="1"}catch{return false}});
-  const [entries,setEntries] = useState(read);
-  const [error,setError] = useState("");
-  const toggle = () => {try{localStorage.setItem(key+":enabled",enabled?"0":"1");setEnabled(!enabled);setError("")}catch{setError("Device storage is unavailable.")}};
-  const clear = () => {try{localStorage.removeItem(key);setEntries([]);setError("")}catch{setError("Unable to clear device storage.")}};
-  return <section className="aurora-history"><h2>Viewing history</h2><p>Optional, stored on this browser only. Public media visits only. Not shown on your public profile. Anyone with access to this browser's storage could read it.</p><div className="kv-actions"><button type="button" className="kv-button" onClick={toggle}>{enabled?"Turn off history":"Enable history"}</button><button type="button" className="kv-button" onClick={clear}>Clear history</button></div>{error && <p role="alert">{error}</p>}{entries.length===0?<p>No recorded visits.</p>:<div>{entries.map(e=><Link className="kv-button" key={e.id} to={"/media/"+encodeURIComponent(e.id)}>Open media · {new Date(e.at).toLocaleString()}</Link>)}</div>}</section>;
+  const key="kv-history:"+userId;
+  const [enabled,setEnabled]=useState(false);
+  const [entries,setEntries]=useState([]);
+  const [busy,setBusy]=useState(true);
+  const [error,setError]=useState("");
+  const reload=async()=>{setBusy(true);try{const {data}=await api.get("/me/viewing-history");setEnabled(data.enabled);setEntries(data.entries||[]);setError("")}catch{setError("Unable to load account history.")}finally{setBusy(false)}};
+  useEffect(()=>{reload()},[userId]);
+  const change=async clear=>{setBusy(true);try{if(clear)await api.delete("/me/viewing-history");else await api.put("/me/viewing-history",{enabled:!enabled});try{localStorage.removeItem(key);localStorage.removeItem(key+":enabled")}catch{}await reload()}catch{setError("Unable to change history settings.")}finally{setBusy(false)}};
+  return <section className="aurora-history"><h2>Viewing history</h2><p>Optional account-private history of public media, synchronized across devices. Turning it off or clearing it deletes recorded account history. Existing browser history is not imported.</p><div className="kv-actions"><button type="button" className="kv-button" disabled={busy} onClick={()=>change(false)}>{enabled?"Turn off and delete history":"Enable synced history"}</button><button type="button" className="kv-button" disabled={busy} onClick={()=>change(true)}>Clear and disable history</button></div>{error&&<p role="alert">{error}</p>}{entries.length===0?<p>No recorded visits.</p>:entries.map(e=><Link className="kv-button" key={e.id} to={"/media/"+encodeURIComponent(e.id)}>Open media · {new Date(e.at).toLocaleString()}</Link>)}</section>;
 }
 
 function PersonalCollections({userId}) {
