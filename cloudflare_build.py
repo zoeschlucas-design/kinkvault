@@ -1404,6 +1404,14 @@ export default {
     return original.queue.call(original, batch, env, ctx);
   },
   async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname === '/__internal/processor-notify') {
+      if (req.method !== 'POST' || !env.KV_BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.KV_BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
+      let data; try { data = await req.json(); } catch { return new Response('Invalid request', {status: 400}); }
+      const queue = data?.role === 'ai' ? env.AI_JOBS : data?.role === 'media' ? env.MEDIA_JOBS : null;
+      if (!queue) return new Response('Invalid processor', {status: 400});
+      await queue.send({role: data.role});
+      return new Response(null, {status: 204});
+    }
     if (new URL(req.url).pathname.startsWith('/api/internal/processor/')) return new Response('Not found', {status: 404});
     const key = new URL(req.url).origin === env.PUBLIC_APP_URL && env.KV_DATABASE_BACKEND !== 'mongo'
       ? publicListKey(req) : null;
