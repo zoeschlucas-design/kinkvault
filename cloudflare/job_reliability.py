@@ -99,3 +99,16 @@ def label(job):
             return "paused"
         return "interrupted" if job.get("interrupted") else "stopped"
     return status or "unknown"
+
+
+# Explicit allowlists: unknown and self-managed jobs stay on the website.
+AI_PROCESSOR_KINDS = frozenset(ITEM_COST_USD)
+MEDIA_PROCESSOR_KINDS = frozenset(("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan"))
+
+
+def processor_role(kind):
+    if kind in AI_PROCESSOR_KINDS:
+        return "ai"
+    if kind in MEDIA_PROCESSOR_KINDS:
+        return "media"
+    return "web"
