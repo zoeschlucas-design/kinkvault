@@ -18,7 +18,7 @@ function rememberGrid(key, value) {
   SCROLL_CACHE[key] = value;
   while (Object.keys(SCROLL_CACHE).length > 4) delete SCROLL_CACHE[Object.keys(SCROLL_CACHE)[0]];
 }
-function WindowedMediaGrid({items}) {
+export function WindowedMediaGrid({items, testId = "media-grid"}) {
   const ref = useRef(null);
   const [range,setRange] = useState(null);
   useEffect(()=>{
@@ -50,7 +50,7 @@ function WindowedMediaGrid({items}) {
   },[items.length]);
   const start=range?range.first*range.cols:0;
   const end=range?range.last*range.cols:24;
-  return <div ref={ref} className="aurora-media-grid" data-testid="media-grid" style={range?{paddingTop:range.first*range.step,paddingBottom:Math.max(0,Math.ceil(items.length/range.cols)-range.last)*range.step}:undefined}>
+  return <div ref={ref} className="aurora-media-grid" data-testid={testId} style={range?{paddingTop:range.first*range.step,paddingBottom:Math.max(0,Math.ceil(items.length/range.cols)-range.last)*range.step}:undefined}>
     {items.slice(start,end).map(item=><MediaCard key={item.id} item={item}/>)}
   </div>;
 }
