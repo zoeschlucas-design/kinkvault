@@ -536,3 +536,6 @@ Lucas approved creating and filling the v2 index (t264s1194).
 
 ## Remote import feature branch (2026-12-11)
 RapidSeedbox SFTP adapter, private import UI, admin-only route/navigation and native build installer committed on feature/remote-import. Reuses Seedr ingestion worker and Mongo import jobs. Not deployed or tested. Remaining: build validation, secret propagation and known-host provisioning, durable resume/retry, parallel transfer, deduplication, integration tests and production verification. No secrets committed.
+
+## Remote import performance (Dec 11)
+- 3fda9b0: persist media processing state on insert and run existing image/video pipeline in a separate bounded background worker with retries. Transfer completion no longer waits for media processing. Owner approved interrupting active import for deployment. No tests run; deployment unverified. Direct R2 streaming, separate KSI queue, adaptive concurrency and detailed UI progress remain pending. Existing interrupted-job recovery retained; prior imported media without processing state is not automatically backfilled.
