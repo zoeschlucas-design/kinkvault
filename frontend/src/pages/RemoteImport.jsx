@@ -37,7 +37,6 @@ export default function RemoteImport() {
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState(new Set());
   const [tags, setTags] = useState("");
-  const privateImport = true;
   const [submitting, setSubmitting] = useState(false);
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
@@ -76,7 +75,7 @@ export default function RemoteImport() {
     if (!chosen.length) return toast.error("Select at least one file");
     setSubmitting(true);
     try {
-      const { data } = await api.post("/rapidseedbox/import", { items: chosen, tags, private: true });
+      const { data } = await api.post("/rapidseedbox/import", { items: chosen, tags, private: false });
       toast.success(`Importing ${data.queued} file${data.queued === 1 ? "" : "s"} from RapidSeedbox…`);
       setJobId(data.job_id);
       setJob(null);
@@ -223,9 +222,6 @@ export default function RemoteImport() {
       {files.length > 0 && (
         <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3" data-testid="rapidseedbox-import-bar">
           <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Add tags (comma separated)…" data-testid="rapidseedbox-tags" className="flex-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder:text-[#52525B]" />
-          <label className="flex items-center gap-2 text-sm text-[#A1A1AA] cursor-pointer">
-            <input type="checkbox" checked={privateImport} disabled className="accent-[var(--kv-link)]" data-testid="rapidseedbox-private" /> Import as private drafts
-          </label>
           <button onClick={() => doImport()} disabled={submitting || selected.size === 0} data-testid="rapidseedbox-import-btn" className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0066FF] text-white font-semibold disabled:opacity-40">
             {submitting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Import {selected.size || ""}
           </button>
