@@ -1,11 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+
 import { Folder, ChevronRight, Loader2, CheckCircle2, XCircle, Clock, Cloud, Film, Image as ImageIcon, Download } from "lucide-react";
 import { toast } from "sonner";
 import api, { formatApiError } from "../lib/api";
 
 export default function RemoteImport() {
   const [configured, setConfigured] = useState(null);
+  const [editingConnection, setEditingConnection] = useState(false);
+  const [connection, setConnection] = useState({host:"",port:22,username:"",password:"",root:".",host_key:""});
+  const [connecting,setConnecting] = useState(false);
+  const connect = async (event) => {
+    event.preventDefault();
+    setConnecting(true);
+    try {
+      await api.post("/rapidseedbox/connect", {...connection,port:Number(connection.port)});
+      setConfigured(true); setEditingConnection(false);
+      setPath([{id:null,name:"RapidSeedbox"}]); setNode(null); setSelected(new Set());
+      toast.success("RapidSeedbox connected");
+    } catch { toast.error("Connection failed. Check credentials and verified SSH host key."); }
+    finally { setConnecting(false); setConnection(c=>({...c,password:""})); }
+  };
   const [path, setPath] = useState([{ id: null, name: "RapidSeedbox" }]);
   const [node, setNode] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -82,13 +96,18 @@ export default function RemoteImport() {
     return () => clearInterval(timer.current);
   }, [jobId]);
 
-  if (configured === false) {
-    return (
-      <div className="max-w-2xl mx-auto px-5 py-12" data-testid="rapidseedbox-not-configured">
-        <h1 className="font-heading text-2xl text-white flex items-center gap-2"><Cloud size={22} className="text-[var(--kv-link)]" /> RapidSeedbox import</h1>
-        <p className="text-[#A1A1AA] mt-3">Connect your RapidSeedbox account first. Configure the server-side SFTP credentials before using <Link to="/admin" className="text-[var(--kv-link)] hover:underline">Admin</Link>, then this page will let you pull files straight into the archive.</p>
-      </div>
-    );
+  if (configured === false || editingConnection) {
+    return <div className="max-w-xl mx-auto px-5 py-8">
+      <h1 className="text-2xl font-heading text-white mb-4">Connect RapidSeedbox</h1>
+      <form onSubmit={connect} className="space-y-4">
+        { [["host","Server hostname","text"],["port","SFTP port","number"],["username","Username","text"],["password","Password","password"],["root","Download directory","text"],["host_key","Verified SSH public host key (type and base64)","text"]].map(([key,label,type])=>
+          <label key={key} className="block text-sm text-white">{label}
+            <input required type={type} autoComplete={key==="password"?"new-password":"off"} value={connection[key]} onChange={e=>setConnection(c=>({...c,[key]:e.target.value}))} className="block w-full mt-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2"/>
+          </label>) }
+        <button disabled={connecting} className="w-full bg-[#0066FF] rounded-xl py-3 text-white disabled:opacity-50">{connecting?"Testing connection…":"Test connection & save"}</button>
+        {configured && <button type="button" onClick={()=>setEditingConnection(false)}>Cancel</button>}
+      </form>
+    </div>;
   }
 
   const done = job ? job.done + job.failed : 0;
@@ -99,6 +118,7 @@ export default function RemoteImport() {
       <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[var(--kv-link)]" /> RapidSeedbox import</h1>
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your RapidSeedbox cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
+      <button onClick={()=>setEditingConnection(true)} className="mb-4 text-sm text-[var(--kv-link)]">Connection settings</button>
       {history.length > 0 && <div className="mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
       {jobId && job && (
         <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
