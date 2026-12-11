@@ -694,3 +694,5 @@ Run 48817515676 routing regression step passed all six tests. 0105b7e adds gener
 
 
 Run 48818009512 all build, regression and config steps passed. a516d0b adds guarded provisioning workflow using existing GitHub Cloudflare secrets, provisioning=1, consumers=0, distributed=0, full build/tests and health check. Deployment not yet verified; future builds must retain provisioning after migration; avoid competing deployment workflows.
+
+73e985d7 and 14acd953: owner deployment log reports migration error 10074 after v2-processors provisioning. Preserve v1 and v2-processors migrations, all three container bindings and producer queues unconditionally; consumer attachment remains opt-in. CI assertions now require permanent infrastructure with consumers independently toggled. Pushed, CI and live deployment not yet verified. Do not delete Durable Objects or queues. Verify Cloudflare build and health before enabling dispatch.
