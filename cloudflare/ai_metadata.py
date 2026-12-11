@@ -111,6 +111,19 @@ def ground_result(result):
     return grounded
 
 
+def watermark_studio(result):
+    raw = result.get("watermark")
+    if not isinstance(raw, str):
+        return None
+    raw = raw.strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .&'_-]{1,59}", raw):
+        return None
+    if raw.lower() in {"none", "unknown", "unclear", "null", "watermark", "no watermark"}:
+        return None
+    key = re.sub(r"[^a-z0-9]", "", raw.lower())
+    return "FratX" if key in {"fratx", "fratlx", "fratix"} else raw
+
+
 def metadata_update(result, replace_title, previous=None):
     result = ground_result(result)
     tags = result.get("tags")
@@ -121,13 +134,34 @@ def metadata_update(result, replace_title, previous=None):
         item = result.get(source)
         if isinstance(item, str) and item.strip():
             values[destination] = item.strip()[:limit]
+    previous = previous or {}
+    studio = watermark_studio(result)
+    if studio:
+        values["studio_watermark"] = studio
+        base = str(previous.get("title") or values.get("ai_title") or "").strip()
+        base = re.sub(r"\\.(?:mp4|mov|mkv|avi|webm|jpg|jpeg|png|webp|gif|m4v)$", "", base, flags=re.I)
+        old_studio = previous.get("studio_watermark")
+        if isinstance(old_studio, str) and base.lower().startswith(old_studio.lower() + ":"):
+            base = base[len(old_studio)+1:].strip()
+        if base.lower().startswith(studio.lower() + ":"):
+            base = base[len(studio)+1:].strip()
+        if base:
+            values["title"] = (studio + ": " + base)[:120]
+            values["ai_title"] = values["title"][:80]
+        desc = str(previous.get("description") or "").strip()
+        marker = "Visible studio watermark: "
+        desc = re.sub(r"(?:^|\\n)Visible studio watermark: [^\\n]*", "", desc).strip()
+        values["description"] = (desc + "\\n" if desc else "") + marker + studio + "."
+        caption = values.get("ai_caption", "")
+        suffix = "Visible studio watermark: " + studio + "."
+        values["ai_caption"] = (caption[:max(0,299-len(suffix))].rstrip() + " " + suffix).strip()
     if not tags and not values:
         return None
     values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
-    if replace_title and "ai_title" in values:
+    if replace_title and "ai_title" in values and not studio:
         values["title"] = values["ai_title"]
     values.update(ai_analyzed=True, ai_metadata_status="complete")
     update = {"$set": values}
