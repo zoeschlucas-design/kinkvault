@@ -67,7 +67,7 @@ function LeftSidebar({ onNavigate }) {
     <nav aria-label="Community" className="kv-sidebar-nav flex flex-col gap-0.5 px-3 py-4">
       <Link to="/" className="kv-sidebar-brand" data-testid="sidebar-brand">
         <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
-        <span className="min-w-0"><span className="kv-wordmark block">Kink<span>Vault</span></span><span className="kv-sidebar-tagline block">A living archive of queer erotic history</span></span>
+        <span className="min-w-0"><span className="kv-wordmark block">Kink<span>Vault</span></span><span className="kv-sidebar-tagline block">Discover. Connect. Explore.</span></span>
       </Link>
       {user && (
         <Link
@@ -84,18 +84,18 @@ function LeftSidebar({ onNavigate }) {
         </Link>
       )}
 
-      <NavSection label="Community" />
-      <SidebarItem to="/" icon={Home} label="Home" testid="sidebar-home" onClick={onNavigate} />
+      <NavSection label="Discover" />
+      <SidebarItem to="/" icon={Home} label="Vault Pulse" testid="sidebar-home" onClick={onNavigate} />
       <SidebarItem to="/explore" icon={Compass} label="Explore" testid="sidebar-explore" onClick={onNavigate} />
       {user && <SidebarItem to="/foryou" icon={Sparkles} label="For You" testid="sidebar-foryou" onClick={onNavigate} />}
       <SidebarItem to="/members" icon={Users} label="Members" testid="sidebar-members" onClick={onNavigate} />
-      <SidebarItem to="/discover" icon={Wand2} label="AI Discover" testid="sidebar-discover" onClick={onNavigate} />
+      <SidebarItem to="/discover" icon={Wand2} label="KSI Discovery" testid="sidebar-discover" onClick={onNavigate} />
 
-      <NavSection label="Library" />
-      <SidebarItem to="/archive" icon={ArchiveIcon} label="Archive" testid="sidebar-archive" onClick={onNavigate} />
+      <NavSection label="Your Vault" />
+      <SidebarItem to="/archive" icon={ArchiveIcon} label="Browse media" testid="sidebar-archive" onClick={onNavigate} />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" onClick={onNavigate} />
-      {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" onClick={onNavigate} />}
+      {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved collections" testid="sidebar-saved" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" onClick={onNavigate} />}
       <SidebarItem to="/donate" icon={Heart} label="Support KinkVault" testid="sidebar-donate" onClick={onNavigate} />
 
@@ -108,8 +108,8 @@ function LeftSidebar({ onNavigate }) {
 
       {user && (user.role === "admin" || user.role === "moderator") && (
         <>
-          <NavSection label="Admin" />
-          <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Admin" : "Moderator"} testid="sidebar-admin" onClick={onNavigate} />
+          <NavSection label="Management" />
+          <SidebarItem to="/admin" icon={Shield} label={user.role === "admin" ? "Mission Control" : "Moderator"} testid="sidebar-admin" onClick={onNavigate} />
         </>
       )}
 
@@ -121,7 +121,7 @@ const BOTTOM = [
   { to: "/", icon: Home, label: "Home", key: "home" },
   { to: "/explore", icon: Compass, label: "Explore", key: "explore" },
   { to: "/upload", icon: PlusSquare, label: "Upload", key: "upload", center: true, auth: true },
-  { to: "/archive", icon: ArchiveIcon, label: "Archive", key: "archive" },
+  { to: "/archive", icon: ArchiveIcon, label: "Browse", key: "archive" },
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
 ];
 
