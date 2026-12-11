@@ -641,7 +641,7 @@ class Bridge:
 
     warm_path = out / "warm-worker.mjs"
     warm = warm_path.read_text(encoding="utf-8")
-    warm = replace_block(warm, "import {getContainer}", "export * from")
+    warm = replace_block(warm, "import {publicListKey,", "export * from")
     warm = replace_block(
         warm, "    const key =", "    // Start the container",
         """    return withRevision(await original.fetch.call(original, req, env, ctx), env);
