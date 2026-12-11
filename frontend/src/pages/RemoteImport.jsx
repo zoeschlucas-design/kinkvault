@@ -7,7 +7,7 @@ import api, { formatApiError } from "../lib/api";
 export default function RemoteImport() {
   const [configured, setConfigured] = useState(null);
   const [editingConnection, setEditingConnection] = useState(false);
-  const [connection, setConnection] = useState({host:"",port:22,username:"",password:"",root:".",host_key:""});
+  const [connection, setConnection] = useState({protocol:"https",host:"",port:22,username:"",password:"",root:".",host_key:""});
   const [connecting,setConnecting] = useState(false);
   const [fingerprint,setFingerprint] = useState("");
   const [verified,setVerified] = useState(false);
@@ -22,7 +22,7 @@ export default function RemoteImport() {
   };
   const connect = async (event) => {
     event.preventDefault();
-    if (!verified || !fingerprint) return toast.error("Verify the SSH fingerprint first");
+    if (connection.protocol==="sftp" && (!verified || !fingerprint)) return toast.error("Verify the SSH fingerprint first");
     setConnecting(true);
     try {
       await api.post("/rapidseedbox/connect", {...connection,port:Number(connection.port)});
@@ -112,13 +112,14 @@ export default function RemoteImport() {
     return <div className="max-w-xl mx-auto px-5 py-8">
       <h1 className="text-2xl font-heading text-white mb-4">Connect RapidSeedbox</h1>
       <form onSubmit={connect} className="space-y-4">
-        { [["host","Server IP address or hostname","text"],["port","SFTP port","number"],["username","Username","text"],["password","Password","password"],["root","Download directory","text"]].map(([key,label,type])=>
+        <label className="block">Connection method<select className="block w-full bg-[#141414] rounded-xl p-3" value={connection.protocol} onChange={e=>{setConnection(c=>({...c,protocol:e.target.value,host:"",host_key:""}));setVerified(false);setFingerprint("");}}><option value="https">HTTPS Downloads</option><option value="sftp">SFTP / SSH</option></select></label>
+        { [["host",connection.protocol==="https"?"HTTPS Downloads URL":"Server IP address or hostname","text"],["port","SFTP port","number"],["username","Username","text"],["password","Password","password"],["root","Download directory","text"]].filter(([key])=>connection.protocol==="sftp" || !["port","root"].includes(key)).map(([key,label,type])=>
           <label key={key} className="block text-sm text-white">{label}
             <input required type={type} autoComplete={key==="password"?"new-password":"off"} value={connection[key]} onChange={e=>{setConnection(c=>({...c,[key]:e.target.value})); if(key==="host"||key==="port"){setVerified(false);setFingerprint("");}}} className="block w-full mt-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2"/>
           </label>) }
-        <button type="button" disabled={discovering || !connection.host} onClick={discover} className="w-full border border-white/20 rounded-xl py-2">{discovering?"Retrieving…":"Retrieve SSH host key"}</button>
-        {fingerprint && <div className="space-y-2 text-sm"><p className="break-all font-mono">{fingerprint}</p><p>Compare this fingerprint with the one provided by RapidSeedbox support before continuing.</p><label className="flex gap-2"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> I verified this fingerprint independently.</label></div>}
-        <button disabled={connecting || !verified || discovering} className="w-full bg-[#0066FF] rounded-xl py-3 text-white disabled:opacity-50">{connecting?"Testing connection…":"Test connection & save"}</button>
+        {connection.protocol==="sftp" && <button type="button" disabled={discovering || !connection.host} onClick={discover} className="w-full border border-white/20 rounded-xl py-2">{discovering?"Retrieving…":"Retrieve SSH host key"}</button>}
+        {connection.protocol==="sftp" && fingerprint && <div className="space-y-2 text-sm"><p className="break-all font-mono">{fingerprint}</p><p>Compare this fingerprint with the one provided by RapidSeedbox support before continuing.</p><label className="flex gap-2"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> I verified this fingerprint independently.</label></div>}
+        <button disabled={connecting || (connection.protocol==="sftp" && (!verified || discovering))} className="w-full bg-[#0066FF] rounded-xl py-3 text-white disabled:opacity-50">{connecting?"Testing connection…":"Test connection & save"}</button>
         {configured && <button type="button" onClick={()=>setEditingConnection(false)}>Cancel</button>}
       </form>
     </div>;
