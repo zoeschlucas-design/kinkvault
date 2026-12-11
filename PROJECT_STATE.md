@@ -602,3 +602,5 @@ Route inventory checked against authored App.js: all named routes have a styling
 Production PR #98 merged c180715. Cloudflare build failed at native trending patch (owner log). Hotfix 9ea28d3 makes optional ranking patch conditional on unique exact block; otherwise retains native ranking and logs skip. No runtime verification; monitor next build. Trending may fall back to existing ranking.
 
 Owner reported frontend error boundary after merge. Source inspection confirmed CommunityLayout references personal and allowMinimal outside their scope, causing ReferenceError for signed-in users. Hotfix fccede0 passes both props with defaults and normalizes null preference data. No browser/deployment verification yet.
+
+Owner screenshot showed hidden center K (legacy span clipping), truncated profile tabs and four-column text-heavy media cards. fe084aa33ee56d67628a79765ffe121f4cdf7337: restore K, nonshrinking scrollable tabs, three mobile columns, uniform portrait thumbnails and hover/focus metadata overlays; draft indicator retained. 6c686155f326b944ca0660817c862120c6515320: accessible media link label. No runtime verification; production branch pushed.
