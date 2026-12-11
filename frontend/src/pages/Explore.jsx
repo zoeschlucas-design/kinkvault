@@ -29,9 +29,10 @@ function WindowedMediaGrid({items}) {
       frame=0;
       const css=getComputedStyle(el);
       const cols=css.gridTemplateColumns.split(" ").length || 3;
-      const gap=parseFloat(css.columnGap)||0;
-      const width=(el.clientWidth-gap*(cols-1))/cols;
-      const step=width*4/3+gap+2;
+      const gap=parseFloat(css.rowGap)||0;
+      const width=(el.clientWidth-(parseFloat(css.columnGap)||0)*(cols-1))/cols;
+      const tile=el.querySelector(".kv-gallery-card");
+      const step=(tile?.getBoundingClientRect().height || width*4/3)+gap;
       if(step<=0)return;
       const top=el.getBoundingClientRect().top;
       const rows=Math.ceil(items.length/cols);
