@@ -70,8 +70,8 @@ function Recommendations({ pkey }) {
   if (loading) return <div className="flex justify-center py-32"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>;
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="foryou-page">
-      <div className="flex items-center gap-3 mb-1">
+    <div className="kv-recommendation-workspace max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="foryou-page">
+      <div className="kv-recommendation-heading flex items-center gap-3 mb-1">
         <Sparkles className="text-[var(--kv-link)]" size={28} />
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">For You</h1>
         {refreshing && <Loader2 data-testid="foryou-refreshing" className="animate-spin text-[#52525B]" size={16} />}
