@@ -35,13 +35,13 @@ export default function Concepts() {
   const kinds = Object.keys(grouped).sort();
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-16" data-testid="concepts-page">
+    <div className="kv-concept-directory max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 pb-16" data-testid="concepts-page">
       <div className="relative rounded-3xl overflow-hidden mb-8 border border-white/[0.08] bg-gradient-to-br from-[#0066FF]/20 via-[#0F1117] to-[rgb(0_102_255_/_0.10)] p-7 sm:p-10">
         <div className="absolute -right-12 -top-12 w-60 h-60 rounded-full bg-[rgb(0_102_255_/_0.10)] blur-3xl pointer-events-none" />
         <div className="relative">
           <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.25em] text-[var(--kv-link)] mb-3"><Network size={13} /> Semantic Index</span>
           <h1 className="font-heading text-4xl sm:text-6xl text-white tracking-tight">Concepts</h1>
-          <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Every concept the Semantic Index understands.</p>
+          <p className="text-[#9CA3AF] text-sm mt-3 max-w-2xl">Explore related topics and collections indexed by KSI.</p>
         </div>
       </div>
 
