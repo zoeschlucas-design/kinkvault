@@ -1748,29 +1748,28 @@ def config(overlay=None):
         # on the top-level config and are not copied into the preview.
         "previews":{}
     }
-    # Opt-in infrastructure provisioning. Do not attach consumers until the
-    # persistent job dispatch and exclusive execution protocol is installed.
-    if os.environ.get("KV_PROVISION_PROCESSORS", "0") == "1":
-        result["containers"].extend([
-            {"class_name":"AIBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
-            {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
-        ])
-        result["durable_objects"]["bindings"].extend([
-            {"name":"AI_BACKEND","class_name":"AIBackend"},
-            {"name":"MEDIA_BACKEND","class_name":"MediaBackend"},
-        ])
-        result["migrations"].append({"tag":"v2-processors","new_sqlite_classes":["AIBackend","MediaBackend"]})
-        result["queues"]["producers"].extend([
-            {"binding":"AI_JOBS","queue":"kinkvault-ai-jobs"},
-            {"binding":"MEDIA_JOBS","queue":"kinkvault-media-jobs"},
-        ])
-        if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "0") == "1":
-            for role in ("ai", "media"):
-                result["queues"]["consumers"].append({
-                    "queue": f"kinkvault-{role}-jobs", "max_batch_size": 1,
-                    "max_batch_timeout": 5, "max_retries": 5, "max_concurrency": 1,
-                    "dead_letter_queue": f"kinkvault-{role}-dead",
-                })
+    # Preserve deployed Durable Object migration history and bindings permanently.
+    # Consumer attachment remains opt-in independently of infrastructure.
+    result["containers"].extend([
+        {"class_name":"AIBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+        {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+    ])
+    result["durable_objects"]["bindings"].extend([
+        {"name":"AI_BACKEND","class_name":"AIBackend"},
+        {"name":"MEDIA_BACKEND","class_name":"MediaBackend"},
+    ])
+    result["migrations"].append({"tag":"v2-processors","new_sqlite_classes":["AIBackend","MediaBackend"]})
+    result["queues"]["producers"].extend([
+        {"binding":"AI_JOBS","queue":"kinkvault-ai-jobs"},
+        {"binding":"MEDIA_JOBS","queue":"kinkvault-media-jobs"},
+    ])
+    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "0") == "1":
+        for role in ("ai", "media"):
+            result["queues"]["consumers"].append({
+                "queue": f"kinkvault-{role}-jobs", "max_batch_size": 1,
+                "max_batch_timeout": 5, "max_retries": 5, "max_concurrency": 1,
+                "dead_letter_queue": f"kinkvault-{role}-dead",
+            })
     if overlay is not None:
         # Historical migration test fixture only. Production calls config() without an overlay.
         result["d1_databases"] = [
