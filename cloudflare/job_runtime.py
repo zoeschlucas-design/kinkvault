@@ -71,6 +71,25 @@ def _job_store_items(sync, job_id, payload):
 
 def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
                   auto_retry: bool = False, resume: bool = False, carry: list = None):
+    # A non-expiring execution claim deliberately fails closed on process loss.
+    # Recovery must verify the old executor is dead before clearing this claim.
+    import uuid
+    sync = sync_db()
+    token = uuid.uuid4().hex
+    claimed = sync.backfill_jobs.update_one(
+        {"job_id": job_id, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}},
+        {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc)}})
+    if not claimed.modified_count:
+        return
+    try:
+        return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
+    finally:
+        sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
+                                     {"$unset": {"execution_claim": "", "execution_started_at": ""}})
+
+
+def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
+                  auto_retry: bool = False, resume: bool = False, carry: list = None):
     """Run worker(item) -> True | reason over payload with live progress, a heartbeat, retries with
     backoff (max attempts from the job settings), a concurrency limit and a cost cap. Permanent
     failures ("PERM:") are never retried. Items that use up their attempts are left in the failed
@@ -308,6 +327,8 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
         return 404, "Job not found"
     _jobs_mark_stale(sync)
     job = sync.backfill_jobs.find_one({"job_id": job_id})
+    if job.get("execution_claim"):
+        return 409, "Execution claim remains active. Verify the previous executor has stopped before recovery."
     if job.get("status") != "stopped":
         return 409, "This job is not stopped."
     with _JOB_LIVE_LOCK:
@@ -334,7 +355,7 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
             if extra_cost <= 0:
                 return 409, "Cost cap reached (about $%.2f of $%.2f). Resume with more allowance." % (est, cap)
             fields["cost_cap_override"] = round(est + extra_cost, 2)
-    sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": fields, "$unset": unset})
+    sync.backfill_jobs.update_one({"job_id": job_id, "status": "stopped", "execution_claim": {"$exists": False}}, {"$set": fields, "$unset": unset})
     _job_start(job_id, pending, job, carry=carry, resume=True)
     return 200, len(pending) + len(carry)
 
