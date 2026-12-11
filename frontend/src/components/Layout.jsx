@@ -408,6 +408,8 @@ function VerifyBanner() {
 
 export default function Layout({ children }) {
   const { user } = useAuth();
+  const [personal,setPersonal]=useState({});
+  useEffect(()=>{const read=()=>{try{setPersonal(user?.id?JSON.parse(localStorage.getItem("kv-personal:"+user.id)||"{}"):{})}catch{setPersonal({})}};read();window.addEventListener("kv-personal-change",read);return ()=>window.removeEventListener("kv-personal-change",read)},[user?.id]);
   return <CommunityLayout key={JSON.stringify(user?.id ?? null)} user={user}>{children}</CommunityLayout>;
 }
 
@@ -424,7 +426,7 @@ function CommunityLayout({ children, user }) {
   }, [user]);
 
   return (
-    <div className="kv-community min-h-screen">
+    <div className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&personal.hideFeatured?" kv-personal-minimal":"")}>
       <a href="#main-content" className="kv-skip">Skip to content</a>
       <AnnouncementBar />
       <SiteTheme />
