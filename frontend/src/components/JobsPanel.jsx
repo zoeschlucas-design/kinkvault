@@ -166,3 +166,56 @@ export default function JobsPanel() {
     </div>}
   </section>;
 }
+
+export function InfrastructureHealth() {
+  const { user } = useAuth();
+  const [snapshot, setSnapshot] = useState(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (user?.role !== "admin") return;
+    let stopped = false, busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const { data } = await api.get("/admin/processors");
+        if (!stopped) { setSnapshot(data); setError(false); }
+      } catch { if (!stopped) setError(true); }
+      finally { busy = false; }
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [user?.role]);
+  if (user?.role !== "admin") return null;
+  const fmt = (v, suffix = "%") => Number.isFinite(v) ? v.toFixed(1) + suffix : "Unavailable";
+  return <section className="space-y-3" data-testid="infrastructure-health">
+    <h3 className="font-semibold uppercase tracking-wider text-sm">Infrastructure health</h3>
+    <p className="text-xs opacity-70">Separate backend resources and job ownership. Remote samples are collected during active work; idle containers may sleep.</p>
+    {error && <p role="status" className="text-sm text-red-400">Refresh failed; readings may be stale.</p>}
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {["web", "ai", "media"].map(role => {
+        const local = role === "web";
+        const m = local ? snapshot?.local : snapshot?.remote?.find(x => x.role === role);
+        const age = Date.now() - Date.parse(m?.received_at || "");
+        const fresh = !error && (local ? !!m : !!m?.available && age >= 0 && age <= 600000);
+        const counts = snapshot?.counts?.[role];
+        return <article key={role} className="rounded-2xl border border-white/10 p-4 space-y-3">
+          <h4 className="font-semibold">{local ? "Main Backend" : role === "ai" ? "AI Backend" : "Media Backend"}</h4>
+          <p className="text-xs opacity-70">{local ? "Website, accounts and API" : role === "ai" ? "Tagging, naming and descriptions" : "Upscaling and media processing"}</p>
+          <p className="text-xs">{fresh ? "Recent telemetry" : m ? "Stale / unavailable telemetry" : "No sample yet"}</p>
+          <div className="grid grid-cols-2 gap-3">
+            <div><p className="text-xs opacity-70">{local ? "Host CPU" : "Process CPU"}</p><strong>{fresh ? fmt(m?.cpu_percent) : "—"}</strong></div>
+            <div><p className="text-xs opacity-70">System memory</p><strong>{fresh ? fmt(local ? m?.memory_percent : m?.system_memory_percent) : "—"}</strong></div>
+            <div><p className="text-xs opacity-70">Claimed jobs</p><strong>{counts?.active ?? "—"}</strong></div>
+            <div><p className="text-xs opacity-70">Ready jobs</p><strong>{counts?.queued ?? "—"}</strong></div>
+            {!local && <div><p className="text-xs opacity-70">Process RAM</p><strong>{fresh && Number.isFinite(m?.memory_rss_bytes) ? fmt(m.memory_rss_bytes / 1048576, " MiB") : "—"}</strong></div>}
+            <div><p className="text-xs opacity-70">Completed jobs</p><strong>{counts?.completed ?? "—"}</strong></div>
+          </div>
+          {m?.received_at && <p className="text-xs opacity-70">Last sample: {when(m.received_at)}</p>}
+        </article>;
+      })}
+    </div>
+    <p className="text-xs opacity-70">Ready jobs are database dispatch records, not Cloudflare queue depth. Process CPU can exceed 100%; host and process readings cannot be added together. Completed counts cover retained job history.</p>
+  </section>;
+}
