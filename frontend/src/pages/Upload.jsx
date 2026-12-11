@@ -320,12 +320,13 @@ export default function Upload() {
   }, [items, now, uploading]);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
-      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-4">Drop your <span className="text-[var(--kv-link)]">media</span></h1>
+    <div className="kv-create-redesign max-w-3xl mx-auto px-4 sm:px-6 pt-20 pb-16">
+      <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white mb-4">Upload <span className="text-[var(--kv-link)]">media</span></h1>
       <Link to="/import" data-testid="upload-goto-import" className="inline-flex items-center gap-2 mb-8 border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.10)] hover:border-[var(--kv-link)] transition-colors px-4 py-2 font-heading uppercase tracking-widest text-xs rounded-lg">
         <Link2 size={14} /> Or import from a URL instead
       </Link>
 
+      <p className="kv-create-intro">Add media, review its details and choose your visibility before publishing.</p>
       <form onSubmit={submit} className="space-y-5">
         {stats.total === 0 ? (
           <div
