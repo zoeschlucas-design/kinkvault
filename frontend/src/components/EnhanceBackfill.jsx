@@ -9,6 +9,8 @@ export default function EnhanceBackfill() {
   const { user } = useAuth();
   const [conf, setConf] = useState(null);
   const [recent, setRecent] = useState([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(10);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [job, setJob] = useState(null);
@@ -17,14 +19,21 @@ export default function EnhanceBackfill() {
 
   async function load() {
     try {
-      const [{ data: s }, { data: r }] = await Promise.all([
-        api.get("/admin/enhance-media/settings"),
-        api.get("/admin/enhance-media/recent"),
-      ]);
+      const { data: s } = await api.get("/admin/enhance-media/settings");
       setConf(s);
-      setRecent(r);
     } catch {
       setConf(null);
+    }
+  }
+  async function toggleHistory() {
+    if (showHistory) { setShowHistory(false); return; }
+    try {
+      const { data } = await api.get("/admin/enhance-media/recent");
+      setRecent(data);
+      setVisibleCount(10);
+      setShowHistory(true);
+    } catch (error) {
+      setMessage(formatApiError(error.response?.data?.detail) || "Couldn’t load enhancement history.");
     }
   }
   async function loadJob() {
@@ -107,13 +116,16 @@ export default function EnhanceBackfill() {
     {conf?.counts && <p className="kv-admin-status text-xs mt-2 opacity-70">
       Enhanced {conf.counts.enhanced} · skipped as sharp or unsupported {conf.counts.skipped} · failed (original kept) {conf.counts.failed} · reverted {conf.counts.reverted}
     </p>}
-    {recent.length > 0 && <ul className="kv-admin-recent mt-2 space-y-1 text-sm">
-      {recent.map((row) => <li key={row.id} className="flex items-center gap-2">
+    <button type="button" className="kv-button mt-3" aria-expanded={showHistory} onClick={toggleHistory}>{showHistory ? "Hide enhancement history" : "View enhancement history"}</button>
+    {showHistory && recent.length === 0 && <p className="text-xs mt-2">No recent enhancements.</p>}
+    {showHistory && recent.length > 0 && <ul className="kv-admin-recent mt-2 space-y-1 text-sm">
+      {recent.slice(0, visibleCount).map((row) => <li key={row.id} className="flex items-center gap-2">
         {row.thumb_url && <img src={row.thumb_url} alt="" className="kv-admin-thumb w-8 h-8 object-cover rounded" />}
         <a href={`/media/${row.id}`} className="truncate flex-1">{row.title}</a>
         <span className="text-xs opacity-70 truncate">{(row.reasons || []).join(", ")}</span>
         <button type="button" className="kv-button kv-admin-revert" onClick={() => revert(row.id)}>Revert</button>
       </li>)}
     </ul>}
+    {showHistory && recent.length > visibleCount && <button type="button" className="kv-button mt-2" onClick={() => setVisibleCount(n => n + 10)}>Show 10 more</button>}
   </div>;
 }
