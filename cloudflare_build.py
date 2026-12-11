@@ -645,6 +645,9 @@ def schedule_atlas_readiness():
 @app.on_event("startup")
 async def native_startup():
     if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
+        # Load process-local configuration without running shared maintenance.
+        await _load_ai_overrides()
+        init_storage()
         return
     if database_backend == "d1" and os.environ.get("KV_CLOUD_PREVIEW") == "1":
         schedule_atlas_readiness()''')
