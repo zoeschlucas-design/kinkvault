@@ -70,7 +70,7 @@ def _job_store_items(sync, job_id, payload):
 
 
 def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
-                  auto_retry: bool = False, resume: bool = False, carry: list = None, executor: str = "web"):
+                  auto_retry: bool = False, resume: bool = False, carry: list = None, executor: str = "web", accepted=None):
     # A non-expiring execution claim deliberately fails closed on process loss.
     # Recovery must verify the old executor is dead before clearing this claim.
     import uuid
@@ -87,6 +87,8 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
         {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": executor, "dispatch_state": "executing"}})
     if not claimed.modified_count:
         return
+    if accepted is not None:
+        accepted.set()
     try:
         import os
         if executor == "web" and role != "web" and not resume and not carry and os.environ.get("KV_DISTRIBUTED_JOBS") == "1" and _job_worker(getattr(worker, "__name__", "")) is worker:
@@ -368,10 +370,41 @@ async def internal_processor_take(request: Request):
     role = os.environ.get("KV_PROCESSOR_ROLE", "web")
     if role not in ("ai", "media"):
         raise HTTPException(status_code=503, detail="Processor role unavailable")
-    return {"ok": True, "processed": await run_in_threadpool(_processor_take, role)}
+    return {"ok": True, "accepted": await run_in_threadpool(_processor_accept, role)}
 
 
-def _processor_take(role):
+_PROCESSOR_LOCK = threading.Lock()
+
+
+def _processor_accept(role):
+    # One background job per processor process; Mongo claim remains cross-process authority.
+    if not _PROCESSOR_LOCK.acquire(blocking=False):
+        return False
+    accepted = threading.Event()
+    finished = threading.Event()
+    def execute():
+        try:
+            _processor_take(role, accepted)
+        except Exception:
+            logger.exception("Processor execution failed")
+        finally:
+            finished.set()
+            _PROCESSOR_LOCK.release()
+    try:
+        threading.Thread(target=execute, daemon=True).start()
+    except Exception:
+        _PROCESSOR_LOCK.release()
+        raise
+    import time
+    deadline = time.monotonic() + 10
+    while not accepted.is_set() and not finished.is_set() and time.monotonic() < deadline:
+        accepted.wait(0.1)
+    if not accepted.is_set() and not finished.is_set():
+        raise HTTPException(status_code=503, detail="Processor acceptance pending")
+    return accepted.is_set()
+
+
+def _processor_take(role, accepted=None):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
     job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
@@ -384,7 +417,7 @@ def _processor_take(role):
     items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
     params = job.get("params") or {}
     _run_backfill(job["job_id"], items, worker, params.get("workers", 1),
-                  params.get("pace", 0), params.get("auto_retry", False), True, None, role)
+                  params.get("pace", 0), params.get("auto_retry", False), True, None, role, accepted)
     return True
 
 
