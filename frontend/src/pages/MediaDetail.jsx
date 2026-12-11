@@ -365,6 +365,7 @@ function MediaDetailView({ id, user }) {
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><Eye size={14} /> {media.views}</span>
             <SaveButton item={media} variant="inline" onChange={(saved) => setMedia((x) => ({ ...x, saved }))} />
+            {user?.id && !media.is_private && <CollectionPicker userId={user.id} mediaId={id}/>}
             <DownloadButton media={media} canEdit={canEdit} onChange={(allow_download) => setMedia((m) => ({ ...m, allow_download }))} />
             {canEdit && (
               <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 rounded-full font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]" : "border-white/10 text-white hover:border-[#0066FF]"}`}>
@@ -417,4 +418,16 @@ function MediaDetailView({ id, user }) {
       )}
     </div>
   );
+}
+
+function CollectionPicker({userId,mediaId}) {
+  const key="kv-collections:"+userId;
+  const read=()=>{try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
+  const [rows,setRows]=useState(read);
+  const [open,setOpen]=useState(false);
+  const [name,setName]=useState("");
+  const [error,setError]=useState("");
+  const write=(next)=>{try{localStorage.setItem(key,JSON.stringify(next));setRows(next);setError("");return true}catch{setError("Unable to save on this device.");return false}};
+  const create=()=>{const n=name.trim();if(!n||rows.length>=30)return;if(rows.some(c=>c.name.toLowerCase()===n.toLowerCase())){setError("Collection already exists.");return}if(write([...rows,{id:crypto.randomUUID(),name:n,items:[String(mediaId)]}]))setName("")};
+  return <div><button type="button" className="kv-button" aria-expanded={open} onClick={()=>{setRows(read());setOpen(!open)}}>Collections</button>{open&&<div className="aurora-collections"><p>Private collections on this browser only.</p>{rows.map(c=><button type="button" className="kv-button" key={c.id} aria-pressed={c.items.includes(String(mediaId))} onClick={()=>write(rows.map(x=>x.id===c.id?{...x,items:x.items.includes(String(mediaId))?x.items.filter(i=>i!==String(mediaId)):[...x.items,String(mediaId)].slice(0,200)}:x))}>{c.items.includes(String(mediaId))?"✓ ":"+ "}{c.name}</button>)}<input aria-label="New collection name" maxLength={60} value={name} onChange={e=>setName(e.target.value)} placeholder="New collection"/><button type="button" className="kv-button" disabled={!name.trim()||rows.length>=30} onClick={create}>Create and add</button>{error&&<p role="alert">{error}</p>}</div>}</div>;
 }
