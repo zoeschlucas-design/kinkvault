@@ -542,3 +542,6 @@ RapidSeedbox SFTP adapter, private import UI, admin-only route/navigation and na
 
 ## Remote import bulk publication (Dec 11)
 - ed9b952 / 3ff3a36: new imports public, private checkbox absent. f06ea42: admin-only count and bulk publish for own non-hidden, non-deleted RapidSeedbox videos. UI confirms count before POST. KSI reindex not implemented; no tests or deployment verification. No database mutation performed by development session.
+
+## Enhancement history UI (Dec 11)
+Collapsed by default, recent list fetched on demand, displayed in groups of ten; individual revert retained. No tests run or deployment verified.
