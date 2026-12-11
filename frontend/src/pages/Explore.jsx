@@ -12,6 +12,47 @@ const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
 // media page restores instantly instead of refetching and losing your place.
 const SCROLL_CACHE = {};
+let cacheViewer = null;
+function rememberGrid(key, value) {
+  delete SCROLL_CACHE[key];
+  SCROLL_CACHE[key] = value;
+  while (Object.keys(SCROLL_CACHE).length > 4) delete SCROLL_CACHE[Object.keys(SCROLL_CACHE)[0]];
+}
+function WindowedMediaGrid({items}) {
+  const ref = useRef(null);
+  const [range,setRange] = useState(null);
+  useEffect(()=>{
+    const el=ref.current;
+    if(!el)return;
+    let frame=0;
+    const measure=()=>{
+      frame=0;
+      const css=getComputedStyle(el);
+      const cols=css.gridTemplateColumns.split(" ").length || 3;
+      const gap=parseFloat(css.columnGap)||0;
+      const width=(el.clientWidth-gap*(cols-1))/cols;
+      const step=width*4/3+gap+2;
+      if(step<=0)return;
+      const top=el.getBoundingClientRect().top;
+      const rows=Math.ceil(items.length/cols);
+      const first=Math.min(rows,Math.max(0,Math.floor(-top/step)-4));
+      const last=Math.min(rows,Math.max(first,Math.ceil((window.innerHeight-top)/step)+4));
+      setRange(old=>old&&old.first===first&&old.last===last&&old.cols===cols&&Math.abs(old.step-step)<0.1?old:{first,last,cols,step});
+    };
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure)};
+    measure();
+    window.addEventListener("scroll",schedule,{passive:true});
+    window.addEventListener("resize",schedule);
+    const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(schedule):null;
+    observer?.observe(el);
+    return()=>{cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener("scroll",schedule);window.removeEventListener("resize",schedule)};
+  },[items.length]);
+  const start=range?range.first*range.cols:0;
+  const end=range?range.last*range.cols:24;
+  return <div ref={ref} className="aurora-media-grid" data-testid="media-grid" style={range?{paddingTop:range.first*range.step,paddingBottom:Math.max(0,Math.ceil(items.length/range.cols)-range.last)*range.step}:undefined}>
+    {items.slice(start,end).map(item=><MediaCard key={item.id} item={item}/>)}
+  </div>;
+}
 
 export default function Explore() {
   const { user } = useAuth();
@@ -100,6 +141,7 @@ function ExploreGrid({ viewer }) {
     paginating.current = false;
     setLoadingMore(false);
     setLoadError(null);
+    if(cacheViewer!==viewer){Object.keys(SCROLL_CACHE).forEach(k=>delete SCROLL_CACHE[k]);cacheViewer=viewer;}
     const cached = SCROLL_CACHE[cacheKey];
     if (cached && cached.items?.length) {
       setItems(cached.items);
@@ -120,7 +162,7 @@ function ExploreGrid({ viewer }) {
           offset.current = data.length;
           setItems(data);
           setHasMore(data.length === PAGE);
-          SCROLL_CACHE[cacheKey] = { items: data, hasMore: data.length === PAGE, offset: offset.current };
+          rememberGrid(cacheKey,{ items: data, hasMore: data.length === PAGE, offset: offset.current });
         })
         .catch(() => { if (!controller.signal.aborted) setLoadError("initial"); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -128,7 +170,7 @@ function ExploreGrid({ viewer }) {
     return () => controller.abort();
   }, [buildParams, cacheKey, retry, showFYP]);
   useEffect(() => {
-    const onScroll = () => { SCROLL_CACHE[cacheKey] = { ...(SCROLL_CACHE[cacheKey] || {}), scrollY: window.scrollY }; };
+    const onScroll = () => { if(SCROLL_CACHE[cacheKey]) SCROLL_CACHE[cacheKey].scrollY = window.scrollY; };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [cacheKey]);
@@ -154,7 +196,7 @@ function ExploreGrid({ viewer }) {
       const merged = [...new Map([...items, ...data].map((item) => [item.id, item])).values()];
       setItems(merged);
       setHasMore(data.length === PAGE);
-      SCROLL_CACHE[cacheKey] = { ...SCROLL_CACHE[cacheKey], items: merged, hasMore: data.length === PAGE, offset: offset.current };
+      rememberGrid(cacheKey,{ ...SCROLL_CACHE[cacheKey], items: merged, hasMore: data.length === PAGE, offset: offset.current });
     } catch {
       if (!signal.aborted) setLoadError("more");
     } finally {
@@ -316,9 +358,7 @@ function ExploreGrid({ viewer }) {
           </div>
         ) : (
           <>
-            <div className="aurora-media-grid" data-testid="media-grid">
-              {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
-            </div>
+            <WindowedMediaGrid items={items} />
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
               {loadingMore && <Loader2 className="animate-spin text-[#0066FF]" size={24} />}
               {loadError === "more" && <button type="button" className="underline" onClick={loadMore}>Retry loading more posts</button>}
