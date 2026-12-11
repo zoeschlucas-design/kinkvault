@@ -10,11 +10,11 @@ const PILLARS = [
 
 export default function About() {
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="about-page">
+    <div className="kv-about-editorial max-w-3xl mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="about-page">
       <title>About · KinkVault — a living archive of queer erotic history</title>
 
       <p className="text-[10px] font-mono uppercase tracking-[0.25em] text-[var(--kv-link)] mb-3">Explicit content · 18+ · community archive</p>
-      <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white leading-[0.95] mb-5">
+      <h1 className="kv-editorial-title font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white leading-[0.95] mb-5">
         A living archive of<br /><span className="text-[#6AA8FF]">queer erotic history</span>
       </h1>
       <p className="text-[#D4D4D8] text-base leading-relaxed mb-4">
