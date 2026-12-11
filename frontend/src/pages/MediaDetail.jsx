@@ -43,16 +43,9 @@ function MediaDetailView({ id, user }) {
   const [togglingVis, setTogglingVis] = useState(false);
   const [related, setRelated] = useState([]);
   const lastProgress = useRef(0);
-  const resumeVideo = (event) => {
-    if (!user?.id || media?.is_private) return;
-    try {const key=`kv-history:${user.id}`;if(localStorage.getItem(key+":enabled")!=="1")return;const entry=JSON.parse(localStorage.getItem(key)||"[]").find(x=>x.id===String(id));const v=event.currentTarget;if(entry?.position>0 && entry.position<v.duration-5)v.currentTime=entry.position;}catch{}
-  };
-  const saveProgress = (event, force=false) => {
-    if (!user?.id || media?.is_private || (!force && Date.now()-lastProgress.current<5000)) return;
-    const v=event.currentTarget;if(!Number.isFinite(v.duration)||v.duration<=0)return;
-    try {const key=`kv-history:${user.id}`;if(localStorage.getItem(key+":enabled")!=="1")return;const rows=JSON.parse(localStorage.getItem(key)||"[]");if(!rows.some(x=>x.id===String(id)))return;localStorage.setItem(key,JSON.stringify(rows.map(x=>x.id===String(id)?{...x,position:v.duration-v.currentTime<5?0:v.currentTime,duration:v.duration}:x)));lastProgress.current=Date.now();}catch{}
-  };
-
+  const historyState=useRef({enabled:false,entry:null});
+  const resumeVideo=event=>{const v=event.currentTarget;const entry=historyState.current.entry;if(historyState.current.enabled&&entry?.position>0&&entry.position<v.duration-5)v.currentTime=entry.position};
+  const saveProgress=(event,force=false)=>{if(!user?.id||media?.is_private||!historyState.current.enabled||(!force&&Date.now()-lastProgress.current<15000))return;const v=event.currentTarget;if(!Number.isFinite(v.duration)||v.duration<=0)return;lastProgress.current=Date.now();api.post("/me/viewing-history",{id:String(id),position:v.duration-v.currentTime<5?0:v.currentTime,duration:v.duration}).catch(()=>{})};
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -61,15 +54,8 @@ function MediaDetailView({ id, user }) {
     api.get(path, { signal }).then(({ data }) => {
       if (signal.aborted) return;
       setMedia(data);
-      if (user?.id && !data.is_private) {
-        try {
-          const key = `kv-history:${user.id}`;
-          if (localStorage.getItem(`${key}:enabled`) === "1") {
-            const old = JSON.parse(localStorage.getItem(key) || "[]");
-            localStorage.setItem(key, JSON.stringify([{...old.find(x=>x.id===String(id)), id: String(id), at: Date.now()}, ...old.filter(x=>x.id!==String(id))].slice(0,100)));
-          }
-        } catch { /* storage unavailable */ }
-      }
+      historyState.current={enabled:false,entry:null};
+      if(user?.id&&!data.is_private)api.get("/me/viewing-history",{signal}).then(({data:h})=>{if(signal.aborted||!h.enabled)return;const entry=(h.entries||[]).find(e=>e.id===String(id));historyState.current={enabled:true,entry};return api.post("/me/viewing-history",{id:String(id),position:entry?.position||0,duration:entry?.duration||0},{signal})}).catch(()=>{});
       api.get(`${path}/related`, { signal, params: { limit: 12 } })
         .then(({ data: matches }) => { if (!signal.aborted) setRelated(matches || []); })
         .catch(() => {});
