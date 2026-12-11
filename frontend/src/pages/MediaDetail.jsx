@@ -44,9 +44,13 @@ function MediaDetailView({ id, user }) {
   const [related, setRelated] = useState([]);
   const lastProgress = useRef(0);
   const historyState=useRef({enabled:false,entry:null});
-  const resumeVideo=event=>{const v=event.currentTarget;const entry=historyState.current.entry;if(historyState.current.enabled&&entry?.position>0&&entry.position<v.duration-5)v.currentTime=entry.position};
+  const historyVideo=useRef(null);
+  const historyResumed=useRef(false);
+  const applyResume=v=>{const entry=historyState.current.entry;if(!v||historyResumed.current||!historyState.current.enabled||!Number.isFinite(v.duration))return;historyResumed.current=true;if(entry?.position>0&&entry.position<v.duration-5&&v.currentTime<3)v.currentTime=entry.position};
+  const resumeVideo=event=>applyResume(event.currentTarget);
   const saveProgress=(event,force=false)=>{if(!user?.id||media?.is_private||!historyState.current.enabled||(!force&&Date.now()-lastProgress.current<15000))return;const v=event.currentTarget;if(!Number.isFinite(v.duration)||v.duration<=0)return;lastProgress.current=Date.now();api.post("/me/viewing-history",{id:String(id),position:v.duration-v.currentTime<5?0:v.currentTime,duration:v.duration}).catch(()=>{})};
   useEffect(() => {
+    historyState.current={enabled:false,entry:null};historyResumed.current=false;lastProgress.current=0;
     const controller = new AbortController();
     const { signal } = controller;
     const path = `/media/${encodeURIComponent(id)}`;
@@ -55,7 +59,7 @@ function MediaDetailView({ id, user }) {
       if (signal.aborted) return;
       setMedia(data);
       historyState.current={enabled:false,entry:null};
-      if(user?.id&&!data.is_private)api.get("/me/viewing-history",{signal}).then(({data:h})=>{if(signal.aborted||!h.enabled)return;const entry=(h.entries||[]).find(e=>e.id===String(id));historyState.current={enabled:true,entry};return api.post("/me/viewing-history",{id:String(id),position:entry?.position||0,duration:entry?.duration||0},{signal})}).catch(()=>{});
+      if(user?.id&&!data.is_private)api.get("/me/viewing-history",{signal}).then(({data:h})=>{if(signal.aborted||!h.enabled)return;const entry=(h.entries||[]).find(e=>e.id===String(id));historyState.current={enabled:true,entry};applyResume(historyVideo.current);return api.post("/me/viewing-history",{id:String(id),position:entry?.position||0,duration:entry?.duration||0},{signal})}).catch(()=>{});
       api.get(`${path}/related`, { signal, params: { limit: 12 } })
         .then(({ data: matches }) => { if (!signal.aborted) setRelated(matches || []); })
         .catch(() => {});
@@ -263,7 +267,7 @@ function MediaDetailView({ id, user }) {
               />
             </div>
           ) : media.media_type === "video" ? (
-            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay playsInline onLoadedMetadata={resumeVideo} onTimeUpdate={saveProgress} onPause={e=>saveProgress(e,true)} onEnded={e=>saveProgress(e,true)} className="w-full media-fit-detail object-contain" />
+            <video key={id} ref={historyVideo} data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay playsInline onLoadedMetadata={resumeVideo} onTimeUpdate={saveProgress} onPause={e=>saveProgress(e,true)} onEnded={e=>saveProgress(e,true)} className="w-full media-fit-detail object-contain" />
           ) : (
             <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit-detail object-contain" />
           )}
@@ -408,8 +412,6 @@ function MediaDetailView({ id, user }) {
 }
 
 function CollectionPicker({userId,mediaId}) {
-  const key="kv-collections:"+userId;
-  const read=()=>{try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
   const [rows,setRows]=useState([]);
   const [revision,setRevision]=useState(null);
   const [busy,setBusy]=useState(false);
