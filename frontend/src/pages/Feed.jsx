@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
-import api from "../lib/api";
+import { Link, useNavigate } from "react-router-dom";
+import api, { mediaSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import PostCard from "../components/PostCard";
 import { VerifiedSpotlight } from "../components/VerifiedSpotlight";
 import { PrivacyCallout, RightRail } from "../components/Layout";
-import { ArrowUpRight, BookOpen, Compass, ImagePlus, Link2, Loader2, Sparkles, Users } from "lucide-react";
+import { ArrowUpRight, ImagePlus, Link2, Loader2, Play, Bookmark } from "lucide-react";
 
 const PAGE = 8;
 const railQuery = "(min-width: 1240px)";
@@ -51,16 +51,8 @@ export default function Feed() {
   const following = !!user && selection === user.id;
   return (
     <div className="kv-home" data-testid="home-dashboard">
-      <header className="kv-home-heading kv-hero">
-        <p className="kv-overline">Queer kink &amp; fetish archive · 18+</p>
-        <h1>Welcome to the <em>vault</em></h1>
-        <p>New posts from the KinkVault community. Discover and preserve queer kink and fetish culture.</p>
-      </header>
-      <nav aria-label="Discover more" className="kv-quick-grid">
-        <Link to="/members" className="kv-quick" data-testid="dash-quick-members"><span className="kv-quick-icon"><Users size={18} aria-hidden="true" /></span>Members</Link>
-        <Link to="/explore" className="kv-quick" data-testid="dash-quick-explore"><span className="kv-quick-icon"><Compass size={18} aria-hidden="true" /></span>Explore</Link>
-        <Link to={user ? "/foryou" : "/login"} className="kv-quick" data-testid="dash-quick-foryou"><span className="kv-quick-icon"><Sparkles size={18} aria-hidden="true" /></span>For You</Link>
-        <Link to="/stories" className="kv-quick" data-testid="dash-quick-stories"><span className="kv-quick-icon"><BookOpen size={18} aria-hidden="true" /></span>Stories</Link>
+      <nav className="aurora-top-tabs" aria-label="Discover">
+        <Link to={user ? "/foryou" : "/login"}>For You</Link><Link to="/explore">Explore</Link><Link to="/members">Members</Link><Link to="/archive">Archive</Link>
       </nav>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
@@ -90,6 +82,11 @@ export default function Feed() {
 
 function FeedPosts({ following }) {
   const [items, setItems] = useState([]);
+  const [featured, setFeatured] = useState(0);
+  const nav = useNavigate();
+  const { user } = useAuth();
+  const [saved, setSaved] = useState({});
+  const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("initial");
   const [hasMore, setHasMore] = useState(true);
   const seen = useRef(new Set());
@@ -160,6 +157,25 @@ function FeedPosts({ following }) {
 
   return (
     <>
+      {(() => {
+        const picks = items.filter(p => !p.is_private && (p.thumb_url || (p.media_type !== "video" && p.url))).slice(0,8);
+        const hero = picks[featured % (picks.length || 1)];
+        if (!hero) return null;
+        const save = async () => {
+          if (!user) return nav("/login");
+          setSaving(true);
+          try { const {data} = await api.post(`/media/${hero.id}/save`); setSaved(v => ({...v,[hero.id]:data.saved})); } catch { /* retain previous state */ } finally {setSaving(false);}
+        };
+        return <>
+          <section className="aurora-feature">
+            <img src={mediaSrc(hero.thumb_url || hero.url)} alt="" decoding="async"/>
+            <div className="aurora-feature-copy"><p className="kv-overline">Featured</p><h1>{hero.title || "Discover more"}</h1><div className="aurora-feature-actions"><Link className="kv-button kv-button-primary" to={`/media/${hero.id}`}><Play size={17}/> View now</Link><button className="kv-button" disabled={saving} onClick={save}><Bookmark size={17}/>{(saved[hero.id] ?? hero.saved) ? "Saved" : "Save"}</button></div></div>
+          </section>
+          <div className="aurora-dots" aria-label="Featured items">{picks.map((p,i)=><button key={p.id} aria-label={`Featured item ${i+1}`} aria-pressed={i===featured%picks.length} onClick={()=>setFeatured(i)}/>)}</div>
+          <div className="aurora-shelf-heading"><h2>Discover more</h2><Link to="/explore">See all</Link></div>
+          <div className="aurora-shelf">{picks.map(p=><Link key={p.id} to={`/media/${p.id}`}><img src={mediaSrc(p.thumb_url || p.url)} alt="" loading="lazy" decoding="async"/><span>{p.title || "View media"}</span></Link>)}</div>
+        </>;
+      })()}
       {items.map((item) => <PostCard key={item.id} item={item} />)}
       <div ref={sentinel} className="kv-feed-end">
         {status === "more" ? <FeedSpinner label="Loading more posts" compact /> :
