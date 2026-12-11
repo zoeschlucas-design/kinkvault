@@ -624,3 +624,5 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 
 /* Skip offscreen layout/paint while retaining stable grid dimensions and navigation. */
 @supports (content-visibility:auto){.aurora-media-grid .kv-gallery-card{content-visibility:auto;contain-intrinsic-size:auto 180px}.kv-home .kv-post-card{content-visibility:auto;contain-intrinsic-size:auto 480px}}
+
+@supports(content-visibility:auto){.aurora-archive-grid>a{content-visibility:auto;contain-intrinsic-size:auto 140px}[data-testid=foryou-grid]>div{content-visibility:auto;contain-intrinsic-size:auto 220px}}
