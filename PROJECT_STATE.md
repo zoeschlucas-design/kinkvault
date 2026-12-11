@@ -664,3 +664,6 @@ aaf03ce96055603226d2d484ba221d7ff7e5acd5: generated native startup now loads AI 
 
 
 a38971a3145f24bedbcbe6127fa7e8fd567a31f6: shared job startup sweep now explicitly excludes any outstanding execution claim, in addition to ready dispatch records; removed redundant duplicate key in stale sweep. Unique source anchor checked. No tests or deployment verification. Native generated startup and other recovery paths still require audit; activation remains off.
+
+
+c4f4ac241c480614e3ca585b0c5b66f416eacceb: added read-only GitHub Actions processor startup audit workflow, prepares Mongo-only generated backend with processor flags off, lists lifecycle registrations and compiles generated server without importing it. No deployment or DB access intended. Workflow execution and results not yet verified; inspect logs before approval. Activation remains off.
