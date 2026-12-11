@@ -611,3 +611,9 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 @media(hover:hover) and (pointer:fine){.kv-gallery-card:hover :is(.kv-gallery-caption,.kv-gallery-badge,button[data-testid^="save-btn-"]){opacity:1}}
 @media(hover:none){.kv-gallery-card button[data-testid^="save-btn-"]{pointer-events:none}.kv-gallery-card:focus-within button[data-testid^="save-btn-"]{pointer-events:auto}}
 @media(max-width:767px){.kv-community .aurora-media-grid,.kv-community .aurora-archive-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.kv-community .aurora-media-grid>*{min-width:0}}
+
+/* Seven equal slots: Home, Explore, Archive, K, Uploads, Messages, More. */
+.kv-mobile-nav{grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;padding-inline:4px}
+.kv-mobile-nav .kv-nav-shortcut{min-width:0;gap:3px;font-size:clamp(8px,2.25vw,11px);padding-inline:0;white-space:nowrap}
+.kv-mobile-nav .kv-nav-shortcut>svg{width:19px;height:19px;flex-shrink:0}
+.kv-mobile-nav .kv-nav-create{justify-self:stretch}
