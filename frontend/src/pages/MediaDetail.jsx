@@ -424,11 +424,14 @@ function MediaDetailView({ id, user }) {
 function CollectionPicker({userId,mediaId}) {
   const key="kv-collections:"+userId;
   const read=()=>{try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
-  const [rows,setRows]=useState(read);
+  const [rows,setRows]=useState([]);
+  const [revision,setRevision]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const reload=async()=>{setRevision(null);try{const {data}=await api.get("/me/collections");setRows(data.rows);setRevision(data.revision);setError("")}catch{setError("Unable to load collections.")}};
   const [open,setOpen]=useState(false);
   const [name,setName]=useState("");
   const [error,setError]=useState("");
-  const write=(next)=>{try{localStorage.setItem(key,JSON.stringify(next));setRows(next);setError("");return true}catch{setError("Unable to save on this device.");return false}};
-  const create=()=>{const n=name.trim();if(!n||rows.length>=30)return;if(rows.some(c=>c.name.toLowerCase()===n.toLowerCase())){setError("Collection already exists.");return}if(write([...rows,{id:crypto.randomUUID(),name:n,items:[String(mediaId)]}]))setName("")};
-  return <div><button type="button" className="kv-button" aria-expanded={open} onClick={()=>{setRows(read());setOpen(!open)}}>Collections</button>{open&&<div className="aurora-collections"><p>Private collections on this browser only.</p>{rows.map(c=><button type="button" className="kv-button" key={c.id} aria-pressed={c.items.includes(String(mediaId))} onClick={()=>write(rows.map(x=>x.id===c.id?{...x,items:x.items.includes(String(mediaId))?x.items.filter(i=>i!==String(mediaId)):[...x.items,String(mediaId)].slice(0,200)}:x))}>{c.items.includes(String(mediaId))?"✓ ":"+ "}{c.name}</button>)}<input aria-label="New collection name" maxLength={60} value={name} onChange={e=>setName(e.target.value)} placeholder="New collection"/><button type="button" className="kv-button" disabled={!name.trim()||rows.length>=30} onClick={create}>Create and add</button>{error&&<p role="alert">{error}</p>}</div>}</div>;
+  const write=async next=>{if(busy||revision===null)return false;setBusy(true);try{const {data}=await api.put("/me/collections",{rows:next,revision});setRows(data.rows);setRevision(data.revision);setError("");return true}catch{setError("Unable to save. Close and reopen collections to refresh.");return false}finally{setBusy(false)}};
+  const create=async()=>{const n=name.trim();if(!n||rows.length>=30)return;if(rows.some(c=>c.name.toLowerCase()===n.toLowerCase())){setError("Collection already exists.");return}if(await write([...rows,{id:crypto.randomUUID(),name:n,items:[String(mediaId)]}]))setName("")};
+  return <div><button type="button" className="kv-button" aria-expanded={open} onClick={()=>{if(!open)reload();setOpen(!open)}}>Collections</button>{open&&<div className="aurora-collections"><p>Private collections synced to your account.</p>{rows.map(c=><button type="button" className="kv-button" key={c.id} disabled={busy||revision===null} aria-pressed={c.items.includes(String(mediaId))} onClick={()=>write(rows.map(x=>x.id===c.id?{...x,items:x.items.includes(String(mediaId))?x.items.filter(i=>i!==String(mediaId)):[...x.items,String(mediaId)].slice(0,200)}:x))}>{c.items.includes(String(mediaId))?"✓ ":"+ "}{c.name}</button>)}<input aria-label="New collection name" maxLength={60} value={name} onChange={e=>setName(e.target.value)} placeholder="New collection"/><button type="button" className="kv-button" disabled={busy||revision===null||!name.trim()||rows.length>=30} onClick={create}>Create and add</button>{error&&<p role="alert">{error}</p>}</div>}</div>;
 }
