@@ -57,6 +57,7 @@ export default function Feed() {
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
           {loading ? <FeedSpinner label="Loading the feed" /> : <FeedPosts key={JSON.stringify([user?.id, following])} following={following} beforePosts={<>
+            {user && <ContinueWatching key={user.id} userId={user.id}/>}
             <Composer user={user}/>
             <div className="kv-feed-heading"><h2>{following ? "Following" : "Community feed"}</h2>{user && <div role="group" aria-label="Community feed filters" className="kv-segment"><button type="button" aria-pressed={!following} onClick={()=>setSelection(null)}>All posts</button><button type="button" aria-pressed={following} onClick={()=>setSelection(user.id)}>Following</button></div>}</div>
             {!desktop && <VerifiedSpotlight/>}{!desktop && !user && <PrivacyCallout/>}
@@ -184,4 +185,20 @@ function FeedSpinner({ label, compact }) {
     <span className="sr-only">{label}</span>
     <Loader2 className="animate-spin text-[#0066FF]" size={compact ? 22 : 30} aria-hidden="true" />
   </div>;
+}
+
+function ContinueWatching({userId}) {
+  const [rows,setRows]=useState([]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    try {
+      const key="kv-history:"+userId;
+      if(localStorage.getItem(key+":enabled")!=="1")return;
+      const entries=JSON.parse(localStorage.getItem(key)||"[]").filter(e=>e.position>5 && e.duration-e.position>5).slice(0,6);
+      Promise.all(entries.map(async e=>{try{const {data}=await api.get("/media/"+encodeURIComponent(e.id),{signal:controller.signal});return data.is_private?null:{...e,media:data}}catch{return null}})).then(items=>{if(!controller.signal.aborted)setRows(items.filter(Boolean))});
+    }catch{}
+    return ()=>controller.abort();
+  },[userId]);
+  if(!rows.length)return null;
+  return <section className="aurora-continue"><div className="aurora-shelf-heading"><h2>Continue watching</h2></div><div className="aurora-shelf">{rows.map(e=><Link key={e.id} to={"/media/"+encodeURIComponent(e.id)}>{e.media.thumb_url && <img src={mediaSrc(e.media.thumb_url)} alt="" loading="lazy"/>}<span>{e.media.title||"Resume video"}</span><progress aria-label="Playback progress" max={e.duration} value={e.position}/></Link>)}</div></section>;
 }
