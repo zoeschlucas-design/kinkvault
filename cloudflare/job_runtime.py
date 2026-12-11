@@ -70,7 +70,7 @@ def _job_store_items(sync, job_id, payload):
 
 
 def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
-                  auto_retry: bool = False, resume: bool = False, carry: list = None):
+                  auto_retry: bool = False, resume: bool = False, carry: list = None, executor: str = "web"):
     # A non-expiring execution claim deliberately fails closed on process loss.
     # Recovery must verify the old executor is dead before clearing this claim.
     import uuid
@@ -78,16 +78,20 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     token = uuid.uuid4().hex
     job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1}) or {}
     role = job_reliability.processor_role(job.get("kind"))
+    if executor != "web" and executor != role:
+        return
+    query = {"job_id": job_id, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}}
+    query["dispatch_state"] = {"$ne": "ready"} if executor == "web" else "ready"
     claimed = sync.backfill_jobs.update_one(
-        {"job_id": job_id, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}},
-        {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": "web"}})
+        query,
+        {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": executor, "dispatch_state": "executing"}})
     if not claimed.modified_count:
         return
     try:
         return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
     finally:
         sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
-                                     {"$unset": {"execution_claim": "", "execution_started_at": ""}})
+                                     {"$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})
 
 
 def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
@@ -325,6 +329,23 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
         pass
     return {"ok": True, "local": metrics,
             "jobs": rows, "remote_metrics_available": False}
+
+
+def _processor_take(role):
+    """Consume a persisted dispatch record; execution claims remain authoritative."""
+    sync = sync_db()
+    job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
+        "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}})
+    if not job:
+        return False
+    worker = _job_worker(job.get("worker"))
+    if not worker or job_reliability.processor_role(job.get("kind")) != role:
+        return False
+    items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
+    params = job.get("params") or {}
+    _run_backfill(job["job_id"], items, worker, params.get("workers", 1),
+                  params.get("pace", 0), params.get("auto_retry", False), True, None, role)
+    return True
 
 
 def _job_worker(name):
