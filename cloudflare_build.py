@@ -1461,9 +1461,19 @@ export default {
             try {
               const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
               if (binding) {
-                const health = await getContainer(binding, role).fetch('https://processor.internal/api/health');
-                await health.arrayBuffer();
-                if (!health.ok) console.warn('Processor keepalive status', role, health.status);
+                const health = await getContainer(binding, role).fetch(new Request('https://processor.internal/api/internal/processor/metrics', {
+                  headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
+                }));
+                if (!health.ok) throw new Error('Processor metrics HTTP ' + health.status);
+                const sample = await health.json();
+                if (sample.role !== role) throw new Error('Processor metrics role mismatch');
+                const stored = await getContainer(env.BACKEND, 'owner-preview').fetch(
+                  new Request('https://processor.internal/api/internal/processor/metrics-report', {
+                    method: 'POST', headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN, 'Content-Type': 'application/json'},
+                    body: JSON.stringify(sample)
+                  }));
+                await stored.arrayBuffer();
+                if (!stored.ok) throw new Error('Processor metrics report HTTP ' + stored.status);
               }
             } catch (error) {
               console.warn('Processor keepalive failed', role, String(error));
