@@ -343,6 +343,18 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
             "jobs": rows, "remote_metrics_available": False}
 
 
+@api_router.post("/internal/processor/take")
+async def internal_processor_take(request: Request):
+    import os, hmac
+    secret = os.environ.get("KV_BRIDGE_TOKEN", "")
+    if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    role = os.environ.get("KV_PROCESSOR_ROLE", "web")
+    if role not in ("ai", "media"):
+        raise HTTPException(status_code=503, detail="Processor role unavailable")
+    return {"ok": True, "processed": await run_in_threadpool(_processor_take, role)}
+
+
 def _processor_take(role):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
