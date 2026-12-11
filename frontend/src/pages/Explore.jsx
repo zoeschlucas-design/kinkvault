@@ -252,7 +252,8 @@ function ExploreGrid({ viewer }) {
               options={[
                 ...(user ? [{ id: "foryou", label: "For You", icon: Sparkles, testid: "sort-foryou" }] : []),
                 { id: "recent", label: "Newest", icon: Clock, testid: "sort-recent" },
-                { id: "popular", label: "Hottest", icon: TrendingUp, testid: "sort-popular" },
+                { id: "trending", label: "Trending this week", icon: TrendingUp, testid: "sort-trending" },
+                { id: "popular", label: "All-time popular", icon: TrendingUp, testid: "sort-popular" },
               ]}
             />
           </div>
