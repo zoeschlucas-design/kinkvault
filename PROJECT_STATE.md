@@ -685,3 +685,6 @@ c1422e0: JobsPanel now displays web/AI/media resource samples, freshness, unavai
 
 
 Run 48815674938 passed full frontend build, backend compileall, Worker syntax and enabled/disabled configuration assertions; nonfatal dependency/ESLint warnings. Main gzip JS 176.28 kB. Routing regression test file verified present; 35fcbad adds six pure-rule tests to CI. Await results; these do not exercise live queue or Mongo claims. No production activation.
+
+
+Run 48817515676 routing regression step passed all six tests. 0105b7e adds generated _run_backfill concurrency test with lock-protected simulated Mongo collection, rejects web and wrong-role claims, holds first AI claim while second attempts, verifies release. No actual Mongo/Cloudflare execution tested; await CI. Activation remains off.
