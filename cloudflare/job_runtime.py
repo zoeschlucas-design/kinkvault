@@ -345,6 +345,29 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
             "jobs": rows, "remote_metrics_available": False}
 
 
+@api_router.get("/internal/processor/metrics")
+async def internal_processor_metrics(request: Request):
+    import os, hmac
+    secret = os.environ.get("KV_BRIDGE_TOKEN", "")
+    if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    role = os.environ.get("KV_PROCESSOR_ROLE", "web")
+    if role not in ("ai", "media"):
+        raise HTTPException(status_code=503, detail="Processor role unavailable")
+    metrics = {"role": role, "sampled_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        import psutil
+        process = psutil.Process()
+        metrics.update(cpu_percent=await run_in_threadpool(lambda: process.cpu_percent(interval=0.1)),
+                       memory_rss_bytes=process.memory_info().rss,
+                       system_memory_percent=psutil.virtual_memory().percent)
+    except (ImportError, OSError):
+        metrics["available"] = False
+    else:
+        metrics["available"] = True
+    return metrics
+
+
 @api_router.get("/internal/processor/pending")
 async def internal_processor_pending(request: Request):
     import os, hmac
