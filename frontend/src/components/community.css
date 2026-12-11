@@ -621,3 +621,6 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 /* Reduce mobile compositing and keep seven navigation slots equal. */
 .kv-mobile-nav{grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 @media(max-width:767px){.kv-header,.kv-mobile-nav,.kv-glass-chrome{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:#081321}.kv-mobile-nav .kv-nav-shortcut{font-size:9px}.kv-gallery-card .kv-sweep{display:none}}
+
+/* Skip offscreen layout/paint while retaining stable grid dimensions and navigation. */
+@supports (content-visibility:auto){.aurora-media-grid .kv-gallery-card{content-visibility:auto;contain-intrinsic-size:auto 180px}.kv-home .kv-post-card{content-visibility:auto;contain-intrinsic-size:auto 480px}}
