@@ -32,6 +32,7 @@ function Recommendations({ pkey }) {
   const [busy, setBusy] = useState(false);
   const [feedbackError,setFeedbackError]=useState("");
   const [filter,setFilter]=useState("all");
+  const [mix,setMix]=useState("");
   const togglePause = useCallback(() => {
     if (busy || !data) return;
     setBusy(true);
@@ -84,6 +85,7 @@ function Recommendations({ pkey }) {
       </p>
       <div className="kv-actions" aria-label="Recommendation display preferences">{[["all","All media"],["image","Photos"],["video","Videos"]].map(([k,label])=><button key={k} type="button" className="kv-button" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{label}</button>)}</div>
       {feedbackError && <p role="alert">{feedbackError}</p>}
+      {!data.paused && data.personalized && <section className="aurora-history mb-6"><h2>Your mixes</h2><p>Selections from your current KSI recommendations.</p><div className="kv-actions">{(data.interest||[]).filter(k=>data.items.some(it=>it.why?.matched?.includes(k))).slice(0,6).map(k=><button type="button" key={k} className="kv-button" aria-pressed={mix===k} onClick={()=>setMix(mix===k?"":k)}>{k} mix</button>)}{mix&&<button type="button" className="kv-button" onClick={()=>setMix("")}>All recommendations</button>}</div></section>}
       {data.interest?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-8" data-testid="foryou-interest">
           {data.interest.map((k) => (
@@ -92,7 +94,7 @@ function Recommendations({ pkey }) {
         </div>
       )}
       <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="foryou-grid">
-        {data.items.filter(it=>filter==="all"||it.media_type===filter).map((it, i) => (
+        {data.items.filter(it=>(filter==="all"||it.media_type===filter)&&(data.paused||!mix||it.why?.matched?.includes(mix))).map((it, i) => (
           <div key={it.id} className="relative mb-2 sm:mb-3 break-inside-avoid" title={it.why ? `Why: concept ${it.why.concept}, semantic ${it.why.semantic}${it.why.matched?.length ? " · " + it.why.matched.join(", ") : ""}` : ""}>
             <MediaCard item={it} index={i} />
             {!data.paused && (
