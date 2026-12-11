@@ -309,6 +309,24 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     return j
 
 
+@api_router.get("/admin/processors")
+async def admin_processors(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    """Report actual job ownership, not inferred container health."""
+    _no_store_jobs(response)
+    rows = await db.backfill_jobs.find(
+        {"status": {"$in": ["running", "retrying"]}},
+        {"_id": 0, "job_id": 1, "kind": 1, "execution_processor": 1,
+         "target_processor": 1, "updated_at": 1}).limit(100).to_list(100)
+    metrics = {"role": "web"}
+    try:
+        import psutil
+        metrics.update(cpu_percent=psutil.cpu_percent(interval=None), memory_percent=psutil.virtual_memory().percent)
+    except ImportError:
+        pass
+    return {"ok": True, "local": metrics,
+            "jobs": rows, "remote_metrics_available": False}
+
+
 def _job_worker(name):
     fn = globals().get(name or "")
     return fn if callable(fn) and str(name).endswith("_worker") else None
