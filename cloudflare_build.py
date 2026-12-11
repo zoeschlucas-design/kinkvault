@@ -1052,6 +1052,7 @@ def prepare(mongo_only=False):
         "frontend/src/components/VerifiedSpotlight.jsx",
         "frontend/src/pages/Members.jsx",
         "frontend/src/components/ArchiveParts.jsx",
+        "frontend/src/pages/Archive.jsx",
         "frontend/src/components/community.css",
         "frontend/src/lib/useFitHeight.js",
         "frontend/src/components/editorial-leather.webp",
