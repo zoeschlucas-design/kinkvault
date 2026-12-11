@@ -131,7 +131,16 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     def one(m, rnd):
         if halted():
             return
-        _JOB_SLOTS.acquire(lambda: _job_settings(sync)["max_concurrent_items"])
+        def available_slots():
+            configured = _job_settings(sync)["max_concurrent_items"]
+            try:
+                import psutil
+                if psutil.virtual_memory().percent >= 80 or psutil.cpu_percent(interval=None) >= 85:
+                    return 1
+            except Exception:
+                pass
+            return configured
+        _JOB_SLOTS.acquire(available_slots)
         try:
             ok, reason = attempt(m)
         finally:
