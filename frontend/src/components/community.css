@@ -576,3 +576,16 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-admin-redesign [role=tablist]{overflow-x:auto;max-width:100%}
 .kv-admin-redesign table{font-variant-numeric:tabular-nums}
 .kv-admin-redesign input,.kv-create-redesign input,.kv-create-redesign textarea{border-radius:10px;border-color:#28527a}
+
+.kv-admin-navigation{background:#071321;border:1px solid #244767;border-radius:14px;padding:8px}
+.kv-admin-navigation [aria-current=page]{background:linear-gradient(145deg,#007bff,#124374)}
+.kv-admin-workspace{padding:clamp(10px,2vw,22px);border:1px solid #203d5b;border-radius:16px;background:#071321}
+.kv-admin-overview [data-testid^=stat-]{background:linear-gradient(145deg,#102d4c,#081321);border-color:#28527a}
+.kv-admin-insights,.kv-admin-system{background:radial-gradient(ellipse at top right,#102844,#071321 60%)}
+.kv-admin-content,.kv-admin-members,.kv-admin-duplicates{overflow-x:auto}
+.kv-admin-upscale,.kv-admin-import,.kv-admin-ksi{border-top:3px solid #007bff}
+.kv-admin-safety{border-top:3px solid #d6a84d}
+.kv-account-settings{padding:20px;background:#071321;border:1px solid #28527a;border-radius:16px}
+.kv-account-settings label{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #244767;border-radius:12px;background:#08192d;margin:8px 0}
+.kv-account-settings input{accent-color:#007bff}
+@media(max-width:767px){.kv-admin-navigation{position:sticky;top:0;z-index:5}.kv-admin-workspace{padding:10px}}
