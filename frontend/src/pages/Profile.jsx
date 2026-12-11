@@ -312,14 +312,14 @@ function ProfileContent({ username, user, setUser }) {
       ) : (
       <div className="kv-profile-gallery">
         <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
-          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive]] : [])].map(([k, label, Ic]) => (
+          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive], ["collections", "Collections", Bookmark]] : [])].map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
               className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
               <Ic size={16} className="hidden sm:block shrink-0" /> <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
-        {tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
+        {tab === "collections" && isMe ? <PersonalCollections userId={user.id}/> : tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
         ) : tab === "posts" && postsStatus === "loading" ? (
           <div role="status" aria-label="Loading posts" className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
@@ -347,4 +347,17 @@ function PrivateHistory({userId}) {
   const toggle = () => {try{localStorage.setItem(key+":enabled",enabled?"0":"1");setEnabled(!enabled);setError("")}catch{setError("Device storage is unavailable.")}};
   const clear = () => {try{localStorage.removeItem(key);setEntries([]);setError("")}catch{setError("Unable to clear device storage.")}};
   return <section className="aurora-history"><h2>Viewing history</h2><p>Optional, stored on this browser only. Public media visits only. Not shown on your public profile. Anyone with access to this browser's storage could read it.</p><div className="kv-actions"><button type="button" className="kv-button" onClick={toggle}>{enabled?"Turn off history":"Enable history"}</button><button type="button" className="kv-button" onClick={clear}>Clear history</button></div>{error && <p role="alert">{error}</p>}{entries.length===0?<p>No recorded visits.</p>:<div>{entries.map(e=><Link className="kv-button" key={e.id} to={"/media/"+encodeURIComponent(e.id)}>Open media · {new Date(e.at).toLocaleString()}</Link>)}</div>}</section>;
+}
+
+function PersonalCollections({userId}) {
+  const key="kv-collections:"+userId;
+  const [rows,setRows]=useState(()=>{try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}});
+  const [selected,setSelected]=useState(null);
+  const [items,setItems]=useState([]);
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(false);
+  const active=rows.find(c=>c.id===selected);
+  useEffect(()=>{setItems([]);if(!active)return;const controller=new AbortController();setLoading(true);(async()=>{const result=[];for(let i=0;i<active.items.length;i+=6){if(controller.signal.aborted)return;const batch=await Promise.all(active.items.slice(i,i+6).map(async id=>{try{const {data}=await api.get("/media/"+encodeURIComponent(id),{signal:controller.signal});return data.is_private?null:data}catch{return null}}));result.push(...batch.filter(Boolean));if(!controller.signal.aborted)setItems([...result])}if(!controller.signal.aborted)setLoading(false)})();return ()=>controller.abort()},[active]);
+  const write=next=>{try{localStorage.setItem(key,JSON.stringify(next));setRows(next);setError("")}catch{setError("Unable to save changes.")}};
+  return <section className="aurora-collections"><h2>Personal collections</h2><p>Only shown to you here. Stored on this browser, not synced; anyone with browser storage access could read them.</p>{rows.length===0&&<p>Create a collection from any public media page.</p>}<div className="kv-actions">{rows.map(c=><button type="button" className="kv-button" aria-pressed={selected===c.id} key={c.id} onClick={()=>setSelected(c.id)}>{c.name} ({c.items.length})</button>)}</div>{active&&<><h3>{active.name}</h3><button type="button" className="kv-button" onClick={()=>{if(window.confirm("Delete this collection?")){write(rows.filter(c=>c.id!==active.id));setSelected(null)}}}>Delete collection</button>{loading&&<p role="status">Loading collection…</p>}<div className="aurora-media-grid">{items.map((item,i)=><div key={item.id}><MediaCard item={item} index={i}/><button type="button" className="kv-button" onClick={()=>write(rows.map(c=>c.id===active.id?{...c,items:c.items.filter(id=>id!==String(item.id))}:c))}>Remove</button></div>)}</div></>}{error&&<p role="alert">{error}</p>}</section>;
 }
