@@ -12,12 +12,15 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Prepare and inspect generated backend without deployment
         env:
           KV_PROVISION_PROCESSORS: '0'
@@ -41,4 +44,29 @@ jobs:
                       print(f"Lifespan configuration at line {node.lineno}")
           compile(tree, str(source), "exec")
           print("Generated backend syntax check passed")
+          PY
+      - name: Full production build without deployment
+        env:
+          KV_PROVISION_PROCESSORS: '0'
+          KV_ATTACH_PROCESSOR_CONSUMERS: '0'
+          KV_DISTRIBUTED_JOBS: '0'
+        run: python cloudflare_build.py
+      - name: Check opt-in processor configuration
+        run: |
+          python - <<'PY'
+          import os
+          import cloudflare_build as b
+          for enabled in ("0", "1"):
+              os.environ.update(KV_PROVISION_PROCESSORS=enabled,
+                                KV_ATTACH_PROCESSOR_CONSUMERS=enabled,
+                                KV_DISTRIBUTED_JOBS=enabled,
+                                KV_STARTUP_AUDIT_APPROVED=enabled)
+              config = b.config()
+              names = {x["name"] for x in config["durable_objects"]["bindings"]}
+              assert ("AI_BACKEND" in names) == (enabled == "1")
+              assert ("MEDIA_BACKEND" in names) == (enabled == "1")
+              queues = {x["queue"] for x in config.get("queues", {}).get("consumers", [])}
+              assert ("kinkvault-ai-jobs" in queues) == (enabled == "1")
+              assert ("kinkvault-media-jobs" in queues) == (enabled == "1")
+          print("Processor configuration checks passed")
           PY
