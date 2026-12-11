@@ -40,9 +40,10 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!user) { setUnread(0); return; }
     let alive = true;
-    const poll = () => api.get("/notifications/unread-count").then(({ data }) => alive && setUnread(data.count || 0)).catch(() => {});
+    let pending = false;
+    const poll = async () => { if (!alive || document.hidden || pending) return; pending = true; try { const {data} = await api.get("/notifications/unread-count"); if (alive) setUnread(data.count || 0); } catch {} finally { pending = false; } };
     poll();
-    const t = setInterval(poll, 20000);
+    const t = setInterval(poll, 45000);
     return () => { alive = false; clearInterval(t); };
   }, [user]);
 
