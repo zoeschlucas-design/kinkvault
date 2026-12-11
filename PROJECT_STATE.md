@@ -667,3 +667,6 @@ a38971a3145f24bedbcbe6127fa7e8fd567a31f6: shared job startup sweep now explicitl
 
 
 c4f4ac241c480614e3ca585b0c5b66f416eacceb: added read-only GitHub Actions processor startup audit workflow, prepares Mongo-only generated backend with processor flags off, lists lifecycle registrations and compiles generated server without importing it. No deployment or DB access intended. Workflow execution and results not yet verified; inspect logs before approval. Activation remains off.
+
+
+Startup audit run 48814994075 passed generated Mongo backend compilation at c4f4ac2; identified seven startup handlers. Subsequent 94e4c1d and 4eb9309 guard feed index creation and remote import recovery/media loops to web role; e77473a adds guarded generated KSI keyword warmup patch. Vision and scene settings remain role-local. New changes require generated audit rerun and runtime verification; no activation approval or deployment verification. Next verify audit and native startup behavior before remote metrics.
