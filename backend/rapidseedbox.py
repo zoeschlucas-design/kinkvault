@@ -43,13 +43,19 @@ def connection(config=None):
     else:
         client.load_host_keys(os.environ["RAPIDSEEDBOX_KNOWN_HOSTS"])
     client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    sock = None
     try:
-        client.connect(config["host"] if config else os.environ["RAPIDSEEDBOX_HOST"], port=int(config["port"] if config else os.environ.get("RAPIDSEEDBOX_PORT","22")), username=config["username"] if config else os.environ["RAPIDSEEDBOX_USER"], password=config["password"] if config else os.environ["RAPIDSEEDBOX_PASSWORD"], look_for_keys=False, allow_agent=False, timeout=15, banner_timeout=15, auth_timeout=15)
+        if config:
+            import socket
+            sock = socket.create_connection((public_endpoint(config["host"], config["port"]), int(config["port"])), timeout=15)
+        client.connect(config["host"] if config else os.environ["RAPIDSEEDBOX_HOST"], port=int(config["port"] if config else os.environ.get("RAPIDSEEDBOX_PORT","22")), username=config["username"] if config else os.environ["RAPIDSEEDBOX_USER"], password=config["password"] if config else os.environ["RAPIDSEEDBOX_PASSWORD"], sock=sock, look_for_keys=False, allow_agent=False, timeout=15, banner_timeout=15, auth_timeout=15)
         with client.open_sftp() as sftp:
             sftp.get_channel().settimeout(60)
             yield sftp
     finally:
         client.close()
+        if sock:
+            sock.close()
 
 def resolve(sftp, relative):
     root = sftp.normalize((settings() or {}).get("root",os.environ.get("RAPIDSEEDBOX_ROOT",".")))
@@ -136,16 +142,36 @@ def download_file(item,tmpdir,progress=None):
                 raise
             time.sleep(2**attempt)
 
-def test_connection(config):
+def public_endpoint(host, port):
     import socket, ipaddress
-    host = config["host"]
-    if not host.lower().endswith(".rapidseedbox.com"):
-        raise ValueError("Use your RapidSeedbox hostname")
-    if not 1 <= int(config["port"]) <= 65535:
+    port = int(port)
+    if not 1 <= port <= 65535:
         raise ValueError("Invalid port")
-    for info in socket.getaddrinfo(host, int(config["port"]), type=socket.SOCK_STREAM):
-        if not ipaddress.ip_address(info[4][0]).is_global:
-            raise ValueError("Non-public address rejected")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not host.lower().endswith(".rapidseedbox.com"):
+            raise ValueError("Use a public IP or RapidSeedbox hostname")
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not addresses or any(not ipaddress.ip_address(x[4][0]).is_global for x in addresses):
+        raise ValueError("Non-public address rejected")
+    return addresses[0][4][0]
+
+def discover_host_key(host, port):
+    import socket, paramiko, base64
+    ip = public_endpoint(host, port)
+    with socket.create_connection((ip, int(port)), timeout=10) as sock:
+        transport = paramiko.Transport(sock)
+        try:
+            transport.start_client(timeout=10)
+            key = transport.get_remote_server_key()
+            return {"host_key":key.get_name()+" "+key.get_base64(),
+                    "fingerprint":"SHA256:"+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")}
+        finally:
+            transport.close()
+
+def test_connection(config):
+    public_endpoint(config["host"], config["port"])
     with connection(config) as sftp:
         root = sftp.normalize(config["root"])
         if not stat.S_ISDIR(sftp.stat(root).st_mode):
