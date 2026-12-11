@@ -354,11 +354,15 @@ async def internal_processor_pending(request: Request):
     if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
         raise HTTPException(status_code=403, detail="Forbidden")
     roles = []
+    active_roles = []
     for role in ("ai", "media"):
         if await db.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
                 "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, {"_id": 1}):
             roles.append(role)
-    return {"roles": roles}
+        if await db.backfill_jobs.find_one({"execution_processor": role, "execution_claim": {"$exists": True},
+                "updated_at": {"$gte": datetime.now(timezone.utc) - timedelta(minutes=10)}}, {"_id": 1}):
+            active_roles.append(role)
+    return {"roles": roles, "active_roles": active_roles}
 
 
 @api_router.post("/internal/processor/take")
