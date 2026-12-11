@@ -37,5 +37,80 @@ class ProcessorRoutingTests(unittest.TestCase):
         self.assertFalse(rules.is_stale(dict(job, status="done"), now))
 
 
+class ExecutionClaimTests(unittest.TestCase):
+    def test_competing_executors(self):
+        import ast
+        import threading
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import os
+
+        # Extract the actual generated function, avoiding application startup.
+        source = Path(".cloud-native/backend/server.py").read_text()
+        tree = ast.parse(source)
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_backfill")
+        lock = threading.Lock()
+        entered = threading.Event()
+        release = threading.Event()
+        calls = []
+        row = {"job_id": "test", "kind": "ai", "status": "running", "dispatch_state": "ready"}
+
+        class Collection:
+            def find_one(self, query, projection=None):
+                with lock:
+                    return dict(row)
+
+            def update_one(self, query, update):
+                with lock:
+                    for key, expected in query.items():
+                        actual = row.get(key)
+                        if isinstance(expected, dict):
+                            if "$exists" in expected and (key in row) != expected["$exists"]:
+                                return SimpleNamespace(modified_count=0)
+                            if "$in" in expected and actual not in expected["$in"]:
+                                return SimpleNamespace(modified_count=0)
+                            if "$ne" in expected and actual == expected["$ne"]:
+                                return SimpleNamespace(modified_count=0)
+                        elif actual != expected:
+                            return SimpleNamespace(modified_count=0)
+                    row.update(update.get("$set", {}))
+                    for key in update.get("$unset", {}):
+                        row.pop(key, None)
+                    return SimpleNamespace(modified_count=1)
+
+        def execute(*args):
+            calls.append(args[0])
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("Test timed out")
+
+        namespace = {"sync_db": lambda: SimpleNamespace(backfill_jobs=Collection()),
+                     "job_reliability": rules, "datetime": datetime, "timezone": timezone,
+                     "_run_backfill_claimed": execute}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated claim>", "exec"), namespace)
+        run = namespace["_run_backfill"]
+        worker = lambda item: True
+        with patch.dict(os.environ, {"KV_DISTRIBUTED_JOBS": "0"}):
+            run("test", [], worker, executor="web")
+            run("test", [], worker, executor="media")
+            self.assertEqual(calls, [])
+            first = threading.Thread(target=run, args=("test", [], worker), kwargs={"executor": "ai"})
+            first.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                second = threading.Thread(target=run, args=("test", [], worker), kwargs={"executor": "ai"})
+                second.start()
+                second.join(3)
+                self.assertFalse(second.is_alive())
+                self.assertEqual(calls, ["test"])
+                self.assertIn("execution_claim", row)
+            finally:
+                release.set()
+                first.join(5)
+            self.assertFalse(first.is_alive())
+            self.assertNotIn("execution_claim", row)
+
+
 if __name__ == "__main__":
     unittest.main()
