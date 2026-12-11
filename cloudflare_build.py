@@ -1555,6 +1555,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.fast_feed_runtime import install_fast_feed
 
         install_fast_feed(ROOT, OUT)
+        # Keyword warming is shared maintenance, not processor initialization.
+        replace_once(OUT / "backend/server.py",
+            "async def _ksi_warm_keywords():\n",
+            "async def _ksi_warm_keywords():\n    import os\n    if os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':\n        return\n")
 
         from cloudflare.media_cache import install_media_cache
 
