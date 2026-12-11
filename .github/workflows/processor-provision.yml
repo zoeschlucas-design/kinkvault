@@ -34,6 +34,8 @@ jobs:
           import json
           c=json.load(open('.cloud-native/wrangler.json'))
           assert c['name']=='kinkvault-cloud-preview'
+          assert [m['tag'] for m in c['migrations']] == ['v1','v2-processors']
+          assert {x['class_name'] for x in c['containers']} == {'Backend','AIBackend','MediaBackend'}
           assert {'AI_BACKEND','MEDIA_BACKEND'} <= {x['name'] for x in c['durable_objects']['bindings']}
           assert not {'kinkvault-ai-jobs','kinkvault-media-jobs'} & {x['queue'] for x in c['queues']['consumers']}
           PY
@@ -45,6 +47,6 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx wrangler deploy --keep-vars --message "Processor provisioning only"
+          npx wrangler deploy --keep-vars --message "Permanent processor migration repair"
       - name: Check public health
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
