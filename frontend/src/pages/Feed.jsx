@@ -76,6 +76,22 @@ export default function Feed() {
 function FeedPosts({ following, beforePosts }) {
   const [items, setItems] = useState([]);
   const [featured, setFeatured] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+  const [interacting, setInteracting] = useState(false);
+  const touchStart = useRef(null);
+  const picks = items.filter(p => !p.is_private && (p.thumb_url || (p.media_type !== "video" && p.url))).slice(0,8);
+  const count = picks.length;
+  const advance = direction => setFeatured(i => (i + direction + count) % Math.max(count,1));
+  useEffect(() => {
+    if (count < 2 || carouselPaused || interacting || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setTimeout(() => {
+      if (!document.hidden) setFeatured(i => (i + 1) % count);
+      else setFeatured(i => i);
+    }, 6500);
+    const resume = () => { if (!document.hidden) setFeatured(i => (i + 1) % count); };
+    document.addEventListener("visibilitychange", resume);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
+  }, [count, featured, carouselPaused, interacting]);
   const nav = useNavigate();
   const { user } = useAuth();
   const [saved, setSaved] = useState({});
@@ -151,7 +167,6 @@ function FeedPosts({ following, beforePosts }) {
   return (
     <>
       {(() => {
-        const picks = items.filter(p => !p.is_private && (p.thumb_url || (p.media_type !== "video" && p.url))).slice(0,8);
         const hero = picks[featured % (picks.length || 1)];
         if (!hero) return null;
         const save = async () => {
@@ -160,11 +175,18 @@ function FeedPosts({ following, beforePosts }) {
           try { const {data} = await api.post(`/media/${hero.id}/save`); setSaved(v => ({...v,[hero.id]:data.saved})); } catch { /* retain previous state */ } finally {setSaving(false);}
         };
         return <>
-          <section className="aurora-feature aurora-featured">
+          <section className="aurora-feature aurora-featured" aria-label="Featured carousel" style={{touchAction:"pan-y"}}
+            onMouseEnter={()=>setInteracting(true)} onMouseLeave={()=>setInteracting(false)}
+            onFocusCapture={()=>setInteracting(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setInteracting(false)}}
+            onTouchStart={e=>{const t=e.touches[0];touchStart.current={x:t.clientX,y:t.clientY};setInteracting(true)}}
+            onTouchCancel={()=>{touchStart.current=null;setInteracting(false)}}
+            onTouchEnd={e=>{const start=touchStart.current,t=e.changedTouches[0];touchStart.current=null;setInteracting(false);if(start&&t){const dx=t.clientX-start.x,dy=t.clientY-start.y;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.4)advance(dx<0?1:-1)}}}
+            onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();advance(e.key==="ArrowRight"?1:-1)}}}>
             <img src={mediaSrc(hero.thumb_url || hero.url)} alt="" decoding="async"/>
             <div className="aurora-feature-copy"><p className="kv-overline">Featured</p><h1>{hero.title || "Discover more"}</h1>{(hero.ai_caption || hero.description) && <p className="aurora-feature-description">{hero.ai_caption || hero.description}</p>}<div className="aurora-feature-actions"><Link className="kv-button kv-button-primary" to={`/media/${hero.id}`}><Play size={17}/> {hero.media_type==="video"?"Watch now":"View now"}</Link><button className="kv-button" disabled={saving} onClick={save}><Bookmark size={17}/>{(saved[hero.id] ?? hero.saved) ? "Saved" : "Save"}</button></div></div>
           </section>
           <div className="aurora-dots" aria-label="Featured items">{picks.map((p,i)=><button key={p.id} aria-label={`Featured item ${i+1}`} aria-pressed={i===featured%picks.length} onClick={()=>setFeatured(i)}/>)}</div>
+          <div className="flex justify-center gap-4 text-xs mb-3"><button type="button" aria-label="Previous featured item" onClick={()=>advance(-1)}>‹ Previous</button><button type="button" aria-pressed={carouselPaused} onClick={()=>setCarouselPaused(v=>!v)}>{carouselPaused?"Play":"Pause"}</button><button type="button" aria-label="Next featured item" onClick={()=>advance(1)}>Next ›</button></div>
           <div className="aurora-shelf-heading"><h2>Featured picks</h2><div className="flex gap-3"><button type="button" onClick={()=>setFeatured(i=>(i+1+Math.floor(Math.random()*Math.max(1,picks.length-1)))%picks.length)}>Shuffle</button><Link to="/explore">See all</Link></div></div>
           <div className="aurora-shelf">{picks.map(p=><Link key={p.id} to={`/media/${p.id}`}><img src={mediaSrc(p.thumb_url || p.url)} alt="" loading="lazy" decoding="async"/><span>{p.title || "View media"}</span></Link>)}</div>
         </>;
