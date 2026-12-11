@@ -1232,7 +1232,13 @@ async def put_experimental_display(req: ExperimentalDisplayReq, admin: dict = De
 
 """ + anchor)
     # Recent popularity: preserve existing visibility filters and cap the time window.
-    replace_once(native_backend, '    if sort == "popular":', '    if sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":')
+    # Native snapshots differ; only enable trending when the exact ranking block is unique.
+    trending_source = native_backend.read_text(encoding="utf-8")
+    trending_anchor = '    if sort == "popular":\n        sort_field = [("featured", -1), ("likes_count", -1)]'
+    if trending_source.count(trending_anchor) == 1:
+        replace_once(native_backend, trending_anchor, '    if sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":\n        sort_field = [("featured", -1), ("likes_count", -1)]')
+    else:
+        print("Trending ranking patch skipped: native ranking block differs; existing ranking retained.")
     admin_text = admin_text.replace('<ThemeEditor />', '<ThemeEditor /><ExperimentalDisplayControl />')
     admin_text += """
 function ExperimentalDisplayControl() {
