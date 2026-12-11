@@ -62,7 +62,7 @@ function Recommendations({ pkey }) {
   useEffect(() => {
     const el = sentinel.current;
     if (!el) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && loadMore(), { rootMargin: "800px" });
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && loadMore(), { rootMargin: "400px" });
     io.observe(el);
     return () => io.disconnect();
   }, [loadMore]);
