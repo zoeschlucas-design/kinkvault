@@ -42,9 +42,10 @@ function Recommendations({ pkey }) {
       .catch(() => setFeedbackError("Could not update personalization. Try again."))
       .finally(() => setBusy(false));
   }, [busy, data, pkey]);
+  const [hiddenIds,setHiddenIds]=useState([]);
   const showLess = useCallback((id) => {
     setFeedbackError("");
-    api.post("/ksi/less", { media_id: id }).then(()=>setData(d=>({...d,items:d.items.filter(x=>x.id!==id)}))).catch(()=>setFeedbackError("Could not save feedback. Try again."));
+    api.post("/ksi/less", { media_id: id }).then(()=>setHiddenIds(ids=>ids.includes(id)?ids:[...ids,id])).catch(()=>setFeedbackError("Could not save feedback. Try again."));
   }, []);
   const sentinel = useRef(null);
   const loadMore = useCallback(() => {
@@ -94,7 +95,7 @@ function Recommendations({ pkey }) {
         </div>
       )}
       <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="foryou-grid">
-        {data.items.filter(it=>(filter==="all"||it.media_type===filter)&&(data.paused||!mix||it.why?.matched?.includes(mix))).map((it, i) => (
+        {data.items.filter(it=>!hiddenIds.includes(it.id)&&(filter==="all"||it.media_type===filter)&&(data.paused||!mix||it.why?.matched?.includes(mix))).map((it, i) => (
           <div key={it.id} className="relative mb-2 sm:mb-3 break-inside-avoid" title={it.why ? `Why: concept ${it.why.concept}, semantic ${it.why.semantic}${it.why.matched?.length ? " · " + it.why.matched.join(", ") : ""}` : ""}>
             <MediaCard item={it} index={i} />
             {!data.paused && (
