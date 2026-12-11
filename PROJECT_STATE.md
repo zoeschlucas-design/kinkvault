@@ -539,3 +539,6 @@ RapidSeedbox SFTP adapter, private import UI, admin-only route/navigation and na
 
 ## Remote import performance (Dec 11)
 - 3fda9b0: persist media processing state on insert and run existing image/video pipeline in a separate bounded background worker with retries. Transfer completion no longer waits for media processing. Owner approved interrupting active import for deployment. No tests run; deployment unverified. Direct R2 streaming, separate KSI queue, adaptive concurrency and detailed UI progress remain pending. Existing interrupted-job recovery retained; prior imported media without processing state is not automatically backfilled.
+
+## Remote import bulk publication (Dec 11)
+- ed9b952 / 3ff3a36: new imports public, private checkbox absent. f06ea42: admin-only count and bulk publish for own non-hidden, non-deleted RapidSeedbox videos. UI confirms count before POST. KSI reindex not implemented; no tests or deployment verification. No database mutation performed by development session.
