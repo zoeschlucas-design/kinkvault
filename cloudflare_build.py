@@ -1445,6 +1445,23 @@ export default {
     } catch (error) {
       console.warn('Backend warm probe failed:', String(error));
     }
+    if (env.AI_JOBS && env.MEDIA_JOBS && env.KV_BRIDGE_TOKEN) {
+      try {
+        const response = await getContainer(env.BACKEND, 'owner-preview').fetch(
+          new Request('https://processor.internal/api/internal/processor/pending', {
+            headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
+          }));
+        if (!response.ok) throw new Error('Pending jobs HTTP ' + response.status);
+        const pending = await response.json();
+        for (const role of ['ai', 'media']) {
+          if (Array.isArray(pending.roles) && pending.roles.includes(role)) {
+            await (role === 'ai' ? env.AI_JOBS : env.MEDIA_JOBS).send({role});
+          }
+        }
+      } catch (error) {
+        console.warn('Processor notification sweep failed', String(error));
+      }
+    }
     if (typeof original.scheduled === 'function') {
       return original.scheduled.call(original, event, env, ctx);
     }
