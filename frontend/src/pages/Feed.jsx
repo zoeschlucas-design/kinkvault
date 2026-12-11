@@ -56,19 +56,11 @@ export default function Feed() {
       </nav>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
-          {loading ? <div aria-hidden="true" style={{ visibility: "hidden" }}><Composer user={null} /></div> : <Composer user={user} />}
-          <div className="kv-feed-heading">
-            <h2>{!user ? "Community feed" : following ? "From people you follow" : "Curated for you"}</h2>
-            {user && (
-              <div role="group" aria-label="Community feed filters" className="kv-segment">
-                <button type="button" aria-pressed={!following} onClick={() => setSelection(null)}>All posts</button>
-                <button type="button" aria-pressed={following} onClick={() => setSelection(user.id)}>Following</button>
-              </div>
-            )}
-          </div>
-          {!desktop && <VerifiedSpotlight />}
-          {!desktop && !user && <PrivacyCallout />}
-          {loading ? <FeedSpinner label="Loading the feed" /> : <FeedPosts key={JSON.stringify([user?.id, following])} following={following} />}
+          {loading ? <FeedSpinner label="Loading the feed" /> : <FeedPosts key={JSON.stringify([user?.id, following])} following={following} beforePosts={<>
+            <Composer user={user}/>
+            <div className="kv-feed-heading"><h2>{following ? "Following" : "Community feed"}</h2>{user && <div role="group" aria-label="Community feed filters" className="kv-segment"><button type="button" aria-pressed={!following} onClick={()=>setSelection(null)}>All posts</button><button type="button" aria-pressed={following} onClick={()=>setSelection(user.id)}>Following</button></div>}</div>
+            {!desktop && <VerifiedSpotlight/>}{!desktop && !user && <PrivacyCallout/>}
+          </>}/>}
         </div>
         {desktop && <aside className="kv-home-rail" aria-label="Community discovery">
           <PrivacyCallout />
@@ -80,7 +72,7 @@ export default function Feed() {
   );
 }
 
-function FeedPosts({ following }) {
+function FeedPosts({ following, beforePosts }) {
   const [items, setItems] = useState([]);
   const [featured, setFeatured] = useState(0);
   const nav = useNavigate();
@@ -147,12 +139,12 @@ function FeedPosts({ following }) {
     </section>
   );
   if (!items.length) return (
-    <section className="kv-state">
+    <>{beforePosts}<section className="kv-state">
       <h3>{following ? "No posts from accounts you follow yet" : "No posts to show yet"}</h3>
       <Link to={following ? "/members" : "/explore"} className="kv-button mt-4">
         {following ? "Find members to follow" : "Explore the archive"} <ArrowUpRight size={16} />
       </Link>
-    </section>
+    </section></>
   );
 
   return (
@@ -172,10 +164,11 @@ function FeedPosts({ following }) {
             <div className="aurora-feature-copy"><p className="kv-overline">Featured</p><h1>{hero.title || "Discover more"}</h1><div className="aurora-feature-actions"><Link className="kv-button kv-button-primary" to={`/media/${hero.id}`}><Play size={17}/> View now</Link><button className="kv-button" disabled={saving} onClick={save}><Bookmark size={17}/>{(saved[hero.id] ?? hero.saved) ? "Saved" : "Save"}</button></div></div>
           </section>
           <div className="aurora-dots" aria-label="Featured items">{picks.map((p,i)=><button key={p.id} aria-label={`Featured item ${i+1}`} aria-pressed={i===featured%picks.length} onClick={()=>setFeatured(i)}/>)}</div>
-          <div className="aurora-shelf-heading"><h2>Discover more</h2><Link to="/explore">See all</Link></div>
+          <div className="aurora-shelf-heading"><h2>Discover more</h2><div className="flex gap-3"><button type="button" onClick={()=>setFeatured(i=>(i+1+Math.floor(Math.random()*Math.max(1,picks.length-1)))%picks.length)}>Shuffle</button><Link to="/explore">See all</Link></div></div>
           <div className="aurora-shelf">{picks.map(p=><Link key={p.id} to={`/media/${p.id}`}><img src={mediaSrc(p.thumb_url || p.url)} alt="" loading="lazy" decoding="async"/><span>{p.title || "View media"}</span></Link>)}</div>
         </>;
       })()}
+      {beforePosts}
       {items.map((item) => <PostCard key={item.id} item={item} />)}
       <div ref={sentinel} className="kv-feed-end">
         {status === "more" ? <FeedSpinner label="Loading more posts" compact /> :
