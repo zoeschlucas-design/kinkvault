@@ -661,3 +661,6 @@ ae9649c8bbcf79e91fd32c00ef675109c2b48f5d, ea931767e2f5636267b77ea24fe73ef5c602a2
 
 
 aaf03ce96055603226d2d484ba221d7ff7e5acd5: generated native startup now loads AI overrides and initializes storage for non-web roles before returning, retaining web-only maintenance guard. Both processor roles load overrides because media jobs may use AI configuration. Unique source anchor verified; generated build, runtime initialization compatibility, other startup hooks and deployment not verified. Activation flags remain off. Next audit remaining hooks and ensure web recovery preserves remote claims.
+
+
+a38971a3145f24bedbcbe6127fa7e8fd567a31f6: shared job startup sweep now explicitly excludes any outstanding execution claim, in addition to ready dispatch records; removed redundant duplicate key in stale sweep. Unique source anchor checked. No tests or deployment verification. Native generated startup and other recovery paths still require audit; activation remains off.
