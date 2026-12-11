@@ -80,7 +80,7 @@ export default function SeedrImport() {
 
   if (configured === false) {
     return (
-      <div className="max-w-2xl mx-auto px-5 py-12" data-testid="seedr-not-configured">
+      <div className="kv-create-redesign max-w-2xl mx-auto px-5 py-12" data-testid="seedr-not-configured">
         <h1 className="font-heading text-2xl text-white flex items-center gap-2"><Cloud size={22} className="text-[var(--kv-link)]" /> Seedr import</h1>
         <p className="text-[#A1A1AA] mt-3">Connect your Seedr account first. An admin can add the Seedr email &amp; password under <Link to="/admin" className="text-[var(--kv-link)] hover:underline">Admin</Link>, then this page will let you pull files straight into the archive.</p>
       </div>
@@ -91,7 +91,7 @@ export default function SeedrImport() {
   const pct = job && job.total ? Math.round((done / job.total) * 100) : 0;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="seedr-import-page">
+    <div className="kv-create-redesign max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="seedr-import-page">
       <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[var(--kv-link)]" /> Seedr import</h1>
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your Seedr cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
