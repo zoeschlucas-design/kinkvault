@@ -76,7 +76,7 @@ export default function MediaCarousel({
             const near = Math.abs(idx - i) <= 1;
             return (
               <div key={a.storage_path || a.url || idx} className={`w-full h-full shrink-0 flex items-center justify-center ${onImageClick ? "cursor-pointer" : ""}`} onClick={onImageClick} data-testid={`${testid}-slide-${idx}`}>
-                {a.media_type === "video" ? (
+                {compact && (!near || a.media_type === "video") ? (near && a.thumb_url ? <img src={mediaSrc(a.thumb_url)} alt="" loading="lazy" decoding="async" className="w-full h-full object-contain" draggable={false}/> : null) : a.media_type === "video" ? (
                   near ? (
                     <video
                       src={mediaSrc(a.url)}
@@ -93,7 +93,7 @@ export default function MediaCarousel({
                   <img
                     src={mediaSrc(compact ? (a.thumb_url || a.url) : a.url)}
                     alt={`${idx + 1} of ${n}`}
-                    loading={near ? "eager" : "lazy"}
+                    loading={compact ? "lazy" : near ? "eager" : "lazy"}
                     decoding="async"
                     draggable={false}
                     onLoad={idx === 0 ? (e) => onFirstLoad(e.target.naturalWidth, e.target.naturalHeight) : undefined}
