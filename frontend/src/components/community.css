@@ -457,3 +457,17 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-rail-panel,.kv-post-card,.kv-composer{border-color:#24527b;background:#08192D}
 @media(min-width:480px){.aurora-media-grid,.aurora-archive-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:1100px){.aurora-media-grid,.aurora-archive-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+.aurora-categories{margin:20px 0}
+.aurora-categories h2{font-size:1.25rem;font-weight:750;margin-bottom:12px}
+.aurora-categories>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.aurora-categories a,.aurora-archive-stats>div{display:flex;flex-direction:column;gap:6px;padding:14px 10px;border:1px solid #24527b;border-radius:14px;background:radial-gradient(ellipse at top right,#10365b,#071524 75%);min-width:0}
+.aurora-categories a:hover{border-color:#00C8F4}
+.aurora-categories svg{color:#00C8F4}
+.aurora-categories strong{overflow-wrap:anywhere;font-size:14px}
+.aurora-categories small,.aurora-archive-stats small{color:#a7bbd1;font-size:11px}
+.aurora-archive-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:20px}
+.aurora-archive-stats strong{font-size:clamp(17px,4vw,30px);font-variant-numeric:tabular-nums}
+.aurora-media-detail [data-testid=detail-title]{font-weight:800}
+.aurora-media-detail [data-testid=back-btn]{text-transform:none;letter-spacing:0;font-family:inherit;font-size:14px}
+@media(min-width:768px){.aurora-categories>div{grid-template-columns:repeat(6,minmax(0,1fr))}}
