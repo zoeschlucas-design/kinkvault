@@ -22,7 +22,7 @@ export default function AgeGate({ onConfirm }) {
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-[#0A1020]"
     >
       <div aria-hidden="true" className="absolute inset-0 pointer-events-none" style={{ background: "var(--kv-aurora)" }} />
-      <div className="kv-auth-panel relative p-8 sm:p-12 max-w-lg w-full text-center fade-up">
+      <div className="kv-age-panel kv-auth-panel relative p-8 sm:p-12 max-w-lg w-full text-center fade-up">
         <div className="kv-overline mb-4">EXPLICIT CONTENT · 18+</div>
         <h1 className="kv-display text-5xl sm:text-6xl text-[#EEF3FC] mb-4 break-words">
           Age Verification
