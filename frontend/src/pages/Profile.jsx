@@ -312,14 +312,14 @@ function ProfileContent({ username, user, setUser }) {
       ) : (
       <div className="kv-profile-gallery">
         <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
-          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive], ["collections", "Collections", Bookmark], ["achievements", "Achievements", Grid3x3]] : [])].map(([k, label, Ic]) => (
+          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive], ["collections", "Collections", Bookmark], ["achievements", "Achievements", Grid3x3], ["recap", "Recap", Archive], ["preferences", "Settings", Grid3x3]] : [])].map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
               className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
               <Ic size={16} className="hidden sm:block shrink-0" /> <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
-        {tab === "achievements" && isMe ? <MemberMilestones count={profile.media_count}/> : tab === "collections" && isMe ? <PersonalCollections userId={user.id}/> : tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
+        {tab === "preferences" && isMe ? <PersonalPreferences userId={user.id}/> : tab === "recap" && isMe ? <MemberRecap userId={user.id} username={username}/> : tab === "achievements" && isMe ? <MemberMilestones count={profile.media_count}/> : tab === "collections" && isMe ? <PersonalCollections userId={user.id}/> : tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
         ) : tab === "posts" && postsStatus === "loading" ? (
           <div role="status" aria-label="Loading posts" className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
@@ -365,4 +365,22 @@ function PersonalCollections({userId}) {
 function MemberMilestones({count}) {
   const valid=typeof count==="number" && Number.isFinite(count) && count>=0;
   return <section className="aurora-history"><h2>Achievements</h2><p>Private milestones based on your current upload count.</p>{!valid?<p>Upload statistics unavailable.</p>:<div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{[1,10,25,50,100,250,500,1000].map(n=><div key={n} className="rounded-xl border border-white/10 p-4"><strong>{n===1?"First upload":n+" uploads"}</strong><p>{count>=n?"Unlocked":Math.min(count,n)+" / "+n}</p><progress aria-label={n+" upload milestone"} max={n} value={Math.min(count,n)}/></div>)}</div>}</section>;
+}
+
+function MemberRecap({userId,username}) {
+  const [months,setMonths]=useState(null);
+  const [failed,setFailed]=useState(false);
+  const [period,setPeriod]=useState("year");
+  const now=new Date();
+  useEffect(()=>{const c=new AbortController();api.get("/archive/months",{params:{user:username},signal:c.signal}).then(({data})=>{if(!c.signal.aborted)setMonths(Array.isArray(data)?data:[])}).catch(()=>{if(!c.signal.aborted)setFailed(true)});return ()=>c.abort()},[username]);
+  const selected=(months||[]).filter(m=>Number(m.year)===now.getFullYear()&&(period==="year"||Number(m.month)===now.getMonth()+1));
+  const total=selected.reduce((sum,m)=>sum+(Number(m.count)||0),0);
+  return <section className="aurora-history"><h2>Your recap</h2><p>Archive contributions for the current period, using available archive counts.</p><div className="kv-actions">{["month","year"].map(p=><button type="button" className="kv-button" key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{p==="month"?"This month":"This year"}</button>)}</div>{failed?<p role="alert">Recap unavailable.</p>:months===null?<p role="status">Loading recap…</p>:<><h3>{total} archived items</h3><p>{selected.filter(m=>Number(m.count)>0).length} active months</p>{selected.map(m=><div key={m.year+"-"+m.month}><span>{new Date(Number(m.year),Number(m.month)-1,1).toLocaleDateString(undefined,{month:"long"})}: {m.count}</span><progress aria-label="Share of period contributions" max={Math.max(total,1)} value={Number(m.count)||0}/></div>)}</>}</section>;
+}
+function PersonalPreferences({userId}) {
+  const key="kv-personal:"+userId;
+  const [prefs,setPrefs]=useState(()=>{try{return JSON.parse(localStorage.getItem(key)||"{}")}catch{return {}}});
+  const [error,setError]=useState("");
+  const save=next=>{try{localStorage.setItem(key,JSON.stringify(next));setPrefs(next);window.dispatchEvent(new Event("kv-personal-change"));setError("")}catch{setError("Unable to save preferences on this device.")}};
+  return <section className="aurora-history"><h2>Appearance</h2><p>These preferences apply only to your account on this browser.</p><label><input type="checkbox" checked={!!prefs.compact} onChange={e=>save({...prefs,compact:e.target.checked})}/> Compact media grids</label><label><input type="checkbox" checked={!!prefs.reduceMotion} onChange={e=>save({...prefs,reduceMotion:e.target.checked})}/> Reduce animations</label><h2>Experimental features</h2><label><input type="checkbox" checked={!!prefs.hideFeatured} onChange={e=>save({...prefs,hideFeatured:e.target.checked})}/> Minimal homepage (hide featured discovery)</label><button type="button" className="kv-button" onClick={()=>save({})}>Reset preferences</button>{error&&<p role="alert">{error}</p>}</section>;
 }
