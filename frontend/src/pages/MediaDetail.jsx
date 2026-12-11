@@ -395,6 +395,7 @@ function MediaDetailView({ id, user }) {
 
       {related.length > 0 && (
         <section className="mt-16" data-testid="related-section">
+          <p className="text-sm text-[#A1A1AA] mb-3">Discover related media through the existing KSI recommendations. Open any result to continue exploring.</p>
           <div className="flex items-center gap-3 mb-5">
             <span className="font-mono text-[10px] tracking-[0.3em] text-[var(--kv-link)] uppercase">Matched by the Semantic Index</span>
             <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
