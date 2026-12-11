@@ -343,6 +343,22 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
             "jobs": rows, "remote_metrics_available": False}
 
 
+@api_router.get("/internal/processor/pending")
+async def internal_processor_pending(request: Request):
+    import os, hmac
+    secret = os.environ.get("KV_BRIDGE_TOKEN", "")
+    if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
+        raise HTTPException(status_code=403, detail="Forbidden")
+    roles = []
+    for role in ("ai", "media"):
+        if await db.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
+                "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, {"_id": 1}):
+            roles.append(role)
+    return {"roles": roles}
+
+
 @api_router.post("/internal/processor/take")
 async def internal_processor_take(request: Request):
     import os, hmac
