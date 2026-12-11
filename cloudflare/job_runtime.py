@@ -388,7 +388,11 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
             "queued": await db.backfill_jobs.count_documents({"target_processor": role, "dispatch_state": "ready", "cancel": {"$ne": True}, "status": "running"}),
             "completed": await db.backfill_jobs.count_documents({"execution_processor": role, "status": "done"}),
         }
-    return {"ok": True, "local": metrics, "counts": counts,
+    ksi_state = await db.ksi_progress.find_one({"_id": "state"}, {"_id": 0, "execution_claim": 0})
+    if ksi_state and ksi_state.get("running"):
+        if ksi_state.get("dispatch_state") == "ready": counts["ai"]["queued"] += 1
+        if ksi_state.get("dispatch_state") == "executing": counts["ai"]["active"] += 1
+    return {"ok": True, "local": metrics, "counts": counts, "ksi": ksi_state,
             "jobs": rows, "remote": remote,
             "remote_metrics_available": any(x.get("available") and x.get("received_at", "") >=
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
@@ -816,8 +820,8 @@ def patch_ksi_dispatch(server):
         lines[node.lineno-1:node.end_lineno] = [replacements[name]]
     server = "".join(lines)
     server = _once(server, "def _ksi_reindex_job(limit: int, only_unindexed: bool):",
-        "def _ksi_reindex_job(limit: int, only_unindexed: bool):\\n    import os\\n    if os.environ.get('KV_PROCESSOR_ROLE') != 'ai':\\n        raise RuntimeError('KSI indexing requires AI processor')", "KSI role guard")
-    return server + "\\n" + KSI_DISPATCH
+        "def _ksi_reindex_job(limit: int, only_unindexed: bool):\n    import os\n    if os.environ.get('KV_PROCESSOR_ROLE') != 'ai':\n        raise RuntimeError('KSI indexing requires AI processor')", "KSI role guard")
+    return server + "\n" + KSI_DISPATCH
 
 
 KSI_DISPATCH = r'''
@@ -835,11 +839,13 @@ def _ksi_take_dispatched(sync, accepted=None):
         return False
     if accepted is not None:
         accepted.set()
+    outcome = "failed"
     try:
         _ksi_reindex_job(state["limit"], state["only_unindexed"])
+        outcome = "finished"
     finally:
         sync.ksi_progress.update_one({"_id": "state", "execution_claim": claim},
-            {"$set": {"running": False, "dispatch_state": "finished"},
+            {"$set": {"running": False, "dispatch_state": outcome},
              "$unset": {"execution_claim": ""}})
     return True
 '''
