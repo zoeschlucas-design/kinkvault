@@ -645,3 +645,13 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 /* Stability hotfix: avoid paint containment on iOS feed and gallery cards. */
 .kv-home .kv-post-card,.aurora-media-grid .kv-gallery-card,.aurora-archive-grid>a,[data-testid=foryou-grid]>div{content-visibility:visible;contain-intrinsic-size:none}
 @media(max-width:767px){.kv-home .kv-post-card .kv-sweep,.kv-home .kv-post-card .kv-topper{display:none!important}.kv-home .kv-post-card [data-testid^="post-vignette-"]{box-shadow:none!important}}
+
+/* Mobile stability: avoid expensive nested compositing introduced by the visual overhaul.
+   Keep the approved palette, layout, carousel controls and readable navigation. */
+@media(max-width:1023px){
+ .kv-community,.kv-community *,.kv-community *::before,.kv-community *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;will-change:auto!important}
+ .kv-community .kv-header,.kv-community .kv-mobile-nav{transform:none!important;-webkit-transform:none!important;background:#081321!important}
+ .kv-community .kv-post-card,.kv-community .kv-gallery-card,.kv-community .aurora-conversation{box-shadow:none!important;filter:none!important;content-visibility:visible!important;contain-intrinsic-size:none!important}
+ .kv-community .kv-sweep,.kv-community .kv-topper{display:none!important}
+ .kv-community .kv-post-card::before,.kv-community .kv-post-card::after,.kv-community .kv-gallery-card::before,.kv-community .kv-gallery-card::after{animation:none!important;filter:none!important}
+}
