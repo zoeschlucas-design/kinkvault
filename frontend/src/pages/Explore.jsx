@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useSearchParams, useLocation, Link } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate, Link } from "react-router-dom";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
 import SmartCollections from "../components/SmartCollections";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -21,6 +21,32 @@ export default function Explore() {
 
 function ExploreGrid({ viewer }) {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [randomBusy, setRandomBusy] = useState(false);
+  const [randomError, setRandomError] = useState("");
+  const randomRequest = useRef(null);
+  useEffect(() => () => randomRequest.current?.abort(), []);
+  const discoverRandom = async (hidden=false) => {
+    if (randomRequest.current) return;
+    const controller = new AbortController();
+    randomRequest.current = controller;
+    setRandomBusy(true); setRandomError("");
+    try {
+      const {data: months} = await api.get("/archive/months", {signal:controller.signal});
+      const valid = months.filter(m => Number.isInteger(m.count) && m.count > 0);
+      const total = valid.reduce((sum,m)=>sum+m.count,0);
+      let pick = Math.floor(Math.random()*total);
+      const month = valid.find(m=>{if(pick<m.count)return true;pick-=m.count;return false;});
+      if (!month) throw new Error("empty");
+      const {data} = await api.get("/archive/items",{signal:controller.signal,params:{year:month.year,month:month.month,sort:"desc",skip:pick,limit:hidden?12:1}});
+      const candidates = data.filter(p=>p.id && !p.is_private);
+      const ranked = hidden ? candidates.filter(p=>Number.isFinite(p.views_count)).sort((a,b)=>a.views_count-b.views_count) : candidates;
+      const item = ranked[0];
+      if (!item) throw new Error("empty");
+      if (!controller.signal.aborted) navigate(`/media/${encodeURIComponent(item.id)}`);
+    } catch { if (!controller.signal.aborted) setRandomError("Could not find an item. Try again."); }
+    finally { if (randomRequest.current===controller) randomRequest.current=null; if(!controller.signal.aborted)setRandomBusy(false); }
+  };
   const { hash, key: locationKey } = useLocation();
   const searchArea = useRef(null);
   useEffect(() => {
@@ -187,6 +213,9 @@ function ExploreGrid({ viewer }) {
         </div>
       </header>
       <div className="kv-explore-results">
+        {!q&&!tag&&<nav className="kv-discovery-filters" aria-label="Explore sections"><button type="button" aria-pressed={sort==="trending"} onClick={()=>setSort("trending")}>Trending</button><button type="button" aria-pressed={sort==="popular"} onClick={()=>setSort("popular")}>Popular</button><button type="button" aria-pressed={sort==="recent"} onClick={()=>setSort("recent")}>Recent</button><Link to="/members">Members</Link><Link to="/concepts">Collections</Link></nav>}
+        {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={()=>discoverRandom(false)}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><button type="button" className="kv-button" disabled={randomBusy} onClick={()=>discoverRandom(true)}>Hidden gems</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
+        {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
         {user && !q && !tag && (
           <div className="kv-explore-tabs">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
@@ -194,7 +223,7 @@ function ExploreGrid({ viewer }) {
           </div>
         )}
 
-        {!q && !tag && feed === "all" && <SmartCollections />}
+        {!q && !tag && feed === "all" && <><section className="aurora-categories"><h2>Categories</h2><div>{tags.slice(0,12).map(t=><Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`}><Hash size={20}/><strong>{t.tag}</strong><small>{t.count} posts</small></Link>)}</div></section><SmartCollections /></>}
         <div className="kv-explore-toolbar">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
@@ -224,7 +253,8 @@ function ExploreGrid({ viewer }) {
               options={[
                 ...(user ? [{ id: "foryou", label: "For You", icon: Sparkles, testid: "sort-foryou" }] : []),
                 { id: "recent", label: "Newest", icon: Clock, testid: "sort-recent" },
-                { id: "popular", label: "Hottest", icon: TrendingUp, testid: "sort-popular" },
+                { id: "trending", label: "Trending this week", icon: TrendingUp, testid: "sort-trending" },
+                { id: "popular", label: "All-time popular", icon: TrendingUp, testid: "sort-popular" },
               ]}
             />
           </div>
@@ -278,15 +308,15 @@ function ExploreGrid({ viewer }) {
               </>
             ) : (
               <>
-                <p className="text-xl font-semibold text-slate-100 mb-3">Nothing archived yet</p>
-                <p className="text-slate-400 text-sm mb-6">Be the first to preserve something.</p>
+                <p className="text-xl font-semibold text-slate-100 mb-3">No media yet</p>
+                <p className="text-slate-400 text-sm mb-6">Share something with the community.</p>
                 <Link to="/upload" className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Upload Media</Link>
               </>
             )}
           </div>
         ) : (
           <>
-            <div className="columns-2 md:columns-3 lg:columns-4 gap-3 sm:gap-4" data-testid="media-grid">
+            <div className="aurora-media-grid" data-testid="media-grid">
               {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">

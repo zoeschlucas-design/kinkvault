@@ -89,10 +89,10 @@ export default function Members() {
   };
 
   return (
-    <div data-testid="members-page" className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+    <div data-testid="members-page" className="kv-member-directory max-w-7xl mx-auto px-4 sm:px-6 py-8">
       <p className="kv-overline flex items-center gap-2"><Users size={12} /> Community</p>
       <h1 className="kv-display text-5xl sm:text-6xl text-white mt-1 mb-6">Members</h1>
-      <div className="flex flex-wrap gap-2 items-center mb-6">
+      <p className="kv-page-intro">Discover members and connect with the community.</p><div className="kv-directory-toolbar flex flex-wrap gap-2 items-center mb-6">
         <div className="relative flex-1 min-w-[200px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" />
           <input data-testid="members-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search members by name or @username"

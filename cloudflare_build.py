@@ -1052,6 +1052,7 @@ def prepare(mongo_only=False):
         "frontend/src/components/VerifiedSpotlight.jsx",
         "frontend/src/pages/Members.jsx",
         "frontend/src/components/ArchiveParts.jsx",
+        "frontend/src/pages/Archive.jsx",
         "frontend/src/components/community.css",
         "frontend/src/lib/useFitHeight.js",
         "frontend/src/components/editorial-leather.webp",
@@ -1085,6 +1086,9 @@ def prepare(mongo_only=False):
         "frontend/src/components/StoryCard.jsx",
         "frontend/src/components/ThemeEditor.jsx",
         "frontend/src/pages/About.jsx",
+        "frontend/src/pages/Donate.jsx",
+        "frontend/src/pages/OAuthCallback.jsx",
+        "frontend/src/components/AdminNav.jsx",
         "frontend/src/pages/Chat.jsx",
         "frontend/src/pages/Concepts.jsx",
         "frontend/src/pages/SeedrImport.jsx",
@@ -1105,6 +1109,173 @@ def prepare(mongo_only=False):
                  "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    admin_text = admin_text.replace('<main className="flex-1 min-w-0">', '<main className={`kv-admin-workspace kv-admin-${tab} flex-1 min-w-0`}>', 1)
+    admin_text = admin_text.replace('className="max-w-[1600px] mx-auto', 'className="kv-admin-redesign max-w-[1600px] mx-auto', 1)
+    auth_page = OUT / "frontend/src/pages/Auth.jsx"
+    auth_source = auth_page.read_text(encoding="utf-8")
+    auth_source = auth_source.replace('className="relative w-full max-w-md fade-up"', 'className="kv-auth-redesign relative w-full max-w-md fade-up"')
+    auth_source = auth_source.replace('<Flame className="text-white" size={22} strokeWidth={2.5} fill="white" />', '<span className="kv-auth-mark" aria-hidden="true">K</span>')
+    auth_source = auth_source.replace('const Shell = ({ children })', 'const Shell = ({ children })')
+    auth_page.write_text(auth_source, encoding="utf-8")
+    import_page = OUT / "frontend/src/pages/ImportUrl.jsx"
+    import_source = import_page.read_text(encoding="utf-8")
+    import_source = import_source.replace('className="max-w-[1200px] mx-auto', 'className="kv-create-redesign max-w-[1200px] mx-auto', 1)
+    import_page.write_text(import_source, encoding="utf-8")
+    # Operational monitoring patch against the native source, preserving native admin handlers.
+    admin_text = admin_text.replace('const tick = async () => {', 'const tick = async () => { let failed = false;', 1)
+    admin_text = admin_text.replace('if (!stop) setErr(true);', 'failed = true; if (!stop) setErr(true);', 1)
+    admin_text = admin_text.replace('if (!stop) setTimeout(tick, 4000);', 'if (!stop) setTimeout(tick, document.hidden ? 60000 : (failed ? 15000 : 4000));')
+    admin_text = admin_text.replace('const overall = cachePct;', 'const overall = Math.max(cachePct, s.cpu?.percent ?? 0, s.memory?.percent ?? 0, s.disk?.percent ?? 0);')
+    admin_text = admin_text.replace('· media cache at {overall.toFixed(0)}%', '· highest resource utilization {overall.toFixed(0)}%')
+    admin_text = admin_text.replace('{verdict}</p>', '{err ? "Latest refresh failed; displayed metrics may be stale." : overall >= 90 ? "High resource utilization. Review the individual gauges." : overall >= 75 ? "Elevated resource utilization." : "Resource utilization within normal thresholds."}</p>')
+    admin_text = admin_text.replace('{ost.word === "Healthy" ? "All Systems Healthy" : `System ${ost.word}`}', '{err ? "Metrics stale" : ost.word === "Healthy" ? "Resources healthy" : `System ${ost.word}`}')
+    admin_text = admin_text.replace('Live · server', '{err ? "Stale" : "Last sampled"} · server')
+    admin_text = admin_text.replace('last ~2 minutes · each point is a 4-second sample', 'last 30 samples · slower polling when hidden')
+    # Keep the existing two-process ceiling; reduce new admissions under memory pressure.
+    native_backend = OUT / "backend/server.py"
+    # Install authenticated preference endpoints before the router is registered.
+    anchor = '@api_router.get("/site-theme")'
+    replace_once(native_backend, anchor, """class HistorySyncReq(BaseModel):
+    enabled: bool
+
+class HistoryEntryReq(BaseModel):
+    id: str
+    position: float = 0
+    duration: float = 0
+
+@api_router.get("/me/viewing-history")
+async def get_viewing_history(user: dict = Depends(get_current_user)):
+    return {"enabled": bool(user.get("history_enabled", False)), "entries": user.get("viewing_history", []) if user.get("history_enabled") else []}
+
+@api_router.put("/me/viewing-history")
+async def set_viewing_history(req: HistorySyncReq, user: dict = Depends(get_current_user)):
+    values = {"history_enabled": req.enabled}
+    if not req.enabled:
+        values["viewing_history"] = []
+    await db.users.update_one({"_id": user["_id"]}, {"$set": values})
+    return {"enabled": req.enabled}
+
+@api_router.delete("/me/viewing-history")
+async def clear_viewing_history(user: dict = Depends(get_current_user)):
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"viewing_history": [], "history_enabled": False}})
+    return {"enabled": False}
+
+@api_router.post("/me/viewing-history")
+async def record_viewing_history(req: HistoryEntryReq, user: dict = Depends(get_current_user)):
+    if not user.get("history_enabled") or not ObjectId.is_valid(req.id):
+        return {"recorded": False}
+    media = await db.media.find_one({"_id": ObjectId(req.id), "is_private": {"$ne": True}}, {"_id": 1})
+    if not media or not (0 <= req.position <= req.duration <= 864000):
+        return {"recorded": False}
+    entry = {"id": req.id, "at": int(time.time()*1000), "position": req.position, "duration": req.duration}
+    result = await db.users.update_one({"_id": user["_id"], "history_enabled": True}, [{"$set": {"viewing_history": {"$slice": [{"$concatArrays": [[entry], {"$filter": {"input": {"$ifNull": ["$viewing_history", []]}, "as": "item", "cond": {"$ne": ["$item.id", req.id]}}}]}, 100]}}}])
+    return {"recorded": bool(result.matched_count)}
+
+class CollectionSyncReq(BaseModel):
+    rows: list
+    revision: int = 0
+
+@api_router.get("/me/collections")
+async def get_personal_collections(user: dict = Depends(get_current_user)):
+    return user.get("personal_collections") or {"rows": [], "revision": 0}
+
+@api_router.put("/me/collections")
+async def put_personal_collections(req: CollectionSyncReq, user: dict = Depends(get_current_user)):
+    if len(req.rows) > 30 or req.revision < 0:
+        raise HTTPException(status_code=400, detail="Invalid collections")
+    rows = []
+    seen = set()
+    for row in req.rows:
+        if not isinstance(row, dict):
+            raise HTTPException(status_code=400, detail="Invalid collection")
+        cid, name, items = row.get("id"), row.get("name"), row.get("items")
+        if not isinstance(cid, str) or not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", cid) or cid in seen or not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not isinstance(items, list) or len(items) > 200 or any(not isinstance(i, str) or not ObjectId.is_valid(i) for i in items):
+            raise HTTPException(status_code=400, detail="Invalid collection")
+        seen.add(cid)
+        rows.append({"id": cid, "name": name.strip(), "items": list(dict.fromkeys(items))})
+    value = {"rows": rows, "revision": req.revision + 1}
+    condition = {"_id": user["_id"], "personal_collections.revision": req.revision}
+    if req.revision == 0:
+        condition = {"_id": user["_id"], "$or": [{"personal_collections.revision": 0}, {"personal_collections": {"$exists": False}}]}
+    result = await db.users.update_one(condition, {"$set": {"personal_collections": value}})
+    if not result.matched_count:
+        raise HTTPException(status_code=409, detail="Collections changed on another device; reload first")
+    return value
+
+class PersonalDisplayReq(BaseModel):
+    compact: bool = False
+    reduceMotion: bool = False
+    hideFeatured: bool = False
+
+@api_router.get("/me/display-preferences")
+async def get_display_preferences(user: dict = Depends(get_current_user)):
+    return PersonalDisplayReq(**(user.get("display_preferences") or {})).dict()
+
+@api_router.put("/me/display-preferences")
+async def put_display_preferences(req: PersonalDisplayReq, user: dict = Depends(get_current_user)):
+    value = req.dict()
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"display_preferences": value}})
+    return value
+
+class ExperimentalDisplayReq(BaseModel):
+    minimal_home: bool = True
+
+@api_router.get("/experimental-display")
+async def get_experimental_display():
+    row = await db.site_settings.find_one({"_id": "experimental_display"}) or {}
+    return {"minimal_home": bool(row.get("minimal_home", True))}
+
+@api_router.put("/admin/experimental-display")
+async def put_experimental_display(req: ExperimentalDisplayReq, admin: dict = Depends(require_admin)):
+    await db.site_settings.update_one({"_id": "experimental_display"}, {"$set": req.dict()}, upsert=True)
+    return req.dict()
+
+""" + anchor)
+    # Recent popularity: preserve existing visibility filters and cap the time window.
+    replace_once(native_backend, '    if sort == "popular":', '    if sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":')
+    admin_text = admin_text.replace('<ThemeEditor />', '<ThemeEditor /><ExperimentalDisplayControl />')
+    admin_text += """
+function ExperimentalDisplayControl() {
+  const {user}=useAuth();
+  const [value,setValue]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  useEffect(()=>{if(user?.role==="admin")api.get("/experimental-display").then(({data})=>setValue(data.minimal_home)).catch(()=>setError("Unable to load feature settings."))},[user?.role]);
+  if(user?.role!=="admin")return null;
+  return <section className="aurora-history"><h2>Experimental features</h2><label><input type="checkbox" checked={value===true} disabled={busy||value===null} onChange={async e=>{const next=e.target.checked;setBusy(true);try{await api.put("/admin/experimental-display",{minimal_home:next});setValue(next);setError("")}catch{setError("Unable to save feature settings.")}finally{setBusy(false)}}}/> Allow minimal homepage</label>{error&&<p role="alert">{error}</p>}</section>;
+}
+"""
+
+    replace_once(native_backend, "_FFMPEG_SEMAPHORE = threading.BoundedSemaphore(2)", """class _AdaptiveFFmpegGate:
+    def __init__(self):
+        self.condition = threading.Condition()
+        self.active = 0
+    def acquire(self):
+        with self.condition:
+            while True:
+                limit = 1
+                try:
+                    import psutil
+                    limit = 1 if psutil.virtual_memory().percent >= 80 else 2
+                except Exception:
+                    pass
+                if self.active < limit:
+                    self.active += 1
+                    return True
+                self.condition.wait(timeout=2)
+    def release(self):
+        with self.condition:
+            if self.active <= 0:
+                raise RuntimeError("FFmpeg gate released without admission")
+            self.active -= 1
+            self.condition.notify_all()
+    def __enter__(self):
+        self.acquire()
+        return self
+    def __exit__(self, *args):
+        self.release()
+_FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
+
     # Untitled-post jobs share the background progress panel and its Stop button.
     kind_map = 'titles: "data", thumbnails: "data" };'
     if admin_text.count(kind_map) != 1:
@@ -1492,6 +1663,13 @@ def build():
     local.mkdir(parents=True,exist_ok=True)
     (local/"config.json").write_text(json.dumps({"configPath":"../../wrangler.json"})+"\n")
     front=OUT/"frontend"
+    # Internal build changelog: commit identifiers and dates only, no private commit messages.
+    try:
+        history = subprocess.check_output(["git","log","-30","--format=%h %cs"],cwd=ROOT,text=True,timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        history = "Git history unavailable in build checkout.\
+"
+    (OUT/"BUILD_CHANGELOG.txt").write_text(history,encoding="utf-8")
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
     run("npm","run","build",cwd=front,env=env)

@@ -42,8 +42,15 @@ function MediaDetailView({ id, user }) {
   const [reanalyzing, setReanalyzing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
   const [related, setRelated] = useState([]);
-
+  const lastProgress = useRef(0);
+  const historyState=useRef({enabled:false,entry:null});
+  const historyVideo=useRef(null);
+  const historyResumed=useRef(false);
+  const applyResume=v=>{const entry=historyState.current.entry;if(!v||historyResumed.current||!historyState.current.enabled||!Number.isFinite(v.duration))return;historyResumed.current=true;if(entry?.position>0&&entry.position<v.duration-5&&v.currentTime<3)v.currentTime=entry.position};
+  const resumeVideo=event=>applyResume(event.currentTarget);
+  const saveProgress=(event,force=false)=>{if(!user?.id||media?.is_private||!historyState.current.enabled||(!force&&Date.now()-lastProgress.current<15000))return;const v=event.currentTarget;if(!Number.isFinite(v.duration)||v.duration<=0)return;lastProgress.current=Date.now();api.post("/me/viewing-history",{id:String(id),position:v.duration-v.currentTime<5?0:v.currentTime,duration:v.duration}).catch(()=>{})};
   useEffect(() => {
+    historyState.current={enabled:false,entry:null};historyResumed.current=false;lastProgress.current=0;
     const controller = new AbortController();
     const { signal } = controller;
     const path = `/media/${encodeURIComponent(id)}`;
@@ -51,6 +58,8 @@ function MediaDetailView({ id, user }) {
     api.get(path, { signal }).then(({ data }) => {
       if (signal.aborted) return;
       setMedia(data);
+      historyState.current={enabled:false,entry:null};
+      if(user?.id&&!data.is_private)api.get("/me/viewing-history",{signal}).then(({data:h})=>{if(signal.aborted||!h.enabled)return;const entry=(h.entries||[]).find(e=>e.id===String(id));historyState.current={enabled:true,entry};applyResume(historyVideo.current);return api.post("/me/viewing-history",{id:String(id),position:entry?.position||0,duration:entry?.duration||0},{signal})}).catch(()=>{});
       api.get(`${path}/related`, { signal, params: { limit: 12 } })
         .then(({ data: matches }) => { if (!signal.aborted) setRelated(matches || []); })
         .catch(() => {});
@@ -59,7 +68,7 @@ function MediaDetailView({ id, user }) {
     });
     window.scrollTo(0, 0);
     return () => controller.abort();
-  }, [id, retry]);
+  }, [id, retry, user?.id]);
 
   const like = async () => {
     if (!user) return nav("/login");
@@ -229,18 +238,18 @@ function MediaDetailView({ id, user }) {
   const altText = media.ai_caption || media.title;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-20 pb-16">
+    <div className="aurora-media-detail max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-20 pb-16">
       <title>{`${media.title} · KinkVault`}</title>
       <meta name="description" content={seoDesc?.slice(0, 160)} />
       <meta property="og:title" content={media.title} />
       <meta property="og:description" content={seoDesc?.slice(0, 160)} />
       {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
       <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-[0.2em] mb-3 lg:mb-5 transition-colors group" data-testid="back-btn">
-        <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back to the archive
+        <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back
       </button>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-6 items-start [&>*]:min-w-0">
-        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-white/10 shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative w-full">
+        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-[#24527b] shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative w-full">
           <div className="pointer-events-none absolute inset-0 z-[5] opacity-70" style={{ boxShadow: "inset 0 0 120px 20px rgba(0,0,0,0.65)" }} />
           {media.is_private && canEdit && (
             <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#0066FF]/90 backdrop-blur-md text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
@@ -258,7 +267,7 @@ function MediaDetailView({ id, user }) {
               />
             </div>
           ) : media.media_type === "video" ? (
-            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop playsInline className="w-full media-fit-detail object-contain" />
+            <video key={id} ref={historyVideo} data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay playsInline onLoadedMetadata={resumeVideo} onTimeUpdate={saveProgress} onPause={e=>saveProgress(e,true)} onEnded={e=>saveProgress(e,true)} className="w-full media-fit-detail object-contain" />
           ) : (
             <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit-detail object-contain" />
           )}
@@ -278,7 +287,7 @@ function MediaDetailView({ id, user }) {
             </div>
           ) : (
             <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
-              <h1 data-testid="detail-title" className="font-heading text-2xl sm:text-4xl uppercase tracking-tight text-white leading-tight min-w-0 break-words [overflow-wrap:anywhere]">{media.title}</h1>
+              <h1 data-testid="detail-title" className="font-heading text-2xl sm:text-4xl tracking-tight text-white leading-tight min-w-0 break-words [overflow-wrap:anywhere]">{media.title}</h1>
               {canEdit && (
                 <button data-testid="edit-media-btn" onClick={startEdit} className="shrink-0 text-[#52525B] hover:text-[#0066FF] transition-colors p-1.5 border border-[#1C1C1F] hover:border-[#0066FF]"><Pencil size={15} /></button>
               )}
@@ -346,6 +355,7 @@ function MediaDetailView({ id, user }) {
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><MessageCircle size={14} /> {media.comments_count}</span>
             <span className="flex items-center gap-1.5 text-[#A1A1AA] font-mono text-xs"><Eye size={14} /> {media.views}</span>
             <SaveButton item={media} variant="inline" onChange={(saved) => setMedia((x) => ({ ...x, saved }))} />
+            {user?.id && !media.is_private && <CollectionPicker userId={user.id} mediaId={id}/>}
             <DownloadButton media={media} canEdit={canEdit} onChange={(allow_download) => setMedia((m) => ({ ...m, allow_download }))} />
             {canEdit && (
               <button data-testid="visibility-toggle-btn" onClick={toggleVisibility} disabled={togglingVis} className={`ml-auto flex items-center gap-2 px-4 py-2.5 rounded-full font-heading uppercase tracking-widest text-xs transition-colors border disabled:opacity-50 ${media.is_private ? "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]" : "border-white/10 text-white hover:border-[#0066FF]"}`}>
@@ -375,6 +385,7 @@ function MediaDetailView({ id, user }) {
 
       {related.length > 0 && (
         <section className="mt-16" data-testid="related-section">
+          <p className="text-sm text-[#A1A1AA] mb-3">Discover related media through the existing KSI recommendations. Open any result to continue exploring.</p>
           <div className="flex items-center gap-3 mb-5">
             <span className="font-mono text-[10px] tracking-[0.3em] text-[var(--kv-link)] uppercase">Matched by the Semantic Index</span>
             <span className="h-px flex-1 bg-gradient-to-r from-white/15 to-transparent" />
@@ -398,4 +409,17 @@ function MediaDetailView({ id, user }) {
       )}
     </div>
   );
+}
+
+function CollectionPicker({userId,mediaId}) {
+  const [rows,setRows]=useState([]);
+  const [revision,setRevision]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const reload=async()=>{setRevision(null);try{const {data}=await api.get("/me/collections");setRows(data.rows);setRevision(data.revision);setError("")}catch{setError("Unable to load collections.")}};
+  const [open,setOpen]=useState(false);
+  const [name,setName]=useState("");
+  const [error,setError]=useState("");
+  const write=async next=>{if(busy||revision===null)return false;setBusy(true);try{const {data}=await api.put("/me/collections",{rows:next,revision});setRows(data.rows);setRevision(data.revision);setError("");return true}catch{setError("Unable to save. Close and reopen collections to refresh.");return false}finally{setBusy(false)}};
+  const create=async()=>{const n=name.trim();if(!n||rows.length>=30)return;if(rows.some(c=>c.name.toLowerCase()===n.toLowerCase())){setError("Collection already exists.");return}if(await write([...rows,{id:crypto.randomUUID(),name:n,items:[String(mediaId)]}]))setName("")};
+  return <div><button type="button" className="kv-button" aria-expanded={open} onClick={()=>{if(!open)reload();setOpen(!open)}}>Collections</button>{open&&<div className="aurora-collections"><p>Private collections synced to your account.</p>{rows.map(c=><button type="button" className="kv-button" key={c.id} disabled={busy||revision===null} aria-pressed={c.items.includes(String(mediaId))} onClick={()=>write(rows.map(x=>x.id===c.id?{...x,items:x.items.includes(String(mediaId))?x.items.filter(i=>i!==String(mediaId)):[...x.items,String(mediaId)].slice(0,200)}:x))}>{c.items.includes(String(mediaId))?"✓ ":"+ "}{c.name}</button>)}<input aria-label="New collection name" maxLength={60} value={name} onChange={e=>setName(e.target.value)} placeholder="New collection"/><button type="button" className="kv-button" disabled={busy||revision===null||!name.trim()||rows.length>=30} onClick={create}>Create and add</button>{error&&<p role="alert">{error}</p>}</div>}</div>;
 }

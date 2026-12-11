@@ -60,7 +60,7 @@ export default function ConnectionGuard() {
     >
       <div className="max-w-md w-full text-center animate-in fade-in zoom-in-95 duration-500">
         <div className="flex items-center justify-center gap-2 mb-8">
-          <Flame className="text-[var(--kv-link)]" size={26} strokeWidth={2.5} />
+          <span className="kv-system-mark" aria-hidden="true">K</span>
           <span className="font-heading text-2xl uppercase tracking-tighter text-white">Kink<span className="text-[var(--kv-link)]">Vault</span></span>
         </div>
         <div className="relative mx-auto mb-7 w-16 h-16">

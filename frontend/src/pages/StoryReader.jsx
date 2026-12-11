@@ -57,7 +57,7 @@ export default function StoryReader() {
   const paragraphs = (story.text_content || "").split(/\n\s*\n|\n/).filter((p) => p.trim());
 
   return (
-    <div className="max-w-[760px] mx-auto px-4 sm:px-6 pt-14 pb-24" data-testid="story-reader-page">
+    <div className="kv-reading-room max-w-[760px] mx-auto px-4 sm:px-6 pt-14 pb-24" data-testid="story-reader-page">
       <button onClick={() => nav("/stories")} className="flex items-center gap-2 text-[#8A8D91] hover:text-white text-sm mb-6 transition-colors">
         <ArrowLeft size={16} /> Back to stories
       </button>

@@ -299,3 +299,61 @@ html[data-kv-grain="1"] body::before { content: ""; position: fixed; inset: -50%
 @keyframes kv-grain { 0% { transform: translate(0,0); } 25% { transform: translate(-3%,2%); } 50% { transform: translate(2%,-3%); } 75% { transform: translate(-2%,-1%); } 100% { transform: translate(0,0); } }
 .kv-greeting { background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: kv-rainbow 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .group:hover .kv-sweep::before, html[data-kv-grain="1"] body::before, .kv-greeting { animation: none; } }
+
+/* Aurora foundation — shared tokens, no extra runtime dependencies. */
+:root {
+  --kv-ink: #070B14;
+  --kv-bg: #090E1A;
+  --kv-sidebar: #0D1424;
+  --kv-surface: #111B30;
+  --kv-surface-2: #19243B;
+  --kv-surface-3: #26334E;
+  --kv-text: #F4F7FF;
+  --kv-violet: #B8A5FF;
+  --kv-ice: #A9E5FF;
+  --kv-font-display: var(--kv-font-body);
+  --kv-aurora: radial-gradient(ellipse at 12% 0%, rgba(0,102,255,.22), transparent 46%), radial-gradient(ellipse at 100% 22%, rgba(128,84,255,.16), transparent 38%);
+  --kv-shadow-card: 0 12px 32px -16px rgba(0,0,0,.65);
+}
+.kv-display { font-weight: 750; letter-spacing: -.045em; line-height: 1.08; }
+.kv-display em, .kv-accent { font-style: normal; color: var(--kv-ice); }
+.kv-button { transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+@media (hover:hover) { .kv-button:not(:disabled):hover { transform: translateY(-1px); } }
+.kv-button:not(:disabled):active { transform: scale(.98); }
+:focus-visible { outline: 2px solid var(--kv-focus); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .kv-button { transition: none; transform: none !important; }
+}
+
+/* Aurora navigation chrome */
+.kv-sidebar-link { border-radius: 12px; transition: background-color .16s ease, color .16s ease; }
+.kv-sidebar-active { background: linear-gradient(100deg,rgba(0,102,255,.23),rgba(128,84,255,.10)); box-shadow: inset 3px 0 #6AA8FF; }
+.kv-sidebar-section { margin-top: 18px; }
+.kv-sidebar-label { letter-spacing: .09em; }
+.kv-header { border-bottom: 1px solid rgba(150,185,255,.12); }
+.kv-mobile-nav { box-shadow: 0 12px 36px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.08); }
+.kv-nav-shortcut[aria-current="page"] { color: #A9E5FF; }
+@media(prefers-reduced-motion:reduce){.kv-sidebar-link{transition:none;}}
+
+/* Standalone screens and portal surfaces, including pages outside Layout. */
+.kv-age-panel{background:linear-gradient(155deg,#102d4c,#03070d 75%);border:1px solid #316a9d;border-radius:24px;box-shadow:0 18px 70px #0008}
+[data-testid=age-gate-modal]{background:#03070d}
+.kv-age-panel h1{font-size:clamp(30px,7vw,48px);letter-spacing:-.04em;font-family:inherit;font-weight:800}
+.kv-age-panel .kv-button-primary{background:#007bff;color:#fff;border:1px solid #38bdf8}
+.kv-system-mark,.kv-auth-mark{display:inline-grid;place-items:center;color:#00c8f4;font-size:32px;font-weight:900;line-height:1;letter-spacing:-.06em}
+[data-testid=connection-guard]>div{padding:24px;border:1px solid #23496b;background:#071321;border-radius:20px}
+.kv-auth-redesign{background:#071321;border:1px solid #24527b;border-radius:20px;padding:20px}
+.kv-auth-redesign input{background:#030b15;border-color:#28527a;border-radius:10px}
+.kv-notification-panel,[role=dialog]:not([data-testid=age-gate-modal]),[role=menu]{background-color:#071321;border-color:#28527a;color:#eef5ff}
+.kv-notification-panel{border-radius:16px;overflow:hidden}
+.kv-notification-panel>div:first-child{background:#102844;border-color:#28527a}
+.kv-notification-panel button:hover{background-color:#123455}
+.kv-notification-panel [data-testid^=notif-item-]{border-bottom:1px solid #19324b}
+@media(prefers-reduced-motion:reduce){.kv-age-panel,.kv-auth-redesign,[data-testid=connection-guard]>div{animation:none}}
+
+.kv-oauth-status{background:radial-gradient(ellipse at center,#102d4c,#03070d 65%)}
+.kv-auth-redesign:has([data-testid=forgot-email]){border-top:3px solid #00c8f4}
+.kv-auth-redesign:has([data-testid=forgot-success]){border-top:3px solid #38bdf8}
+.kv-auth-redesign h1{font-family:inherit;font-weight:800;text-transform:none;letter-spacing:-.035em}
+.kv-auth-redesign .kv-auth-panel{background:transparent;border:0;box-shadow:none;padding:12px}

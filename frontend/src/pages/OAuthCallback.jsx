@@ -25,10 +25,10 @@ export default function OAuthCallback() {
   }, [nav, refresh]);
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex flex-col items-center justify-center gap-4">
-      <Flame className="text-[#e50000]" size={32} strokeWidth={2.5} />
-      <Loader2 className="animate-spin text-[#e50000]" size={28} />
-      <p className="font-mono text-xs text-[#555] uppercase tracking-widest">Signing you in…</p>
+    <div className="kv-oauth-status min-h-[calc(100vh-4rem)] flex flex-col items-center justify-center gap-4">
+      <span className="kv-system-mark" aria-hidden="true">K</span>
+      <Loader2 className="animate-spin text-[#007bff]" size={28} />
+      <p className="font-mono text-xs text-[#a7bbd1] uppercase tracking-widest">Signing you in…</p>
     </div>
   );
 }
