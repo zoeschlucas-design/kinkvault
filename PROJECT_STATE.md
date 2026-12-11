@@ -604,3 +604,5 @@ Production PR #98 merged c180715. Cloudflare build failed at native trending pat
 Owner reported frontend error boundary after merge. Source inspection confirmed CommunityLayout references personal and allowMinimal outside their scope, causing ReferenceError for signed-in users. Hotfix fccede0 passes both props with defaults and normalizes null preference data. No browser/deployment verification yet.
 
 Owner screenshot showed hidden center K (legacy span clipping), truncated profile tabs and four-column text-heavy media cards. fe084aa33ee56d67628a79765ffe121f4cdf7337: restore K, nonshrinking scrollable tabs, three mobile columns, uniform portrait thumbnails and hover/focus metadata overlays; draft indicator retained. 6c686155f326b944ca0660817c862120c6515320: accessible media link label. No runtime verification; production branch pushed.
+
+Owner approved Archive as seventh bottom navigation shortcut. d5676753f41cbbcf2679cd3314b7778773f77b2e adds Archive before AI Search; 15eaf5a926611cb5a601c7fcd208800c2aebf99e uses seven equal slots and compact labels to center K. Production branch pushed; mobile rendering/deployment not verified.
