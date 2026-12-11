@@ -213,6 +213,7 @@ function ExploreGrid({ viewer }) {
         </div>
       </header>
       <div className="kv-explore-results">
+        {!q&&!tag&&<nav className="kv-discovery-filters" aria-label="Explore sections"><button type="button" aria-pressed={sort==="trending"} onClick={()=>setSort("trending")}>Trending</button><button type="button" aria-pressed={sort==="popular"} onClick={()=>setSort("popular")}>Popular</button><button type="button" aria-pressed={sort==="recent"} onClick={()=>setSort("recent")}>Recent</button><Link to="/members">Members</Link><Link to="/concepts">Collections</Link></nav>}
         {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={()=>discoverRandom(false)}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><button type="button" className="kv-button" disabled={randomBusy} onClick={()=>discoverRandom(true)}>Hidden gems</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
         {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
         {user && !q && !tag && (
@@ -222,7 +223,7 @@ function ExploreGrid({ viewer }) {
           </div>
         )}
 
-        {!q && !tag && feed === "all" && <><section className="aurora-categories"><h2>Browse categories</h2><div>{tags.slice(0,12).map(t=><Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`}><Hash size={20}/><strong>{t.tag}</strong><small>{t.count} posts</small></Link>)}</div></section><SmartCollections /></>}
+        {!q && !tag && feed === "all" && <><section className="aurora-categories"><h2>Categories</h2><div>{tags.slice(0,12).map(t=><Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`}><Hash size={20}/><strong>{t.tag}</strong><small>{t.count} posts</small></Link>)}</div></section><SmartCollections /></>}
         <div className="kv-explore-toolbar">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
