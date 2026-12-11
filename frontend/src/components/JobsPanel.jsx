@@ -191,6 +191,7 @@ export function InfrastructureHealth() {
   const fmt = (v, suffix = "%") => Number.isFinite(v) ? v.toFixed(1) + suffix : "Unavailable";
   return <section className="space-y-3" data-testid="infrastructure-health">
     <h3 className="font-semibold uppercase tracking-wider text-sm">Infrastructure health</h3>
+    <CpuDiagnostics />
     <p className="text-xs opacity-70">Separate backend resources and job ownership. Remote samples are collected during active work; idle containers may sleep.</p>
     {error && <p role="status" className="text-sm text-red-400">Refresh failed; readings may be stale.</p>}
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -218,4 +219,54 @@ export function InfrastructureHealth() {
     </div>
     <p className="text-xs opacity-70">Ready jobs are database dispatch records, not Cloudflare queue depth. Process CPU can exceed 100%; host and process readings cannot be added together. Completed counts cover retained job history.</p>
   </section>;
+}
+
+function CpuDiagnostics() {
+  const [open, setOpen] = useState(false);
+  const [sample, setSample] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let stopped = false, busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const { data } = await api.get("/admin/cpu-diagnostics");
+        if (!stopped) {
+          setSample(data); setError(false);
+          setHistory(old => [...old, data].slice(-30));
+        }
+      } catch { if (!stopped) setError(true); }
+      finally { busy = false; }
+    };
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [open]);
+  const pct = v => Number.isFinite(v) ? v.toFixed(1) + "%" : "—";
+  return <div className="rounded-2xl border border-white/10 p-4 space-y-3">
+    <button className="kv-button" onClick={() => setOpen(v => !v)}>{open ? "Close CPU diagnostics" : "Inspect CPU usage"}</button>
+    {open && <>
+      <p className="text-xs opacity-70">Main backend process tree · sampled every 15 seconds while visible. Process CPU is measured per logical core.</p>
+      {error && <p role="status">Refresh failed; last sample may be stale.</p>}
+      {!sample && !error && <p role="status">Waiting for first CPU sample…</p>}
+      {sample && <>
+        <div className="grid grid-cols-3 gap-2 text-sm">
+          <div>Host CPU<br/><strong>{pct(sample.host_cpu)}</strong></div>
+          <div>Application CPU<br/><strong>{pct(sample.application_cpu)}</strong></div>
+          <div>Child CPU<br/><strong>{pct(sample.child_cpu)}</strong></div>
+        </div>
+        <div className="flex items-end gap-1 h-12" aria-label="Recent host CPU history">
+          {history.map((h,i) => <div key={i} title={pct(h.host_cpu)} className="flex-1 bg-blue-500 rounded-t" style={{height: Math.max(1, Math.min(100,h.host_cpu))+"%"}} />)}
+        </div>
+        <div className="overflow-x-auto"><table className="w-full text-xs text-left">
+          <thead><tr><th>Process</th><th>PID</th><th>CPU</th><th>RAM</th></tr></thead>
+          <tbody>{sample.processes.map(p => <tr key={p.pid} className="border-t border-white/10"><td className="py-2">{p.name}{p.application ? " (app)" : ""}</td><td>{p.pid}</td><td>{pct(p.cpu_percent)}</td><td>{(p.rss_bytes/1048576).toFixed(1)} MiB</td></tr>)}</tbody>
+        </table></div>
+        <p className="text-xs opacity-70">Sampled {sample.sampled_processes} processes; top 12 shown. Last sample: {when(sample.sampled_at)}. Other host processes are not included.</p>
+      </>}
+    </>}
+  </div>;
 }
