@@ -78,8 +78,8 @@ export default function StoryUpload() {
   };
 
   return (
-    <div className="max-w-[820px] mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="story-upload-page">
-      <div className="flex items-center gap-3 mb-2">
+    <div className="kv-story-studio max-w-[820px] mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="story-upload-page">
+      <div className="kv-studio-heading flex items-center gap-3 mb-2">
         <PenLine className="text-[var(--kv-link)]" size={28} />
         <h1 className="font-heading text-3xl sm:text-4xl uppercase tracking-tighter text-white">Add a story</h1>
       </div>
