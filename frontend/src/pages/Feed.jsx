@@ -52,7 +52,7 @@ export default function Feed() {
   return (
     <div className="kv-home" data-testid="home-dashboard">
       <nav className="aurora-top-tabs" aria-label="Discover">
-        <Link to={user ? "/foryou" : "/login"}>For You</Link><Link to="/explore">Explore</Link><Link to="/members">Members</Link><Link to="/archive">Archive</Link>
+        <Link aria-current="page" to={user ? "/foryou" : "/login"}>For You</Link><Link to="/explore">Explore</Link><Link to="/members">Members</Link><Link to="/archive">Archive</Link>
       </nav>
       <div className="kv-home-grid">
         <div className="min-w-0" data-testid="feed-column">
@@ -160,12 +160,12 @@ function FeedPosts({ following, beforePosts }) {
           try { const {data} = await api.post(`/media/${hero.id}/save`); setSaved(v => ({...v,[hero.id]:data.saved})); } catch { /* retain previous state */ } finally {setSaving(false);}
         };
         return <>
-          <section className="aurora-feature">
+          <section className="aurora-feature aurora-featured">
             <img src={mediaSrc(hero.thumb_url || hero.url)} alt="" decoding="async"/>
-            <div className="aurora-feature-copy"><p className="kv-overline">Featured</p><h1>{hero.title || "Discover more"}</h1><div className="aurora-feature-actions"><Link className="kv-button kv-button-primary" to={`/media/${hero.id}`}><Play size={17}/> View now</Link><button className="kv-button" disabled={saving} onClick={save}><Bookmark size={17}/>{(saved[hero.id] ?? hero.saved) ? "Saved" : "Save"}</button></div></div>
+            <div className="aurora-feature-copy"><p className="kv-overline">Featured</p><h1>{hero.title || "Discover more"}</h1>{(hero.ai_caption || hero.description) && <p className="aurora-feature-description">{hero.ai_caption || hero.description}</p>}<div className="aurora-feature-actions"><Link className="kv-button kv-button-primary" to={`/media/${hero.id}`}><Play size={17}/> {hero.media_type==="video"?"Watch now":"View now"}</Link><button className="kv-button" disabled={saving} onClick={save}><Bookmark size={17}/>{(saved[hero.id] ?? hero.saved) ? "Saved" : "Save"}</button></div></div>
           </section>
           <div className="aurora-dots" aria-label="Featured items">{picks.map((p,i)=><button key={p.id} aria-label={`Featured item ${i+1}`} aria-pressed={i===featured%picks.length} onClick={()=>setFeatured(i)}/>)}</div>
-          <div className="aurora-shelf-heading"><h2>Discover more</h2><div className="flex gap-3"><button type="button" onClick={()=>setFeatured(i=>(i+1+Math.floor(Math.random()*Math.max(1,picks.length-1)))%picks.length)}>Shuffle</button><Link to="/explore">See all</Link></div></div>
+          <div className="aurora-shelf-heading"><h2>Featured picks</h2><div className="flex gap-3"><button type="button" onClick={()=>setFeatured(i=>(i+1+Math.floor(Math.random()*Math.max(1,picks.length-1)))%picks.length)}>Shuffle</button><Link to="/explore">See all</Link></div></div>
           <div className="aurora-shelf">{picks.map(p=><Link key={p.id} to={`/media/${p.id}`}><img src={mediaSrc(p.thumb_url || p.url)} alt="" loading="lazy" decoding="async"/><span>{p.title || "View media"}</span></Link>)}</div>
         </>;
       })()}
@@ -198,5 +198,5 @@ function ContinueWatching({userId}) {
     return ()=>controller.abort();
   },[userId]);
   if(!rows.length)return null;
-  return <section className="aurora-continue"><div className="aurora-shelf-heading"><h2>Continue watching</h2></div><div className="aurora-shelf">{rows.map(e=><Link key={e.id} to={"/media/"+encodeURIComponent(e.id)}>{e.media.thumb_url && <img src={mediaSrc(e.media.thumb_url)} alt="" loading="lazy"/>}<span>{e.media.title||"Resume video"}</span><progress aria-label="Playback progress" max={e.duration} value={e.position}/></Link>)}</div></section>;
+  return <section className="aurora-continue"><div className="aurora-shelf-heading"><h2>Continue Watching</h2></div><div className="aurora-shelf">{rows.map(e=><Link key={e.id} to={"/media/"+encodeURIComponent(e.id)}>{e.media.thumb_url && <img src={mediaSrc(e.media.thumb_url)} alt="" loading="lazy"/>}<span>{e.media.title||"Resume video"}</span><progress aria-label="Playback progress" max={e.duration} value={e.position}/></Link>)}</div></section>;
 }
