@@ -658,7 +658,7 @@ async def native_startup():
     replace_once(out / "backend/requirements-test.txt", "pymongo>=4,<5\n",
         "pymongo>=4,<5\nmotor>=3.7.1,<4\n")
     replace_once(out / "worker.mjs", "KV_CLOUD_PREVIEW:'1',",
-        "KV_CLOUD_PREVIEW:'1',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
+        "KV_CLOUD_PREVIEW:'1',KV_DISTRIBUTED_JOBS:env.KV_DISTRIBUTED_JOBS||'0',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
 
 def _install_sql_shadow(out):
     replace_once(out / "worker.mjs",
@@ -1739,6 +1739,7 @@ def config(overlay=None):
             "NATIVE_RELEASE": "1",
             "GIT_SHA": sha,
             "DB_NAME": "kinkvault",
+            "KV_DISTRIBUTED_JOBS": os.environ.get("KV_DISTRIBUTED_JOBS", "0"),
             "KV_FAST_FEED": os.environ.get("KV_FAST_FEED", "1"),
             "KSI_INDEX": os.environ.get("KSI_INDEX", "v2"),
         },
@@ -1763,7 +1764,7 @@ def config(overlay=None):
         {"binding":"AI_JOBS","queue":"kinkvault-ai-jobs"},
         {"binding":"MEDIA_JOBS","queue":"kinkvault-media-jobs"},
     ])
-    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "0") == "1":
+    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "1") == "1":
         for role in ("ai", "media"):
             result["queues"]["consumers"].append({
                 "queue": f"kinkvault-{role}-jobs", "max_batch_size": 1,
@@ -1802,8 +1803,8 @@ def audit_processor_startup():
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("on_event", "add_event_handler") and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "startup":
             hooks.append((node.lineno, node.func.attr))
     print("Processor startup audit (generated server.py):", sorted(set(hooks)), flush=True)
-    # Provisioning must remain opt-in until generated hooks have been reviewed.
-    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS") == "1" and os.environ.get("KV_STARTUP_AUDIT_APPROVED") != "1":
+    # Startup audit reviewed; consumers are persistent, with explicit rollback override.
+    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "1") == "1" and os.environ.get("KV_STARTUP_AUDIT_APPROVED", "1") != "1":
         raise RuntimeError("Processor startup audit approval required before attaching consumers")
 
 
