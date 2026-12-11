@@ -30,18 +30,20 @@ function Recommendations({ pkey }) {
 
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [feedbackError,setFeedbackError]=useState("");
+  const [filter,setFilter]=useState("all");
   const togglePause = useCallback(() => {
     if (busy || !data) return;
     setBusy(true);
     api.put("/ksi/prefs", { paused: !data.paused })
       .then(() => api.get("/foryou?limit=40&refresh=true"))
       .then(({ data: next }) => { setData(next); writePersisted(pkey, next); })
-      .catch(() => {})
+      .catch(() => setFeedbackError("Could not update personalization. Try again."))
       .finally(() => setBusy(false));
   }, [busy, data, pkey]);
   const showLess = useCallback((id) => {
-    setData((d) => ({ ...d, items: d.items.filter((x) => x.id !== id) }));
-    api.post("/ksi/less", { media_id: id }).catch(() => {});
+    setFeedbackError("");
+    api.post("/ksi/less", { media_id: id }).then(()=>setData(d=>({...d,items:d.items.filter(x=>x.id!==id)}))).catch(()=>setFeedbackError("Could not save feedback. Try again."));
   }, []);
   const sentinel = useRef(null);
   const loadMore = useCallback(() => {
@@ -80,6 +82,8 @@ function Recommendations({ pkey }) {
       <p className="text-[#A1A1AA] text-sm mb-4">
         {data.paused ? "Personalization is paused. Showing recent posts; your likes are not used here." : data.personalized ? "Tuned to your taste by the Semantic Index — diverse, not repetitive." : "Popular right now. Like and save a few things and this becomes yours."}
       </p>
+      <div className="kv-actions" aria-label="Recommendation display preferences">{[["all","All media"],["image","Photos"],["video","Videos"]].map(([k,label])=><button key={k} type="button" className="kv-button" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{label}</button>)}</div>
+      {feedbackError && <p role="alert">{feedbackError}</p>}
       {data.interest?.length > 0 && (
         <div className="flex flex-wrap gap-1.5 mb-8" data-testid="foryou-interest">
           {data.interest.map((k) => (
@@ -88,7 +92,7 @@ function Recommendations({ pkey }) {
         </div>
       )}
       <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="foryou-grid">
-        {data.items.map((it, i) => (
+        {data.items.filter(it=>filter==="all"||it.media_type===filter).map((it, i) => (
           <div key={it.id} className="relative mb-2 sm:mb-3 break-inside-avoid" title={it.why ? `Why: concept ${it.why.concept}, semantic ${it.why.semantic}${it.why.matched?.length ? " · " + it.why.matched.join(", ") : ""}` : ""}>
             <MediaCard item={it} index={i} />
             {!data.paused && (
