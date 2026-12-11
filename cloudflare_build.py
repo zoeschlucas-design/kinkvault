@@ -1086,6 +1086,7 @@ def prepare(mongo_only=False):
         "frontend/src/components/StoryCard.jsx",
         "frontend/src/components/ThemeEditor.jsx",
         "frontend/src/pages/About.jsx",
+        "frontend/src/pages/Donate.jsx",
         "frontend/src/pages/Chat.jsx",
         "frontend/src/pages/Concepts.jsx",
         "frontend/src/pages/SeedrImport.jsx",
