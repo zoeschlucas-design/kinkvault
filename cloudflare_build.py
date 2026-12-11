@@ -1117,16 +1117,18 @@ def prepare(mongo_only=False):
     import_source = import_source.replace('className="max-w-[1200px] mx-auto', 'className="kv-create-redesign max-w-[1200px] mx-auto', 1)
     import_page.write_text(import_source, encoding="utf-8")
     # Operational monitoring patch against the native source, preserving native admin handlers.
-    admin_text = admin_text.replace('if (!stop) setTimeout(tick, 4000);', 'if (!stop) setTimeout(tick, document.hidden ? 60000 : (err ? 15000 : 4000));')
+    admin_text = admin_text.replace('const tick = async () => {', 'const tick = async () => { let failed = false;', 1)
+    admin_text = admin_text.replace('if (!stop) setErr(true);', 'failed = true; if (!stop) setErr(true);', 1)
+    admin_text = admin_text.replace('if (!stop) setTimeout(tick, 4000);', 'if (!stop) setTimeout(tick, document.hidden ? 60000 : (failed ? 15000 : 4000));')
     admin_text = admin_text.replace('const overall = cachePct;', 'const overall = Math.max(cachePct, s.cpu?.percent ?? 0, s.memory?.percent ?? 0, s.disk?.percent ?? 0);')
     admin_text = admin_text.replace('· media cache at {overall.toFixed(0)}%', '· highest resource utilization {overall.toFixed(0)}%')
     admin_text = admin_text.replace('{verdict}</p>', '{err ? "Latest refresh failed; displayed metrics may be stale." : overall >= 90 ? "High resource utilization. Review the individual gauges." : overall >= 75 ? "Elevated resource utilization." : "Resource utilization within normal thresholds."}</p>')
+    admin_text = admin_text.replace('{ost.word === "Healthy" ? "All Systems Healthy" : `System ${ost.word}`}', '{err ? "Metrics stale" : ost.word === "Healthy" ? "Resources healthy" : `System ${ost.word}`}')
     admin_text = admin_text.replace('Live · server', '{err ? "Stale" : "Last sampled"} · server')
     admin_text = admin_text.replace('last ~2 minutes · each point is a 4-second sample', 'last 30 samples · slower polling when hidden')
     # Keep the existing two-process ceiling; reduce new admissions under memory pressure.
     native_backend = OUT / "backend/server.py"
     # Install authenticated preference endpoints before the router is registered.
-    native_source = native_backend.read_text(encoding="utf-8")
     anchor = '@api_router.get("/site-theme")'
     replace_once(native_backend, anchor, """class HistorySyncReq(BaseModel):
     enabled: bool
