@@ -32,8 +32,8 @@ export default function StoryReview() {
   };
 
   return (
-    <div className="max-w-[900px] mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="story-review-page">
-      <div className="flex items-center gap-3 mb-2">
+    <div className="kv-review-workspace max-w-[900px] mx-auto px-4 sm:px-6 pt-16 pb-20" data-testid="story-review-page">
+      <div className="kv-review-heading flex items-center gap-3 mb-2">
         <AlertTriangle className="text-[#F1A817]" size={26} />
         <h1 className="font-heading text-3xl sm:text-4xl uppercase tracking-tighter text-white">Story review queue</h1>
       </div>
