@@ -37,7 +37,7 @@ function ConceptContent({ cacheKey, conceptKey: key }) {
   const heroSrc = hero ? mediaSrc(hero.thumb_url || hero.url) : null;
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="concept-page">
+    <div className="kv-concept-detail max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16" data-testid="concept-page">
       {heroSrc ? (
         <div className="relative rounded-3xl overflow-hidden mb-8 h-52 sm:h-72 border border-white/10 shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]" data-testid="concept-hero">
           <img src={heroSrc} alt={data.concept.label} className="absolute inset-0 w-full h-full object-cover scale-105" />
