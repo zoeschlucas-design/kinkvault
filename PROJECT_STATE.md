@@ -552,3 +552,5 @@ Owner approved full redesign and discovery roadmap. Isolated feature/aurora-over
 Aurora navigation styling implemented (9a238a8, a6fda83); owner prefers plain descriptive labels rather than branded names. Use Home, Explore, For You, AI Search, Library, Saved, Admin; keep Aurora internal. New feature functionality pending. No tests or deployment.
 
 Owner supplied six visual references; AURORA_DESIGN.md supersedes prior visual direction. Design specification committed; implementation pending, no tests/deployment.
+
+Mockup implementation: 79d0281 / 12a853f K lettermark, six mobile nav controls, More drawer, central K links existing AI Search, black/cyan palette; 9c75a80 / 12c99dc home tabs, featured carousel and horizontal shelf sourced from existing feed, save endpoint, existing posts retained. Featured section currently follows composer/feed heading; no watch history or new recommendation algorithm. Profile, Explore, Messages, Archive redesigns pending. No tests or deployment; verify CSS cascade and build integration before merge.
