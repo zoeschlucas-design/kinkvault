@@ -479,3 +479,20 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-personal-motion *, .kv-personal-motion *::before,.kv-personal-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 .kv-personal-minimal .aurora-featured,.kv-personal-minimal .aurora-hero,.kv-personal-minimal .aurora-dots{display:none!important}
 .aurora-history label{display:flex;align-items:center;gap:10px;padding:12px 0}.aurora-history h2{font-size:1.25rem;font-weight:700;margin:16px 0 8px}.aurora-history progress{display:block;width:100%;accent-color:#007bff}.aurora-history input:not([type=checkbox]){background:#08192d;border:1px solid #29486a;border-radius:8px;padding:8px;color:white}
+
+/* Shared account, administration and creation surfaces. */
+.kv-admin-redesign,.kv-create-redesign,.kv-auth-redesign{color:#eef5ff}
+.kv-admin-redesign h1,.kv-create-redesign h1,.kv-auth-redesign h1{text-transform:none;letter-spacing:-.035em;font-weight:750}
+.kv-admin-redesign main{min-width:0}
+.kv-admin-redesign [data-testid^="stat-"]{background:linear-gradient(145deg,#10233a,#081321);border-color:#234363;border-radius:16px}
+.kv-admin-redesign [data-testid^="stat-"] p:last-child{color:#9eb3cc}
+.kv-create-intro{color:#a6b8ce;margin:0 0 24px;line-height:1.6}
+.kv-create-redesign form,.kv-auth-redesign form{padding:clamp(14px,3vw,24px);border:1px solid #1c3b59;border-radius:18px;background:#081321}
+.kv-create-redesign input:not([type=checkbox]):not([type=radio]):not([type=file]),.kv-create-redesign textarea,.kv-create-redesign select,.kv-auth-redesign input:not([type=checkbox]){background:#050d19;border-color:#29486a;color:#eef5ff;border-radius:10px}
+.kv-create-redesign [class*="border-dashed"]{border-color:#275d91;background:#08192d}
+.kv-auth-redesign{padding:clamp(12px,3vw,28px);border:1px solid #21405f;border-radius:24px;background:linear-gradient(150deg,#0d2035,#050a12)}
+.kv-auth-mark{font-size:30px;font-weight:900;line-height:1;color:white}
+.kv-auth-redesign form{padding:0;border:0;background:transparent}
+.aurora-history{border:1px solid #1c3b59;background:#081321;border-radius:16px;padding:clamp(12px,3vw,24px)}
+.aurora-history label{border-bottom:1px solid #1a3048;color:#d9e6f5}
+.aurora-history input[type=checkbox]{accent-color:#007bff;width:18px;height:18px;flex-shrink:0}
