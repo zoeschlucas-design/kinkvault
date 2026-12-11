@@ -1299,6 +1299,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.job_runtime import install_job_reliability
 
         install_job_reliability(ROOT, OUT)
+        from cloudflare.remote_import import install as install_remote_import
+        install_remote_import(ROOT, OUT)
 
         from cloudflare.fast_feed_runtime import install_fast_feed
 
