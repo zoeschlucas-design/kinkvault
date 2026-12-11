@@ -409,6 +409,8 @@ function VerifyBanner() {
 export default function Layout({ children }) {
   const { user } = useAuth();
   const [personal,setPersonal]=useState({});
+  const [allowMinimal,setAllowMinimal]=useState(false);
+  useEffect(()=>{let active=true;api.get("/experimental-display").then(({data})=>{if(active)setAllowMinimal(data.minimal_home===true)}).catch(()=>{});if(user?.id)api.get("/me/display-preferences").then(({data})=>{if(active){setPersonal(data);try{localStorage.setItem("kv-personal:"+user.id,JSON.stringify(data))}catch{}}}).catch(()=>{});return()=>{active=false}},[user?.id]);
   useEffect(()=>{const read=()=>{try{setPersonal(user?.id?JSON.parse(localStorage.getItem("kv-personal:"+user.id)||"{}"):{})}catch{setPersonal({})}};read();window.addEventListener("kv-personal-change",read);return ()=>window.removeEventListener("kv-personal-change",read)},[user?.id]);
   return <CommunityLayout key={JSON.stringify(user?.id ?? null)} user={user}>{children}</CommunityLayout>;
 }
@@ -426,7 +428,7 @@ function CommunityLayout({ children, user }) {
   }, [user]);
 
   return (
-    <div className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&personal.hideFeatured?" kv-personal-minimal":"")}>
+    <div className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&allowMinimal&&personal.hideFeatured?" kv-personal-minimal":"")}>
       <a href="#main-content" className="kv-skip">Skip to content</a>
       <AnnouncementBar />
       <SiteTheme />
