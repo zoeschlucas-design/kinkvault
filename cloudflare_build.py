@@ -1739,7 +1739,7 @@ def config(overlay=None):
             "NATIVE_RELEASE": "1",
             "GIT_SHA": sha,
             "DB_NAME": "kinkvault",
-            "KV_DISTRIBUTED_JOBS": os.environ.get("KV_DISTRIBUTED_JOBS", "0"),
+            "KV_DISTRIBUTED_JOBS": os.environ.get("KV_DISTRIBUTED_JOBS", "1"),
             "KV_FAST_FEED": os.environ.get("KV_FAST_FEED", "1"),
             "KSI_INDEX": os.environ.get("KSI_INDEX", "v2"),
         },
