@@ -559,3 +559,20 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-story-studio textarea{background:#071321;border-color:#24527b;border-radius:12px}
 .kv-review-workspace [data-testid=story-review-empty]{background:#071321;border-color:#24527b}
 @media(max-width:479px){.kv-ai-workspace h1,.kv-recommendation-workspace h1,.kv-story-studio h1,.kv-review-workspace h1{font-size:28px}.kv-ai-workspace form>div{min-width:0}.kv-recommendation-heading button{margin-left:0}}
+
+.kv-saved-library>div:first-child{padding:20px 14px;border:1px solid #28527a;border-radius:16px;background:linear-gradient(140deg,#102d4c,#071321)}
+.kv-saved-library h1{font-size:clamp(24px,6vw,36px);text-transform:none}
+.kv-saved-library [data-testid=saved-empty]{background:#071321;border-color:#28527a}
+.kv-concept-detail{padding-top:24px}
+.kv-concept-detail [data-testid=concept-hero]{border-color:#28527a;border-radius:16px}
+.kv-concept-detail [data-testid=concept-related] a{border-color:#28527a;background:#08192d}
+.kv-reading-room{padding-top:24px}
+.kv-reading-room [data-testid=story-title]{font-size:clamp(28px,6vw,44px);text-transform:none;letter-spacing:-.035em}
+.kv-reading-room [data-testid=story-body]{background:#071321;border:1px solid #203d5b;border-radius:16px;padding:clamp(16px,4vw,32px);line-height:1.9;overflow-wrap:anywhere}
+.kv-support-workspace>div:first-child{background:radial-gradient(ellipse at top,#123e69,#071321 75%);border:1px solid #28527a;border-radius:20px;padding:24px 16px}
+.kv-support-workspace [data-testid=donate-frequency]{border:1px solid #28527a}
+.kv-support-workspace input,.kv-support-workspace textarea{background:#030b15;border-color:#28527a;border-radius:10px}
+.kv-support-workspace [data-testid=donate-submit]{background:#007bff;color:white}
+.kv-admin-redesign [role=tablist]{overflow-x:auto;max-width:100%}
+.kv-admin-redesign table{font-variant-numeric:tabular-nums}
+.kv-admin-redesign input,.kv-create-redesign input,.kv-create-redesign textarea{border-radius:10px;border-color:#28527a}
