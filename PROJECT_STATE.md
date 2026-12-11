@@ -691,3 +691,6 @@ Run 48817515676 routing regression step passed all six tests. 0105b7e adds gener
 
 
 99cee94/82300bb add five generated queue consumer tests and CI integration. ede5bd1 fixes extraction boundary; run 48817921807 still failed because Mongo runtime stripped processor classes and consumer. d488617 narrows removal to obsolete public-cache import, preserving processor exports and consumer. Run 48818009512 passed generated backend preparation, all seven Python tests and five Node queue tests; full build running. No live queue/container verification. Activation off. Next: verify full build, provision only with distributed dispatch and consumer attachment off, verify deployment before staged activation.
+
+
+Run 48818009512 all build, regression and config steps passed. a516d0b adds guarded provisioning workflow using existing GitHub Cloudflare secrets, provisioning=1, consumers=0, distributed=0, full build/tests and health check. Deployment not yet verified; future builds must retain provisioning after migration; avoid competing deployment workflows.
