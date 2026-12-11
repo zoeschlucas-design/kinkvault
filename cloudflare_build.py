@@ -1773,8 +1773,27 @@ def config(overlay=None):
 def run(*args,cwd=OUT,env=None):
     subprocess.run(args,cwd=cwd,env=env,check=True)
 
+def audit_processor_startup():
+    import ast
+    source = OUT / "backend" / "server.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    hooks = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute) and decorator.func.attr == "on_event" and decorator.args and isinstance(decorator.args[0], ast.Constant) and decorator.args[0].value == "startup":
+                    hooks.append((node.lineno, node.name))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("on_event", "add_event_handler") and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "startup":
+            hooks.append((node.lineno, node.func.attr))
+    print("Processor startup audit (generated server.py):", sorted(set(hooks)), flush=True)
+    # Provisioning must remain opt-in until generated hooks have been reviewed.
+    if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS") == "1" and os.environ.get("KV_STARTUP_AUDIT_APPROVED") != "1":
+        raise RuntimeError("Processor startup audit approval required before attaching consumers")
+
+
 def build():
     prepare(mongo_only=True)
+    audit_processor_startup()
     run("node","--check","worker.mjs")
     run("node","--check","warm-worker.mjs")
     run("npm","install","--no-audit","--no-fund")
