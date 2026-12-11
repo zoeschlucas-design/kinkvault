@@ -9,6 +9,7 @@ import { CoverControls } from "../components/CoverControls";
 import { ProfileSongPlayer, ProfileSongEditor } from "../components/ProfileSong";
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
+import { WindowedMediaGrid } from "./Explore";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
@@ -328,9 +329,7 @@ function ProfileContent({ username, user, setUser }) {
         ) : shown.length === 0 ? (
           <p data-testid={`profile-empty-${tab}`} className="kv-state">{EMPTY[tab]}</p>
         ) : (
-          <div className="aurora-media-grid" data-testid={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`}>
-            {shown.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
-          </div>
+          <WindowedMediaGrid items={shown} testId={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`} />
         )}
       </div>
       )}
