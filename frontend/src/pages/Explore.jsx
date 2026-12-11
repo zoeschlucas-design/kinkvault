@@ -194,7 +194,7 @@ function ExploreGrid({ viewer }) {
           </div>
         )}
 
-        {!q && !tag && feed === "all" && <SmartCollections />}
+        {!q && !tag && feed === "all" && <><section className="aurora-categories"><h2>Browse categories</h2><div>{tags.slice(0,12).map(t=><Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`}><Hash size={20}/><strong>{t.tag}</strong><small>{t.count} posts</small></Link>)}</div></section><SmartCollections /></>}
         <div className="kv-explore-toolbar">
           <div className="flex items-center gap-3">
             <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
