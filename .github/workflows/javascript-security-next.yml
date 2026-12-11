@@ -1,0 +1,51 @@
+name: JavaScript security compatibility trial
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloudflare-performance]
+    paths: ['.github/workflows/javascript-security-next.yml']
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python cloudflare_build.py --prepare-mongo-only
+      - name: Inventory Zod and legacy tooling usage
+        working-directory: .cloud-native/frontend
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          for p in Path('src').rglob('*'):
+              if p.suffix not in ('.js','.jsx','.ts','.tsx'): continue
+              s=p.read_text(errors='replace')
+              if re.search(r"""['"]zod(?:/[^'"]*)?['"]|zodResolver""",s):
+                  print(p, 'Zod references:', len(re.findall(r'\bz\.|zodResolver',s)))
+          PY
+      - name: Trial Zod upgrade independently
+        working-directory: .cloud-native/frontend
+        env:
+          CI: 'false'
+          GENERATE_SOURCEMAP: 'false'
+          DISABLE_ESLINT_PLUGIN: 'true'
+          REACT_APP_BACKEND_URL: ''
+        run: |
+          npm install --save-exact zod@4.6.7 --legacy-peer-deps --no-audit --no-fund
+          npm run build
+          npm audit --json > audit-zod.json || true
+          node -e 'const a=require("./audit-zod.json"); if(!a.vulnerabilities) throw Error("Audit unavailable"); console.log(JSON.stringify(a.metadata)); console.log("Zod finding:",JSON.stringify(a.vulnerabilities.zod??null));'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zod-compatibility-audit
+          path: .cloud-native/frontend/audit-zod.json
+          include-hidden-files: true
