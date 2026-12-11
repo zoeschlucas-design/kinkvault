@@ -42,6 +42,19 @@ export default function RemoteImport() {
   const [job, setJob] = useState(null);
   const timer = useRef(null);
   const [history, setHistory] = useState([]);
+  const [publishing, setPublishing] = useState(false);
+  const publishVideos = async () => {
+    setPublishing(true);
+    try {
+      const {data} = await api.get("/rapidseedbox/publish-videos");
+      if (!data.count) return toast.info("No private imported videos found");
+      if (!window.confirm("Make " + data.count + " of your private RapidSeedbox videos public?")) return;
+      const result = await api.post("/rapidseedbox/publish-videos");
+      toast.success("Published " + result.data.published + " videos");
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Bulk publishing failed");
+    } finally { setPublishing(false); }
+  };
   const refreshJobs = () => api.get("/rapidseedbox/jobs").then(({data}) => setHistory(data)).catch(() => {});
   useEffect(() => { refreshJobs(); }, []);
   const resume = async (id) => { try { await api.post(`/rapidseedbox/jobs/${id}/resume`); setJob(null); setJobId(null); refreshJobs(); setTimeout(() => setJobId(id), 0); } catch { toast.error("Unable to resume job"); } };
@@ -133,6 +146,7 @@ export default function RemoteImport() {
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your RapidSeedbox cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
       <button onClick={()=>setEditingConnection(true)} className="mb-4 text-sm text-[var(--kv-link)]">Connection settings</button>
+      <button onClick={publishVideos} disabled={publishing} className="block mb-4 px-4 py-2 rounded-xl border border-white/20 text-sm text-white disabled:opacity-50">{publishing ? "Checking videos…" : "Publish All Imported Videos"}</button>
       {history.length > 0 && <div className="mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
       {jobId && job && (
         <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
