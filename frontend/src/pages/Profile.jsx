@@ -258,9 +258,9 @@ function ProfileContent({ username, user, setUser }) {
               <p className="text-[#9CA3AF] text-sm mt-3 max-w-md leading-relaxed">{profile.bio}</p>
             ) : null}
             <div className="kv-profile-stats">
-              <span className="text-white font-semibold">{profile.media_count ?? "—"} <span className="text-[#6B7280] font-normal">POSTS</span></span>
-              <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">FOLLOWERS</span></button>
-              <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">FOLLOWING</span></button>
+              <span className="text-white font-semibold">{profile.media_count ?? "—"} <span className="text-[#6B7280] font-normal">Uploads</span></span>
+              <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">Followers</span></button>
+              <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">Following</span></button>
               <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
             </div>
           </div>
@@ -328,7 +328,7 @@ function ProfileContent({ username, user, setUser }) {
         ) : shown.length === 0 ? (
           <p data-testid={`profile-empty-${tab}`} className="kv-state">{EMPTY[tab]}</p>
         ) : (
-          <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`}>
+          <div className="aurora-media-grid" data-testid={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`}>
             {shown.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
           </div>
         )}
