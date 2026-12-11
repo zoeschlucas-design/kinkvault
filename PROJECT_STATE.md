@@ -676,3 +676,6 @@ Audit run 48815177355 succeeded for e77473a (generated syntax, not runtime). fed
 
 
 eb8f825 and 4ea28f0 wire authenticated active-role cron metrics collection to web-only report endpoint, upsert latest sample per role in Mongo processor_metrics and expose samples plus 10-minute freshness availability via admin API. No extra idle polling. Existing keepalive now uses metrics request. UI not yet wired; stale samples retained with received_at. Build/runtime tests and deployment unverified; activation flags off. Next add admin UI and test generated worker syntax and role paths.
+
+
+c1422e0: JobsPanel now displays web/AI/media resource samples, freshness, unavailable/error states, reported running jobs and per-job executor/target. Admin-only polling every 30s while panel open, no direct processor wakeups; existing UI style retained. Counts bounded by API limit; metrics are process/system measurements, not container quotas. No frontend build or runtime verification yet. Next integration tests, including generated worker syntax and frontend compilation; activation off.
