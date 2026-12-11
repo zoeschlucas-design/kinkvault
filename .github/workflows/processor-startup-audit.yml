@@ -47,6 +47,8 @@ jobs:
           PY
       - name: Processor routing regression tests
         run: python -m unittest cloudflare.test_processor_routing -v
+      - name: Processor queue regression tests
+        run: node --test cloudflare/test_processor_queue.mjs
       - name: Full production build without deployment
         env:
           KV_PROVISION_PROCESSORS: '0'
