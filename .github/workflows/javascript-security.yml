@@ -1,0 +1,40 @@
+name: Production JavaScript security audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloudflare-performance]
+    paths: ['.github/workflows/javascript-security.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python cloudflare_build.py --prepare-mongo-only
+      - name: Audit actual production dependency trees
+        run: |
+          set -e
+          for dir in .cloud-native .cloud-native/frontend; do
+            (
+              cd "$dir"
+              npm install --package-lock-only --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+              npm audit --json > audit.json || true
+              node -e 'const a=require("./audit.json"); if(!a.vulnerabilities) throw Error("Audit unavailable"); console.log(JSON.stringify(a.metadata)); for(const [name,v] of Object.entries(a.vulnerabilities)) if(["high","critical"].includes(v.severity)) console.log(JSON.stringify({name,severity:v.severity,range:v.range,via:v.via,fixAvailable:v.fixAvailable,nodes:v.nodes}));'
+            )
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: javascript-audit
+          path: |
+            .cloud-native/audit.json
+            .cloud-native/frontend/audit.json
+          include-hidden-files: true
