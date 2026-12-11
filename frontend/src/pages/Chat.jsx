@@ -32,9 +32,9 @@ function dayLabel(iso) {
 // iOS Safari pans the whole layout viewport when the keyboard opens, which drags a
 // document-flow chat (and its composer) up under the keyboard. On phones, pin the chat box to
 // the visual viewport with position: fixed and snap any document scroll back to 0.
-function useMobileChatViewport(boxRef) {
+function useMobileChatViewport(boxRef, enabled) {
   useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    if (!enabled || typeof window === "undefined" || !window.matchMedia) return undefined;
     const mq = window.matchMedia("(max-width: 639px)");
     const vv = window.visualViewport;
     const html = document.documentElement;
@@ -115,7 +115,7 @@ function useMobileChatViewport(boxRef) {
       if (raf) cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [enabled]);
 }
 
 export default function Chat() {
@@ -124,52 +124,58 @@ export default function Chat() {
   const [loadingList, setLoadingList] = useState(true);
   const [showNew, setShowNew] = useState(false);
   const [filter, setFilter] = useState("");
+  const [inbox, setInbox] = useState("all");
+  const pendingList = useRef(false);
 
   const loadList = useCallback(async () => {
+    if (document.hidden || pendingList.current) return;
+    pendingList.current = true;
     try {
       const { data } = await api.get("/conversations");
       setConvos(data);
-    } catch { /* keep last list */ } finally { setLoadingList(false); }
+    } catch { /* keep last list */ } finally { pendingList.current = false; setLoadingList(false); }
   }, []);
 
   useEffect(() => {
     loadList();
-    const t = setInterval(loadList, 10000);
-    return () => clearInterval(t);
+    const t = setInterval(loadList, 15000);
+    document.addEventListener("visibilitychange", loadList);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", loadList); };
   }, [loadList]);
 
-  const shown = convos.filter((c) => !filter || (c.title || "").toLowerCase().includes(filter.toLowerCase()));
+  const shown = convos.filter(c => (inbox === "all" || (inbox === "unread" ? c.unread > 0 : c.type === "group")) && (!filter || (c.title || "").toLowerCase().includes(filter.trim().toLowerCase())));
   const [fitRef, boxH] = useFitHeight();
   const chatBoxRef = useRef(null);
   const boxRef = useCallback((node) => { chatBoxRef.current = node; fitRef(node); }, [fitRef]);
-  useMobileChatViewport(chatBoxRef);
+  useMobileChatViewport(chatBoxRef, !!id);
 
   return (
     <div className="max-w-[1200px] mx-auto px-0 sm:px-6 lg:px-8 sm:pt-4 sm:pb-6" data-testid="chat-page">
-      <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#03070D] overflow-hidden">
-        <aside className={`w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#08192D] ${id ? "hidden sm:flex" : "flex"}`}>
-          <div className="flex items-center justify-between px-4 h-14 border-b border-white/10 shrink-0">
+      <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className={`kv-message-shell ${id ? "kv-message-thread" : "kv-message-inbox"} flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#03070D] overflow-hidden`}>
+        <aside className={`kv-message-sidebar w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#08192D] ${id ? "hidden sm:flex" : "flex"}`}>
+          <div className="kv-message-heading flex items-center justify-between px-4 h-14 shrink-0">
             <h1 className="font-heading text-2xl font-bold text-white">Messages</h1>
             <button data-testid="new-chat-btn" onClick={() => setShowNew(true)} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0052CC] text-white flex items-center justify-center transition-colors" aria-label="New chat"><Plus size={18} /></button>
           </div>
           <div className="px-3 py-2.5 border-b border-white/10">
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
-              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search messages..." className="w-full bg-[#0B101D] border border-white/10 rounded-full pl-8 pr-3 py-2 text-sm text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0066FF]" />
+              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search conversations" aria-label="Search conversations" className="w-full bg-[#0B101D] border border-white/10 rounded-full pl-8 pr-3 py-2 text-sm text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0066FF]" />
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto custom-scrollbar" data-testid="conversation-list">
+          <div className="kv-inbox-filters" aria-label="Conversation filters">{[["all","All"],["unread","Unread"],["group","Groups"]].map(([key,label])=><button type="button" key={key} aria-pressed={inbox===key} onClick={()=>setInbox(key)}>{label}{key==="unread" && convos.some(c=>c.unread>0) ? ` (${convos.filter(c=>c.unread>0).length})` : ""}</button>)}</div>
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar" data-testid="conversation-list">
             {loadingList ? (
               <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
             ) : shown.length === 0 ? (
               <div className="text-center py-16 px-4" data-testid="chat-empty">
                 <MessageCircle size={32} className="mx-auto text-[#334155] mb-3" />
-                <p className="text-white font-semibold mb-4">{filter ? "No matches" : "No chats yet"}</p>
-                {!filter && <button onClick={() => setShowNew(true)} className="bg-[#0066FF] hover:bg-[#0052CC] text-white font-semibold text-sm px-5 py-2 rounded-full transition-colors">Start a chat</button>}
+                <p className="text-white font-semibold mb-4">{filter ? "No matches" : inbox === "unread" ? "You’re all caught up" : inbox === "group" ? "No group chats" : "No chats yet"}</p>
+                {!filter && inbox === "all" && <button onClick={() => setShowNew(true)} className="bg-[#0066FF] hover:bg-[#0052CC] text-white font-semibold text-sm px-5 py-2 rounded-full transition-colors">Start a chat</button>}
               </div>
             ) : shown.map((c) => (
               <Link key={c.id} to={`/chat/${c.id}`} data-testid={`conversation-item-${c.id}`}
-                className={`aurora-conversation flex items-center gap-3 px-4 py-3 transition-colors ${id === c.id ? "bg-[#0066FF]/15 border-l-2 border-[#0066FF]" : "hover:bg-white/[0.04] border-l-2 border-transparent"}`}>
+                className={`aurora-conversation ${c.unread > 0 ? "kv-conversation-unread" : ""} flex items-center gap-3 px-4 py-3 transition-colors ${id === c.id ? "bg-[#0066FF]/15 border-l-2 border-[#0066FF]" : "hover:bg-white/[0.04] border-l-2 border-transparent"}`}>
                 <ConvAvatar c={c} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -207,7 +213,7 @@ export default function Chat() {
 function ConvAvatar({ c, size = "w-11 h-11" }) {
   const { user: me } = useAuth();
   const other = c.type !== "group" ? c.members?.find((m) => m.id !== me?.id)?.username : null;
-  const img = c.avatar_url ? <img src={avatarSrc(c.avatar_url)} alt={c.title} className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />
+  const img = c.avatar_url ? <img src={avatarSrc(c.avatar_url)} alt={c.title} loading="lazy" decoding="async" className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />
     : c.type === "group" ? <div className={`${size} rounded-full bg-[#0B101D] border border-white/10 flex items-center justify-center text-[#0066FF] shrink-0`}><Users size={18} /></div>
     : <div className={`${size} rounded-full bg-[#0066FF] flex items-center justify-center font-semibold text-white shrink-0`}>{c.title?.[0]?.toUpperCase()}</div>;
   return <span className="relative shrink-0">{img}{other && <OnlineDot username={other} size={11} />}</span>;
