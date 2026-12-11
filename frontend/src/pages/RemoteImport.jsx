@@ -16,6 +16,10 @@ export default function RemoteImport() {
   const [jobId, setJobId] = useState(null);
   const [job, setJob] = useState(null);
   const timer = useRef(null);
+  const [history, setHistory] = useState([]);
+  const refreshJobs = () => api.get("/rapidseedbox/jobs").then(({data}) => setHistory(data)).catch(() => {});
+  useEffect(() => { refreshJobs(); }, []);
+  const resume = async (id) => { try { await api.post(`/rapidseedbox/jobs/${id}/resume`); setJob(null); setJobId(null); refreshJobs(); setTimeout(() => setJobId(id), 0); } catch { toast.error("Unable to resume job"); } };
 
   const folderId = path[path.length - 1].id;
 
@@ -71,7 +75,7 @@ export default function RemoteImport() {
     if (!jobId) return;
     const poll = () => api.get(`/import-jobs/${jobId}`).then(({ data }) => {
       setJob(data);
-      if (["completed", "cancelled", "failed"].includes(data.status)) { clearInterval(timer.current); }
+      if (["completed", "cancelled", "failed"].includes(data.status)) { clearInterval(timer.current); refreshJobs(); }
     }).catch(() => {});
     poll();
     timer.current = setInterval(poll, 1500);
@@ -95,6 +99,7 @@ export default function RemoteImport() {
       <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[var(--kv-link)]" /> RapidSeedbox import</h1>
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your RapidSeedbox cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
+      {history.length > 0 && <div className="mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
       {jobId && job && (
         <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
           <div className="flex items-center justify-between mb-2">
