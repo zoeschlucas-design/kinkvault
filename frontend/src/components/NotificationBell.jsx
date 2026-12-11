@@ -82,7 +82,7 @@ export default function NotificationBell() {
           </span>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] w-[360px] max-w-[calc(100vw-1rem)] p-0 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
+      <DropdownMenuContent align="end" className="kv-notification-panel bg-[#0A0A0A] border-[#1C1C1F] text-[#FFFFFF] w-[360px] max-w-[calc(100vw-1rem)] p-0 shadow-[0_12px_28px_rgba(0,0,0,0.5)]">
         <div className="flex items-center justify-between px-4 py-3 border-b border-[#1C1C1F]">
           <span className="font-bold text-lg">Notifications</span>
           <button data-testid="notif-mark-all" onClick={markAll} className="text-xs text-[#4599FF] hover:underline flex items-center gap-1"><CheckCheck size={13} /> Mark all read</button>
