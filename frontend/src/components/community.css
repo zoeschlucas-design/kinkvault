@@ -473,3 +473,9 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 @media(min-width:768px){.aurora-categories>div{grid-template-columns:repeat(6,minmax(0,1fr))}}
 
 .aurora-discovery-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}.aurora-discovery-actions .kv-button{flex:1 1 auto;justify-content:center;min-height:44px}
+
+.kv-personal-compact .aurora-media-grid{gap:4px;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(min-width:900px){.kv-personal-compact .aurora-media-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.kv-personal-motion *, .kv-personal-motion *::before,.kv-personal-motion *::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+.kv-personal-minimal .aurora-featured,.kv-personal-minimal .aurora-hero,.kv-personal-minimal .aurora-dots{display:none!important}
+.aurora-history label{display:flex;align-items:center;gap:10px;padding:12px 0}.aurora-history h2{font-size:1.25rem;font-weight:700;margin:16px 0 8px}.aurora-history progress{display:block;width:100%;accent-color:#007bff}.aurora-history input:not([type=checkbox]){background:#08192d;border:1px solid #29486a;border-radius:8px;padding:8px;color:white}
