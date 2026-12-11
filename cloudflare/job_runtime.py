@@ -98,6 +98,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
                 sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {
                     "dispatch_state": "ready", "worker": worker.__name__, "params": {"workers": max_workers, "pace": pace_seconds, "auto_retry": auto_retry},
                     "updated_at": datetime.now(timezone.utc)}, "$unset": {"execution_claim": "", "execution_started_at": ""}})
+                _notify_processor(role)
                 return
             # Incomplete persistence must not be dispatched or silently duplicated.
             sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "stopped", "paused_reason": "dispatch_persistence_failed"}})
@@ -803,6 +804,7 @@ def patch_ksi_dispatch(server):
             upsert=True)
     except DuplicateKeyError:
         raise HTTPException(status_code=409, detail="An index run is already in progress")
+    await run_in_threadpool(_notify_processor, "ai")
     return {"ok": True, "queued": "all" if all else eff_limit}
 ''',
         "ksi_cancel": '''async def ksi_cancel(staff: dict = Depends(require_staff)):
@@ -825,6 +827,17 @@ def patch_ksi_dispatch(server):
 
 
 KSI_DISPATCH = r'''
+def _notify_processor(role):
+    import os, requests
+    if role not in ('ai', 'media') or os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':
+        return
+    try:
+        url = os.environ['KV_BRIDGE_URL'].rstrip('/') + '/__internal/processor-notify'
+        response = requests.post(url, json={'role': role}, headers={'Authorization': 'Bearer ' + os.environ['KV_BRIDGE_TOKEN']}, timeout=(2, 3), allow_redirects=False)
+        response.raise_for_status()
+    except Exception:
+        logger.warning('Processor notification deferred to scheduler: %s', role)
+
 def _ksi_take_dispatched(sync, accepted=None):
     import uuid
     from pymongo import ReturnDocument
