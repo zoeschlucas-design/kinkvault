@@ -5,8 +5,8 @@ import vm from 'node:vm';
 
 const source = readFileSync('.cloud-native/warm-worker.mjs', 'utf8');
 const start = source.indexOf('async function consumeProcessor(');
-const end = source.indexOf('\nimport ', start);
-assert.ok(start >= 0 && end > start);
+const end = source.indexOf('\n}', start) + 2;
+assert.ok(start >= 0 && end > start, 'Generated consumer function not found');
 function harness(response) {
   const calls = [];
   const ctx = {Request, console: {warn() {}}, getContainer(binding, role) {
