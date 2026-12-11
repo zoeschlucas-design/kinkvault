@@ -278,15 +278,15 @@ function ExploreGrid({ viewer }) {
               </>
             ) : (
               <>
-                <p className="text-xl font-semibold text-slate-100 mb-3">Nothing archived yet</p>
-                <p className="text-slate-400 text-sm mb-6">Be the first to preserve something.</p>
+                <p className="text-xl font-semibold text-slate-100 mb-3">No media yet</p>
+                <p className="text-slate-400 text-sm mb-6">Share something with the community.</p>
                 <Link to="/upload" className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] hover:shadow-[0_8px_30px_rgba(0,102,255,0.4)] transition-all">Upload Media</Link>
               </>
             )}
           </div>
         ) : (
           <>
-            <div className="columns-2 md:columns-3 lg:columns-4 gap-3 sm:gap-4" data-testid="media-grid">
+            <div className="aurora-media-grid" data-testid="media-grid">
               {items.map((item, i) => <MediaCard key={item.id} item={item} index={i} />)}
             </div>
             <div ref={sentinel} className="h-16 flex items-center justify-center mt-4" data-testid="infinite-sentinel">
