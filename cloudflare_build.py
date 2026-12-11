@@ -1342,6 +1342,10 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
     # Preserve original handlers and named Durable Object exports.
     (OUT / "warm-worker.mjs").write_text("""import original, {proxyBackend} from './worker.mjs';
 import {getContainer} from '@cloudflare/containers';
+import {Backend} from './worker.mjs';
+// Separate namespaces; no public routing or job execution until the migration is enabled.
+export class AIBackend extends Backend {}
+export class MediaBackend extends Backend {}
 import {publicListKey, readCachedList, revalidateList, storeCachedList} from './public-cache.mjs';
 export * from './worker.mjs';
 
@@ -1661,6 +1665,22 @@ def config(overlay=None):
         # on the top-level config and are not copied into the preview.
         "previews":{}
     }
+    # Opt-in infrastructure provisioning. Do not attach consumers until the
+    # persistent job dispatch and exclusive execution protocol is installed.
+    if os.environ.get("KV_PROVISION_PROCESSORS", "0") == "1":
+        result["containers"].extend([
+            {"class_name":"AIBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+            {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+        ])
+        result["durable_objects"]["bindings"].extend([
+            {"name":"AI_BACKEND","class_name":"AIBackend"},
+            {"name":"MEDIA_BACKEND","class_name":"MediaBackend"},
+        ])
+        result["migrations"].append({"tag":"v2-processors","new_sqlite_classes":["AIBackend","MediaBackend"]})
+        result["queues"]["producers"].extend([
+            {"binding":"AI_JOBS","queue":"kinkvault-ai-jobs"},
+            {"binding":"MEDIA_JOBS","queue":"kinkvault-media-jobs"},
+        ])
     if overlay is not None:
         # Historical migration test fixture only. Production calls config() without an overlay.
         result["d1_databases"] = [
