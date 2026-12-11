@@ -1532,6 +1532,13 @@ def build():
     local.mkdir(parents=True,exist_ok=True)
     (local/"config.json").write_text(json.dumps({"configPath":"../../wrangler.json"})+"\n")
     front=OUT/"frontend"
+    # Internal build changelog: commit identifiers and dates only, no private commit messages.
+    try:
+        history = subprocess.check_output(["git","log","-30","--format=%h %cs"],cwd=ROOT,text=True,timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        history = "Git history unavailable in build checkout.\
+"
+    (OUT/"BUILD_CHANGELOG.txt").write_text(history,encoding="utf-8")
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
     run("npm","run","build",cwd=front,env=env)
