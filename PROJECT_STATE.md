@@ -545,3 +545,6 @@ RapidSeedbox SFTP adapter, private import UI, admin-only route/navigation and na
 
 ## Enhancement history UI (Dec 11)
 Collapsed by default, recent list fetched on demand, displayed in groups of ten; individual revert retained. No tests run or deployment verified.
+
+## Aurora overhaul (Dec 11)
+Owner approved full redesign and discovery roadmap. Isolated feature/aurora-overhaul branch. Initial shared palette, sans display typography, restrained motion and focus styles implemented. Next: Feature Lab, navigation and responsive shell, Vault Pulse, Roulette, Flow, visual discovery, KSI interactions, collections, profiles, achievements, Wrapped, Theme Studio, Mission Control and changelog. Preserve auth, permissions, private data and existing functionality; no new production deployment or tests. Full redesign not yet implemented.
