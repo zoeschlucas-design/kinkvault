@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useSearchParams, useLocation, Link } from "react-router-dom";
+import { useSearchParams, useLocation, useNavigate, Link } from "react-router-dom";
 import api from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
 import SmartCollections from "../components/SmartCollections";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck } from "lucide-react";
+import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -21,6 +21,30 @@ export default function Explore() {
 
 function ExploreGrid({ viewer }) {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [randomBusy, setRandomBusy] = useState(false);
+  const [randomError, setRandomError] = useState("");
+  const randomRequest = useRef(null);
+  useEffect(() => () => randomRequest.current?.abort(), []);
+  const discoverRandom = async () => {
+    if (randomRequest.current) return;
+    const controller = new AbortController();
+    randomRequest.current = controller;
+    setRandomBusy(true); setRandomError("");
+    try {
+      const {data: months} = await api.get("/archive/months", {signal:controller.signal});
+      const valid = months.filter(m => Number.isInteger(m.count) && m.count > 0);
+      const total = valid.reduce((sum,m)=>sum+m.count,0);
+      let pick = Math.floor(Math.random()*total);
+      const month = valid.find(m=>{if(pick<m.count)return true;pick-=m.count;return false;});
+      if (!month) throw new Error("empty");
+      const {data} = await api.get("/archive/items",{signal:controller.signal,params:{year:month.year,month:month.month,sort:"desc",skip:pick,limit:1}});
+      const item = data.find(p=>p.id && !p.is_private);
+      if (!item) throw new Error("empty");
+      if (!controller.signal.aborted) navigate(`/media/${encodeURIComponent(item.id)}`);
+    } catch { if (!controller.signal.aborted) setRandomError("Could not find an item. Try again."); }
+    finally { if (randomRequest.current===controller) randomRequest.current=null; if(!controller.signal.aborted)setRandomBusy(false); }
+  };
   const { hash, key: locationKey } = useLocation();
   const searchArea = useRef(null);
   useEffect(() => {
@@ -187,6 +211,8 @@ function ExploreGrid({ viewer }) {
         </div>
       </header>
       <div className="kv-explore-results">
+        {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={discoverRandom}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
+        {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
         {user && !q && !tag && (
           <div className="kv-explore-tabs">
             <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
