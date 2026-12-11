@@ -124,6 +124,12 @@ def watermark_studio(result):
     return "FratX" if key in {"fratx", "fratlx", "fratix"} else raw
 
 
+def clean_display_title(title):
+    if not isinstance(title, str):
+        return ""
+    return re.sub(r"(?:\.(?:mp4|mov|mkv|avi|webm|wmv|m4v|mpeg|mpg|3gp|flv|ts|mts|m2ts|jpg|jpeg|png|webp|gif|heic|heif|avif|bmp|tiff?|jxl|jfif|svg|apng))+$", "", title.strip(), flags=re.I).rstrip()
+
+
 def metadata_update(result, replace_title, previous=None):
     result = ground_result(result)
     tags = result.get("tags")
@@ -139,7 +145,7 @@ def metadata_update(result, replace_title, previous=None):
     if studio:
         values["studio_watermark"] = studio
         base = str(previous.get("title") or values.get("ai_title") or "").strip()
-        base = re.sub(r"\\.(?:mp4|mov|mkv|avi|webm|jpg|jpeg|png|webp|gif|m4v)$", "", base, flags=re.I)
+        base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
         if isinstance(old_studio, str) and base.lower().startswith(old_studio.lower() + ":"):
             base = base[len(old_studio)+1:].strip()
@@ -157,12 +163,22 @@ def metadata_update(result, replace_title, previous=None):
         values["ai_caption"] = (caption[:max(0,299-len(suffix))].rstrip() + " " + suffix).strip()
     if not tags and not values:
         return None
+    if "ai_title" in values:
+        cleaned = clean_display_title(values["ai_title"])
+        if cleaned:
+            values["ai_title"] = cleaned
+    existing = previous.get("title")
+    cleaned_existing = clean_display_title(existing)
+    if not studio and cleaned_existing and cleaned_existing != existing:
+        values["title"] = cleaned_existing
     values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
-    if replace_title and "ai_title" in values and not studio:
+    if replace_title and "ai_title" in values and not studio and "title" not in values:
         values["title"] = values["ai_title"]
+    if "title" in values:
+        values["title"] = clean_display_title(values["title"]) or values["title"]
     values.update(ai_analyzed=True, ai_metadata_status="complete")
     update = {"$set": values}
     previous = previous or {}
