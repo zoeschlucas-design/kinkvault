@@ -641,3 +641,7 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-message-sidebar .aurora-conversation p{line-height:1.45}
 .kv-message-sidebar .aurora-conversation p.text-xs{color:#9aacc1}
 @media(max-width:639px){.kv-message-inbox{position:relative;min-height:0}.kv-message-sidebar{border-right:0}.kv-message-sidebar .aurora-conversation{min-height:66px}.kv-message-thread.kv-chat-fixed{z-index:90}}
+
+/* Stability hotfix: avoid paint containment on iOS feed and gallery cards. */
+.kv-home .kv-post-card,.aurora-media-grid .kv-gallery-card,.aurora-archive-grid>a,[data-testid=foryou-grid]>div{content-visibility:visible;contain-intrinsic-size:none}
+@media(max-width:767px){.kv-home .kv-post-card .kv-sweep,.kv-home .kv-post-card .kv-topper{display:none!important}.kv-home .kv-post-card [data-testid^="post-vignette-"]{box-shadow:none!important}}
