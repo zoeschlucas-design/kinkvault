@@ -42,6 +42,16 @@ function MediaDetailView({ id, user }) {
   const [reanalyzing, setReanalyzing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
   const [related, setRelated] = useState([]);
+  const lastProgress = useRef(0);
+  const resumeVideo = (event) => {
+    if (!user?.id || media?.is_private) return;
+    try {const key=`kv-history:${user.id}`;if(localStorage.getItem(key+":enabled")!=="1")return;const entry=JSON.parse(localStorage.getItem(key)||"[]").find(x=>x.id===String(id));const v=event.currentTarget;if(entry?.position>0 && entry.position<v.duration-5)v.currentTime=entry.position;}catch{}
+  };
+  const saveProgress = (event, force=false) => {
+    if (!user?.id || media?.is_private || (!force && Date.now()-lastProgress.current<5000)) return;
+    const v=event.currentTarget;if(!Number.isFinite(v.duration)||v.duration<=0)return;
+    try {const key=`kv-history:${user.id}`;if(localStorage.getItem(key+":enabled")!=="1")return;const rows=JSON.parse(localStorage.getItem(key)||"[]");if(!rows.some(x=>x.id===String(id)))return;localStorage.setItem(key,JSON.stringify(rows.map(x=>x.id===String(id)?{...x,position:v.duration-v.currentTime<5?0:v.currentTime,duration:v.duration}:x)));lastProgress.current=Date.now();}catch{}
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,7 +66,7 @@ function MediaDetailView({ id, user }) {
           const key = `kv-history:${user.id}`;
           if (localStorage.getItem(`${key}:enabled`) === "1") {
             const old = JSON.parse(localStorage.getItem(key) || "[]");
-            localStorage.setItem(key, JSON.stringify([{id: String(id), at: Date.now()}, ...old.filter(x=>x.id!==String(id))].slice(0,100)));
+            localStorage.setItem(key, JSON.stringify([{...old.find(x=>x.id===String(id)), id: String(id), at: Date.now()}, ...old.filter(x=>x.id!==String(id))].slice(0,100)));
           }
         } catch { /* storage unavailable */ }
       }
@@ -267,7 +277,7 @@ function MediaDetailView({ id, user }) {
               />
             </div>
           ) : media.media_type === "video" ? (
-            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay loop playsInline className="w-full media-fit-detail object-contain" />
+            <video data-testid="detail-video" src={mediaSrc(media.url)} controls autoPlay playsInline onLoadedMetadata={resumeVideo} onTimeUpdate={saveProgress} onPause={e=>saveProgress(e,true)} onEnded={e=>saveProgress(e,true)} className="w-full media-fit-detail object-contain" />
           ) : (
             <img data-testid="detail-image" src={mediaSrc(media.url)} alt={altText} className="w-full media-fit-detail object-contain" />
           )}
