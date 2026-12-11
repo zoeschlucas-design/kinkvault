@@ -88,6 +88,18 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     if not claimed.modified_count:
         return
     try:
+        import os
+        if executor == "web" and role != "web" and not resume and not carry and os.environ.get("KV_DISTRIBUTED_JOBS") == "1" and _job_worker(getattr(worker, "__name__", "")) is worker:
+            _job_store_items(sync, job_id, payload)
+            stored = sync.backfill_jobs.find_one({"job_id": job_id}, {"resumable": 1}) or {}
+            if stored.get("resumable") and sync.backfill_job_items.count_documents({"job_id": job_id, "status": "pending"}) == len(payload):
+                sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {
+                    "dispatch_state": "ready", "worker": worker.__name__, "params": {"workers": max_workers, "pace": pace_seconds, "auto_retry": auto_retry},
+                    "updated_at": datetime.now(timezone.utc)}, "$unset": {"execution_claim": "", "execution_started_at": ""}})
+                return
+            # Incomplete persistence must not be dispatched or silently duplicated.
+            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "stopped", "paused_reason": "dispatch_persistence_failed"}})
+            return
         return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
     finally:
         sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
@@ -267,7 +279,7 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
     now = datetime.now(timezone.utc)
     with _JOB_LIVE_LOCK:
         live = list(_JOB_LIVE)
-    base = {"status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
+    base = {"dispatch_state": {"$ne": "ready"}, "status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
     changed = 0
     cutoffs = [({**base, "cancel": True, "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}}, False)]
     slow = list(job_reliability.SLOW_KIND_STALE_SECONDS)
@@ -430,7 +442,7 @@ def _jobs_startup():
         # Nothing of this process is running yet, so any job with no heartbeat for 45 s belonged to a worker that is gone.
         now = datetime.now(timezone.utc)
         sync.backfill_jobs.update_many(
-            {"status": {"$in": ["running", "retrying"]},
+            {"dispatch_state": {"$ne": "ready"}, "status": {"$in": ["running", "retrying"]},
              "kind": {"$nin": list(job_reliability.SLOW_KIND_STALE_SECONDS) + list(job_reliability.SELF_MANAGED_KINDS)},
              "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}},
             {"$set": {"status": "stopped", "interrupted": True, "interrupted_at": now, "retry_pending": 0, "updated_at": now}})
