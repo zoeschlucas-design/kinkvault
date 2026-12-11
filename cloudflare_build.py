@@ -1115,6 +1115,53 @@ def prepare(mongo_only=False):
     admin_text = admin_text.replace('last ~2 minutes · each point is a 4-second sample', 'last 30 samples · slower polling when hidden')
     # Keep the existing two-process ceiling; reduce new admissions under memory pressure.
     native_backend = OUT / "backend/server.py"
+    # Install authenticated preference endpoints before the router is registered.
+    native_source = native_backend.read_text(encoding="utf-8")
+    anchor = '@api_router.get("/site-theme")'
+    replace_once(native_backend, anchor, """class PersonalDisplayReq(BaseModel):
+    compact: bool = False
+    reduceMotion: bool = False
+    hideFeatured: bool = False
+
+@api_router.get("/me/display-preferences")
+async def get_display_preferences(user: dict = Depends(get_current_user)):
+    return PersonalDisplayReq(**(user.get("display_preferences") or {})).dict()
+
+@api_router.put("/me/display-preferences")
+async def put_display_preferences(req: PersonalDisplayReq, user: dict = Depends(get_current_user)):
+    value = req.dict()
+    await db.users.update_one({"_id": user["_id"]}, {"$set": {"display_preferences": value}})
+    return value
+
+class ExperimentalDisplayReq(BaseModel):
+    minimal_home: bool = True
+
+@api_router.get("/experimental-display")
+async def get_experimental_display():
+    row = await db.site_settings.find_one({"_id": "experimental_display"}) or {}
+    return {"minimal_home": bool(row.get("minimal_home", True))}
+
+@api_router.put("/admin/experimental-display")
+async def put_experimental_display(req: ExperimentalDisplayReq, admin: dict = Depends(require_admin)):
+    await db.site_settings.update_one({"_id": "experimental_display"}, {"$set": req.dict()}, upsert=True)
+    return req.dict()
+
+""" + anchor)
+    # Recent popularity: preserve existing visibility filters and cap the time window.
+    replace_once(native_backend, '    elif sort == "popular":', '    elif sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":')
+    admin_text = admin_text.replace('<ThemeEditor />', '<ThemeEditor /><ExperimentalDisplayControl />')
+    admin_text += """
+function ExperimentalDisplayControl() {
+  const {user}=useAuth();
+  const [value,setValue]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  useEffect(()=>{if(user?.role==="admin")api.get("/experimental-display").then(({data})=>setValue(data.minimal_home)).catch(()=>setError("Unable to load feature settings."))},[user?.role]);
+  if(user?.role!=="admin")return null;
+  return <section className="aurora-history"><h2>Experimental features</h2><label><input type="checkbox" checked={value===true} disabled={busy||value===null} onChange={async e=>{const next=e.target.checked;setBusy(true);try{await api.put("/admin/experimental-display",{minimal_home:next});setValue(next);setError("")}catch{setError("Unable to save feature settings.")}finally{setBusy(false)}}}/> Allow minimal homepage</label>{error&&<p role="alert">{error}</p>}</section>;
+}
+"""
+
     replace_once(native_backend, "_FFMPEG_SEMAPHORE = threading.BoundedSemaphore(2)", """class _AdaptiveFFmpegGate:
     def __init__(self):
         self.condition = threading.Condition()
