@@ -1344,8 +1344,18 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
 import {getContainer} from '@cloudflare/containers';
 import {Backend} from './worker.mjs';
 // Separate namespaces; no public routing or job execution until the migration is enabled.
-export class AIBackend extends Backend {}
-export class MediaBackend extends Backend {}
+export class AIBackend extends Backend {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.envVars = {...this.envVars, KV_PROCESSOR_ROLE: 'ai', KV_DISTRIBUTED_JOBS: '0'};
+  }
+}
+export class MediaBackend extends Backend {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.envVars = {...this.envVars, KV_PROCESSOR_ROLE: 'media', KV_DISTRIBUTED_JOBS: '0'};
+  }
+}
 
 async function consumeProcessor(batch, env, role) {
   const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
@@ -1389,6 +1399,7 @@ export default {
     return original.queue.call(original, batch, env, ctx);
   },
   async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname.startsWith('/api/internal/processor/')) return new Response('Not found', {status: 404});
     const key = new URL(req.url).origin === env.PUBLIC_APP_URL && env.KV_DATABASE_BACKEND !== 'mongo'
       ? publicListKey(req) : null;
     const origin = (request) => original.fetch.call(original, request, env, ctx);
