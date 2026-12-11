@@ -41,6 +41,9 @@ jobs:
           assert "KV_DISTRIBUTED_JOBS:env.KV_DISTRIBUTED_JOBS" in worker
           assert '/api/internal/processor/pending' in warm
           assert 'consumeProcessor' in warm
+          assert '/__internal/processor-notify' in warm
+          assert '_notify_processor(role)' in open('.cloud-native/backend/server.py').read()
+          assert 'run_in_threadpool(_notify_processor, "ai")' in open('.cloud-native/backend/server.py').read()
           assert 'def _ksi_take_dispatched' in open('.cloud-native/backend/server.py').read()
           assert 'KSI indexing requires AI processor' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
@@ -52,7 +55,7 @@ jobs:
           PY
       - name: Verify existing production health before activation
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
-      - name: Deploy corrected AI KSI indexing
+      - name: Deploy immediate processor dispatch
         working-directory: .cloud-native
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
