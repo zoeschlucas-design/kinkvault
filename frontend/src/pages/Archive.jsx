@@ -78,6 +78,7 @@ export default function Archive() {
         </p>
       </div>
 
+      {months.length > 0 && <section className="aurora-archive-stats" aria-label="Archive statistics"><div><small>Total media</small><strong>{months.reduce((a,x)=>a+x.count,0).toLocaleString()}</strong></div><div><small>Active months</small><strong>{months.length}</strong></div><div><small>Selected period</small><strong>{periodCount.toLocaleString()}</strong></div></section>}
       <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 mb-5 py-2 aurora-archive-toolbar">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" />
