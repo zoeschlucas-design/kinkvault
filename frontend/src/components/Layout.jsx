@@ -422,11 +422,19 @@ function CommunityLayout({ children, user, personal = {}, allowMinimal = false }
   useEffect(() => {
     if (!user) { setUnread(0); return; }
     let alive = true;
-    const poll = () => api.get("/conversations-unread/count").then(({ data }) => alive && setUnread(data.unread || 0)).catch(() => {});
+    let pending = false;
+    const controller = new AbortController();
+    const poll = async () => {
+      if (document.hidden || pending) return;
+      pending = true;
+      try { const {data} = await api.get("/conversations-unread/count", {signal:controller.signal}); if (alive) setUnread(data.unread || 0); }
+      catch {} finally { pending = false; }
+    };
     poll();
-    const t = setInterval(poll, 20000);
-    return () => { alive = false; clearInterval(t); };
-  }, [user]);
+    const t = setInterval(poll, 45000);
+    document.addEventListener("visibilitychange", poll);
+    return () => { alive = false; controller.abort(); clearInterval(t); document.removeEventListener("visibilitychange", poll); };
+  }, [user?.id]);
 
   return (
     <div className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&allowMinimal&&personal.hideFeatured?" kv-personal-minimal":"")}>
