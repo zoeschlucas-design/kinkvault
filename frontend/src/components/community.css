@@ -540,3 +540,22 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .aurora-archive-stats>div{border:0;background:transparent;padding:6px}
 @media(min-width:768px){.aurora-feature{aspect-ratio:16/10}.aurora-shelf{grid-auto-columns:clamp(120px,20%,200px)}.aurora-categories>div{grid-auto-columns:16%}}
 @media(max-width:479px){.aurora-media-grid>*{border-radius:8px}.aurora-archive-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.aurora-feature-copy{padding:14px}.aurora-feature-copy h1{font-size:clamp(25px,7vw,36px)}}
+
+/* Purpose-specific secondary workspaces. */
+.kv-ai-workspace,.kv-recommendation-workspace,.kv-story-studio,.kv-review-workspace{padding-top:24px}
+.kv-ai-workspace>div:first-child,.kv-recommendation-heading,.kv-studio-heading,.kv-review-heading{padding:20px 14px 12px;background:radial-gradient(ellipse at top right,#123e69,#071321 75%);border-radius:16px 16px 0 0;border:1px solid #244767;border-bottom:0;flex-wrap:wrap}
+.kv-ai-workspace>p:first-of-type,.kv-recommendation-workspace>p:first-of-type,.kv-story-studio>p:first-of-type,.kv-review-workspace>p:first-of-type{padding:0 14px 16px;background:#071321;border:1px solid #244767;border-top:0;border-radius:0 0 16px 16px}
+.kv-ai-workspace form{padding:10px;border:1px solid #24527b;background:#08192d;border-radius:16px;flex-wrap:wrap}
+.kv-ai-workspace input{border-radius:12px;background:#030b15;border-color:#28527a}
+.kv-member-directory .kv-display{font-size:clamp(32px,6vw,52px);margin-bottom:8px}
+.kv-page-intro{color:#a7bbd1;margin-bottom:18px}
+.kv-directory-toolbar{background:#08192d;border:1px solid #24527b;padding:12px;border-radius:14px}
+.kv-member-directory .kv-segment{overflow-x:auto;max-width:100%}
+.kv-concept-directory section{border:1px solid #203d5b;background:#071321;border-radius:16px;padding:14px}
+.kv-story-library .kv-library-title{font-weight:850;letter-spacing:-.035em}
+.kv-about-editorial{line-height:1.75}
+.kv-about-editorial .kv-editorial-title{font-size:clamp(32px,7vw,58px);text-transform:none;letter-spacing:-.04em}
+.kv-story-studio [data-testid=story-dropzone]{background:radial-gradient(ellipse at center,#103355,#071321);border-color:#3979ae}
+.kv-story-studio textarea{background:#071321;border-color:#24527b;border-radius:12px}
+.kv-review-workspace [data-testid=story-review-empty]{background:#071321;border-color:#24527b}
+@media(max-width:479px){.kv-ai-workspace h1,.kv-recommendation-workspace h1,.kv-story-studio h1,.kv-review-workspace h1{font-size:28px}.kv-ai-workspace form>div{min-width:0}.kv-recommendation-heading button{margin-left:0}}
