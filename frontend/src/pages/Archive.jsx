@@ -53,7 +53,7 @@ export default function Archive() {
   useEffect(() => {
     const el = sentinel.current;
     if (!el) return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting && more && !loading) load(false); }, { rootMargin: "1000px" });
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting && more && !loading) load(false); }, { rootMargin: "400px" });
     io.observe(el);
     return () => io.disconnect();
   }, [more, loading, load]);
