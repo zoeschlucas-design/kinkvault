@@ -1128,7 +1128,38 @@ def prepare(mongo_only=False):
     # Install authenticated preference endpoints before the router is registered.
     native_source = native_backend.read_text(encoding="utf-8")
     anchor = '@api_router.get("/site-theme")'
-    replace_once(native_backend, anchor, """class PersonalDisplayReq(BaseModel):
+    replace_once(native_backend, anchor, """class CollectionSyncReq(BaseModel):
+    rows: list
+    revision: int = 0
+
+@api_router.get("/me/collections")
+async def get_personal_collections(user: dict = Depends(get_current_user)):
+    return user.get("personal_collections") or {"rows": [], "revision": 0}
+
+@api_router.put("/me/collections")
+async def put_personal_collections(req: CollectionSyncReq, user: dict = Depends(get_current_user)):
+    if len(req.rows) > 30 or req.revision < 0:
+        raise HTTPException(status_code=400, detail="Invalid collections")
+    rows = []
+    seen = set()
+    for row in req.rows:
+        if not isinstance(row, dict):
+            raise HTTPException(status_code=400, detail="Invalid collection")
+        cid, name, items = row.get("id"), row.get("name"), row.get("items")
+        if not isinstance(cid, str) or not re.fullmatch(r"[a-zA-Z0-9-]{1,64}", cid) or cid in seen or not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not isinstance(items, list) or len(items) > 200 or any(not isinstance(i, str) or not ObjectId.is_valid(i) for i in items):
+            raise HTTPException(status_code=400, detail="Invalid collection")
+        seen.add(cid)
+        rows.append({"id": cid, "name": name.strip(), "items": list(dict.fromkeys(items))})
+    value = {"rows": rows, "revision": req.revision + 1}
+    condition = {"_id": user["_id"], "personal_collections.revision": req.revision}
+    if req.revision == 0:
+        condition = {"_id": user["_id"], "$or": [{"personal_collections.revision": 0}, {"personal_collections": {"$exists": False}}]}
+    result = await db.users.update_one(condition, {"$set": {"personal_collections": value}})
+    if not result.matched_count:
+        raise HTTPException(status_code=409, detail="Collections changed on another device; reload first")
+    return value
+
+class PersonalDisplayReq(BaseModel):
     compact: bool = False
     reduceMotion: bool = False
     hideFeatured: bool = False
