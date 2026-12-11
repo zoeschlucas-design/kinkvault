@@ -1487,6 +1487,26 @@ exec npx wrangler deploy --keep-vars --message "$message"
 
         install_media_cache(ROOT, OUT)
         perf_routes(OUT)
+        # Only coalesce identical, non-cancellable public tag lookups in flight.
+        # Never retain completed responses or share personalized requests.
+        api_path = OUT / "frontend/src/lib/api.js"
+        with api_path.open("a", encoding="utf-8") as handle:
+            handle.write("""
+const kvOriginalGet = api.get.bind(api);
+const kvPendingTags = new Map();
+api.get = function(url, config) {
+  if (url !== "/tags/popular" || config?.signal || config?.cancelToken ||
+      config?.headers || config?.auth || config?.adapter ||
+      Object.keys(config || {}).some(k => k !== "params")) return kvOriginalGet(url, config);
+  const key = JSON.stringify(config?.params || {});
+  if (kvPendingTags.has(key)) return kvPendingTags.get(key);
+  const pending = kvOriginalGet(url, config).finally(() => {
+    if (kvPendingTags.get(key) === pending) kvPendingTags.delete(key);
+  });
+  kvPendingTags.set(key, pending);
+  return pending;
+};
+""")
 
 def revision():
     sha=os.environ.get("WORKERS_CI_COMMIT_SHA","").strip()
