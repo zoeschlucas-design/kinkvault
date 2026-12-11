@@ -673,3 +673,6 @@ Startup audit run 48814994075 passed generated Mongo backend compilation at c4f4
 
 
 Audit run 48815177355 succeeded for e77473a (generated syntax, not runtime). fed7c16 adds bridge-token-authenticated AI/media metrics endpoint with role, timestamp, process CPU sample, RSS and system memory percent; not yet wired to admin endpoint or cron. Process CPU may exceed 100% on multiple cores; RSS excludes child processes; system memory not container-limit utilization. No runtime tests/deployment; flags remain off. Next collect samples from active processors without waking idle ones.
+
+
+eb8f825 and 4ea28f0 wire authenticated active-role cron metrics collection to web-only report endpoint, upsert latest sample per role in Mongo processor_metrics and expose samples plus 10-minute freshness availability via admin API. No extra idle polling. Existing keepalive now uses metrics request. UI not yet wired; stale samples retained with received_at. Build/runtime tests and deployment unverified; activation flags off. Next add admin UI and test generated worker syntax and role paths.
