@@ -66,8 +66,8 @@ function LeftSidebar({ onNavigate }) {
   return (
     <nav aria-label="Community" className="kv-sidebar-nav flex flex-col gap-0.5 px-3 py-4">
       <Link to="/" className="kv-sidebar-brand" data-testid="sidebar-brand">
-        <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
-        <span className="min-w-0"><span className="kv-wordmark block">Kink<span>Vault</span></span><span className="kv-sidebar-tagline block">Discover. Connect. Explore.</span></span>
+        <span className="kv-brand-mark" aria-hidden="true">K</span>
+        <span className="min-w-0"><span className="kv-wordmark block">inkVault</span><span className="kv-sidebar-tagline block">Discover. Connect. Explore.</span></span>
       </Link>
       {user && (
         <Link
@@ -120,8 +120,8 @@ function LeftSidebar({ onNavigate }) {
 const BOTTOM = [
   { to: "/", icon: Home, label: "Home", key: "home" },
   { to: "/explore", icon: Compass, label: "Explore", key: "explore" },
-  { to: "/upload", icon: PlusSquare, label: "Upload", key: "upload", center: true, auth: true },
-  { to: "/archive", icon: ArchiveIcon, label: "Browse", key: "archive" },
+  { to: "/discover", icon: Sparkles, label: "AI Search", key: "ksi", center: true },
+  { to: "/upload", icon: UploadIcon, label: "Uploads", key: "upload", auth: true },
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
 ];
 
@@ -169,7 +169,7 @@ function MobileBottomNav({ unread }) {
   const loc = useLocation();
   const nav = useNavigate();
   // Five tabs under 390px; the sixth (Profile) shows from 390px up. Profile is also in the header avatar menu.
-  const items = [...BOTTOM, { to: user ? `/u/${user.username}` : "/login", icon: User, label: "Profile", key: "profile", extra: true }];
+  const items = BOTTOM;
   return (
     <nav data-testid="mobile-bottom-nav" aria-label="Quick navigation" className="kv-mobile-nav">
       {items.map((it) => {
@@ -178,14 +178,15 @@ function MobileBottomNav({ unread }) {
         return (
           <Link key={it.key} to={it.to} onClick={go} data-testid={`bottom-nav-${it.key}`}
             aria-current={active ? "page" : undefined} className={`kv-nav-shortcut${it.center ? " kv-nav-create" : ""}${it.extra ? " kv-nav-profile" : ""}`}>
-            <it.icon size={20} aria-hidden="true" />
-            <span>{it.key === "profile" && !user ? "Log in" : it.label}</span>
+            {it.center ? <span className="kv-ksi-mark" aria-hidden="true">K</span> : <it.icon size={20} aria-hidden="true" />}
+            <span className={it.center ? "sr-only" : ""}>{it.label}</span>
             {it.badge && unread > 0 && (
               <span className="kv-nav-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span>
             )}
           </Link>
         );
       })}
+      <button type="button" className="kv-nav-shortcut" onClick={() => document.getElementById("community-menu")?.showModal()} aria-label="More navigation"><Menu size={20}/><span>More</span></button>
     </nav>
   );
 }
@@ -315,8 +316,8 @@ function Header({ unread }) {
       <div className="flex items-center gap-2 flex-1 min-w-0">
         <button data-testid="mobile-menu-btn" type="button" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="community-menu" onClick={() => drawer.current?.showModal()} className="kv-icon-button lg:hidden"><Menu size={22} /></button>
         <Link to="/" data-testid="logo-home-link" className="group flex items-center gap-2 shrink-0 lg:hidden">
-          <span className="kv-brand-mark"><Flame size={19} fill="currentColor" /></span>
-          <span className="kv-wordmark">Kink<span>Vault</span></span>
+          <span className="kv-brand-mark" aria-hidden="true">K</span>
+          <span className="kv-wordmark">inkVault</span>
         </Link>
       </div>
       <div className="hidden sm:block max-w-[460px] w-full"><SearchBox variant="nav" /></div>
