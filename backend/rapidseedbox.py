@@ -177,3 +177,120 @@ def test_connection(config):
         if not stat.S_ISDIR(sftp.stat(root).st_mode):
             raise ValueError("Not a directory")
         sftp.listdir_attr(root)
+
+# HTTPS directory transport (HTTP Basic authentication).
+def _https_request(config, relative="", stream=False):
+    import requests
+    from urllib.parse import urlsplit, quote
+    base=urlsplit(config["host"])
+    if base.scheme!="https" or not base.hostname or not base.hostname.endswith(".seedbox.vip") or base.username or base.password or base.query or base.fragment or base.port not in (None,443):
+        raise ValueError("Use a valid seedbox.vip HTTPS downloads URL")
+    import socket, ipaddress
+    if any(not ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(base.hostname,443,type=socket.SOCK_STREAM)):
+        raise ValueError("Non-public endpoint")
+    if relative.startswith("/") or any(x in (".","..") for x in relative.split("/") if x) or "\x00" in relative:
+        raise ValueError("Invalid relative path")
+    url=config["host"].rstrip("/")+"/"+quote(relative,safe="/")
+    response=requests.get(url,auth=(config["username"],config["password"]),stream=stream,timeout=(15,60),allow_redirects=False)
+    if response.status_code!=200:
+        response.close()
+        raise ValueError("HTTPS downloads returned HTTP "+str(response.status_code))
+    return response
+
+def _https_list(config, folder=""):
+    from html.parser import HTMLParser
+    from urllib.parse import urlsplit, unquote
+    class Links(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.links=[]
+        def handle_starttag(self,tag,attrs):
+            if tag=="a":
+                self.links.append(dict(attrs).get("href",""))
+    with _https_request(config,(folder.rstrip("/")+"/") if folder else "",True) as response:
+        data=b""
+        for chunk in response.iter_content(65536):
+            data+=chunk
+            if len(data)>4*1024*1024:
+                raise ValueError("Directory listing too large")
+    parser=Links()
+    parser.feed(data.decode("utf-8",errors="replace"))
+    folders,files,seen=[],[],set()
+    for href in parser.links:
+        u=urlsplit(href)
+        if u.scheme or u.netloc or u.query or u.fragment or u.path.startswith("/"):
+            continue
+        name=unquote(u.path).rstrip("/")
+        if not name or name in (".","..") or "/" in name or "\\" in name or "\x00" in name or name in seen:
+            continue
+        seen.add(name)
+        path=posixpath.join(folder,name)
+        if u.path.endswith("/"):
+            folders.append({"id":path,"name":name})
+        elif media_type(name):
+            files.append({"file_id":path,"name":name,"media_type":media_type(name),"size":None})
+    return {"folders":folders,"files":files}
+
+_sftp_list_folder=list_folder
+_sftp_collect=collect_folder_media
+_sftp_download=download_file
+_sftp_test=test_connection
+
+def list_folder(folder_id=None):
+    config=settings()
+    if config and config.get("protocol")=="https":
+        return _https_list(config,folder_id or "")
+    return _sftp_list_folder(folder_id)
+
+def collect_folder_media(folder_id):
+    config=settings()
+    if not config or config.get("protocol")!="https":
+        return _sftp_collect(folder_id)
+    pending=[folder_id or ""]
+    files=[]
+    visited=set()
+    while pending:
+        folder=pending.pop()
+        if folder in visited: continue
+        visited.add(folder)
+        if len(visited)>1000: raise ValueError("Too many folders")
+        node=_https_list(config,folder)
+        files.extend(node["files"])
+        pending.extend(f["id"] for f in node["folders"])
+        if len(files)>MAX_FILES: raise ValueError("Too many files")
+    return files
+
+def download_file(item,tmpdir,progress=None):
+    config=settings()
+    if not config or config.get("protocol")!="https":
+        return _sftp_download(item,tmpdir,progress)
+    relative=item["file_id"]
+    name=posixpath.basename(relative)
+    kind=media_type(name)
+    if not kind: raise ValueError("Unsupported media")
+    ext=name.rsplit(".",1)[-1].lower()
+    local=os.path.join(tmpdir,"payload."+ext)
+    limit=int(os.environ.get("RAPIDSEEDBOX_MAX_BYTES",str(5*1024**3)))
+    digest=hashlib.sha256()
+    done=0
+    with _https_request(config,relative,True) as response:
+        if "text/html" in response.headers.get("Content-Type","").lower(): raise ValueError("Unexpected HTML response")
+        total=int(response.headers.get("Content-Length","0"))
+        if total>limit: raise ValueError("File too large")
+        with open(local,"wb") as output:
+            for chunk in response.iter_content(1024*1024):
+                done+=len(chunk)
+                if done>limit: raise ValueError("File too large")
+                output.write(chunk)
+                digest.update(chunk)
+                if progress: progress(done,total)
+        if total and done!=total: raise ValueError("Incomplete download")
+    return {"path":local,"ext":ext,"media_type":kind,"title":name,"file_hash":digest.hexdigest()}
+
+def test_connection(config):
+    if config.get("protocol")=="https":
+        node=_https_list(config)
+        if not node["folders"] and not node["files"]:
+            raise ValueError("No recognizable directory links; verify downloads URL")
+        return
+    return _sftp_test(config)
