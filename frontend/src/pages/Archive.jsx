@@ -70,7 +70,7 @@ export default function Archive() {
 
   return (
     <div data-testid="archive-page" className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="mb-6">
+      <div className="aurora-archive-heading mb-6">
         <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-[rgb(var(--kv-glow))]">{user ? `@${user}` : "KinkVault"} · Archive</p>
         <h1 className="font-heading text-4xl sm:text-5xl text-white tracking-tight mt-1">{periodLabel}</h1>
         <p data-testid="archive-period-count" className="font-mono text-xs text-[#71717A] mt-2">{periodCount} items
@@ -78,7 +78,7 @@ export default function Archive() {
         </p>
       </div>
 
-      <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 mb-5 py-2 bg-[#0A0A0A]/85 backdrop-blur-xl">
+      <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 mb-5 py-2 aurora-archive-toolbar">
         <div className="relative flex-1 min-w-[180px]">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" />
           <input data-testid="archive-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${periodLabel.toLowerCase()}…`}
@@ -113,7 +113,7 @@ export default function Archive() {
                 <span className="font-mono text-[10px] text-[#52525B]">{months.find((x) => `${x.year}-${String(x.month).padStart(2, "0")}` === g.k)?.count ?? ""} items</span>
               </h2>
               {view === "grid" ? (
-                <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-1.5 sm:gap-2">{g.list.map((it) => <ArchiveTile key={it.id} m={it} />)}</div>
+                <div className="aurora-archive-grid">{g.list.map((it) => <ArchiveTile key={it.id} m={it} />)}</div>
               ) : (
                 <div className="space-y-2">{g.list.map((it) => <ArchiveRow key={it.id} m={it} />)}</div>
               )}
