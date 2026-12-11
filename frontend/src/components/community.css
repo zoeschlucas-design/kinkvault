@@ -589,3 +589,25 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-account-settings label{display:flex;align-items:center;gap:12px;padding:14px;border:1px solid #244767;border-radius:12px;background:#08192d;margin:8px 0}
 .kv-account-settings input{accent-color:#007bff}
 @media(max-width:767px){.kv-admin-navigation{position:sticky;top:0;z-index:5}.kv-admin-workspace{padding:10px}}
+
+/* Owner-approved thumbnail gallery and readable navigation. */
+.kv-mobile-nav .kv-nav-create > .kv-ksi-mark {
+  position:static; display:block; width:auto; height:auto; overflow:visible;
+  clip:auto; clip-path:none; font-size:2rem; line-height:1;
+  color:#38c8ff; -webkit-text-fill-color:#38c8ff; background:none;
+}
+.kv-profile-tabs,.kv-explore-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:thin;justify-content:flex-start}
+.kv-profile-tabs button,.kv-explore-tabs button{flex:0 0 auto;width:auto;min-width:max-content;max-width:none;white-space:nowrap;overflow:visible;text-overflow:clip;padding:10px 14px}
+.kv-gallery-card{position:relative;overflow:hidden;border-radius:10px}
+.kv-gallery-card .kv-gallery-link{position:relative;display:block}
+.kv-gallery-card .kv-gallery-art{aspect-ratio:3/4;border-radius:inherit}
+.kv-gallery-card .kv-gallery-art :is(img,video){width:100%;height:100%;min-height:0;max-height:none;object-fit:cover}
+.kv-gallery-card .kv-gallery-caption{position:absolute;inset:auto 0 0;z-index:4;max-height:100%;overflow:hidden;background:linear-gradient(transparent,rgba(3,7,13,.96) 35%);padding:24px 8px 8px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+.kv-gallery-card .kv-gallery-title{font-size:clamp(12px,2vw,17px);line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.kv-gallery-card .kv-gallery-category,.kv-gallery-card .kv-gallery-author{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv-gallery-card .kv-gallery-stats{font-size:10px;gap:4px;margin-top:4px;padding-top:4px}
+.kv-gallery-card .kv-gallery-badge,.kv-gallery-card button[data-testid^="save-btn-"]{opacity:0;transition:opacity .15s ease}
+.kv-gallery-card:focus-within :is(.kv-gallery-caption,.kv-gallery-badge,button[data-testid^="save-btn-"]){opacity:1}
+@media(hover:hover) and (pointer:fine){.kv-gallery-card:hover :is(.kv-gallery-caption,.kv-gallery-badge,button[data-testid^="save-btn-"]){opacity:1}}
+@media(hover:none){.kv-gallery-card button[data-testid^="save-btn-"]{pointer-events:none}.kv-gallery-card:focus-within button[data-testid^="save-btn-"]{pointer-events:auto}}
+@media(max-width:767px){.kv-community .aurora-media-grid,.kv-community .aurora-archive-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.kv-community .aurora-media-grid>*{min-width:0}}
