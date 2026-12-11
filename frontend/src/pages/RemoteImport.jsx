@@ -9,8 +9,20 @@ export default function RemoteImport() {
   const [editingConnection, setEditingConnection] = useState(false);
   const [connection, setConnection] = useState({host:"",port:22,username:"",password:"",root:".",host_key:""});
   const [connecting,setConnecting] = useState(false);
+  const [fingerprint,setFingerprint] = useState("");
+  const [verified,setVerified] = useState(false);
+  const [discovering,setDiscovering] = useState(false);
+  const discover = async () => {
+    setDiscovering(true); setVerified(false); setFingerprint("");
+    try {
+      const {data} = await api.get("/rapidseedbox/host-key",{params:{host:connection.host,port:Number(connection.port)}});
+      setConnection(c=>({...c,host_key:data.host_key})); setFingerprint(data.fingerprint);
+    } catch { toast.error("Could not retrieve SSH host key"); }
+    finally { setDiscovering(false); }
+  };
   const connect = async (event) => {
     event.preventDefault();
+    if (!verified || !fingerprint) return toast.error("Verify the SSH fingerprint first");
     setConnecting(true);
     try {
       await api.post("/rapidseedbox/connect", {...connection,port:Number(connection.port)});
@@ -100,11 +112,13 @@ export default function RemoteImport() {
     return <div className="max-w-xl mx-auto px-5 py-8">
       <h1 className="text-2xl font-heading text-white mb-4">Connect RapidSeedbox</h1>
       <form onSubmit={connect} className="space-y-4">
-        { [["host","Server hostname","text"],["port","SFTP port","number"],["username","Username","text"],["password","Password","password"],["root","Download directory","text"],["host_key","Verified SSH public host key (type and base64)","text"]].map(([key,label,type])=>
+        { [["host","Server IP address or hostname","text"],["port","SFTP port","number"],["username","Username","text"],["password","Password","password"],["root","Download directory","text"]].map(([key,label,type])=>
           <label key={key} className="block text-sm text-white">{label}
-            <input required type={type} autoComplete={key==="password"?"new-password":"off"} value={connection[key]} onChange={e=>setConnection(c=>({...c,[key]:e.target.value}))} className="block w-full mt-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2"/>
+            <input required type={type} autoComplete={key==="password"?"new-password":"off"} value={connection[key]} onChange={e=>{setConnection(c=>({...c,[key]:e.target.value})); if(key==="host"||key==="port"){setVerified(false);setFingerprint("");}}} className="block w-full mt-1 bg-[#141414] border border-white/10 rounded-xl px-3 py-2"/>
           </label>) }
-        <button disabled={connecting} className="w-full bg-[#0066FF] rounded-xl py-3 text-white disabled:opacity-50">{connecting?"Testing connection…":"Test connection & save"}</button>
+        <button type="button" disabled={discovering || !connection.host} onClick={discover} className="w-full border border-white/20 rounded-xl py-2">{discovering?"Retrieving…":"Retrieve SSH host key"}</button>
+        {fingerprint && <div className="space-y-2 text-sm"><p className="break-all font-mono">{fingerprint}</p><p>Compare this fingerprint with the one provided by RapidSeedbox support before continuing.</p><label className="flex gap-2"><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> I verified this fingerprint independently.</label></div>}
+        <button disabled={connecting || !verified || discovering} className="w-full bg-[#0066FF] rounded-xl py-3 text-white disabled:opacity-50">{connecting?"Testing connection…":"Test connection & save"}</button>
         {configured && <button type="button" onClick={()=>setEditingConnection(false)}>Cancel</button>}
       </form>
     </div>;
