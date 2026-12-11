@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api, { mediaSrc, avatarSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCarousel from "./MediaCarousel";
-import { Heart, MessageCircle, Share2, Eye, Play, Lock, Volume2, VolumeX, Bookmark, Loader2 } from "lucide-react";
+import { Heart, MessageCircle, Share2, Eye, Play, Lock, Bookmark, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import CommentThread from "./CommentThread";
 import { VerifiedBadge } from "./VerifiedBadge";
@@ -23,35 +23,16 @@ function timeAgo(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-export default function PostCard({ item: initial }) {
+function PostCard({ item: initial }) {
   const { user } = useAuth();
   const nav = useNavigate();
   const [item, setItem] = useState(initial);
-  const [muted, setMuted] = useState(true);
   const [showComments, setShowComments] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
-  const containerRef = useRef(null);
-  const videoRef = useRef(null);
   const isVideo = item.media_type === "video";
 
   useEffect(() => { setItem(initial); }, [initial]);
 
-  // autoplay muted when the video scrolls into view
-  useEffect(() => {
-    if (!isVideo) return;
-    const el = containerRef.current;
-    const v = videoRef.current;
-    if (!el || !v) return;
-    const obs = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting && e.intersectionRatio > 0.55) v.play().catch(() => {});
-        else v.pause();
-      },
-      { threshold: [0.55] }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [isVideo]);
 
   const like = async () => {
     if (!user) return nav("/login");
@@ -142,7 +123,7 @@ export default function PostCard({ item: initial }) {
           <MediaCarousel assets={item.assets} compact testid={`post-carousel-${item.id}`} heightClass="media-fit" onImageClick={() => nav(`/media/${item.id}`)} />
         </div>
       ) : (
-      <Link to={`/media/${item.id}`} ref={containerRef} className="group block relative bg-black media-fit overflow-hidden ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] shadow-[0_0_16px_-2px_rgb(var(--kv-glow)/calc(0.4*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i)))] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
+      <Link to={`/media/${item.id}`} className="group block relative bg-black media-fit overflow-hidden ring-1 ring-[rgb(var(--kv-glow)/calc(0.35*var(--kv-glow-i)))] shadow-[0_0_16px_-2px_rgb(var(--kv-glow)/calc(0.4*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] hover:shadow-[0_0_26px_2px_rgb(var(--kv-glow)/calc(0.55*var(--kv-glow-i)))] transition-shadow rounded-xl" data-testid={`post-media-${item.id}`}>
         <div className="kv-topper" /><div className="kv-sweep" /><div data-testid={`post-vignette-${item.id}`} className="pointer-events-none absolute inset-0 z-[3] rounded-xl" style={{ boxShadow: "inset 0 0 70px 14px rgba(0,0,0,0.7)" }} />
         {isVideo && item.processing && (
           <span data-testid={`post-processing-${item.id}`} className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1.5 bg-black/75 backdrop-blur-sm text-[var(--kv-link)] px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide">
@@ -151,25 +132,7 @@ export default function PostCard({ item: initial }) {
         )}
         {isVideo ? (
           <>
-            <video
-              ref={videoRef}
-              src={mediaSrc(item.url)}
-              poster={item.thumb_url ? mediaSrc(item.thumb_url) : undefined}
-              muted={muted}
-              loop
-              playsInline
-              preload="metadata"
-              className="w-full media-fit object-contain bg-black"
-              onClick={(e) => { e.preventDefault(); nav(`/media/${item.id}`); }}
-            />
-            <button
-              data-testid={`post-mute-${item.id}`}
-              onClick={(e) => { e.preventDefault(); setMuted((m) => !m); }}
-              className="absolute bottom-3 right-3 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 flex items-center justify-center text-white transition-colors"
-              aria-label={muted ? "Unmute" : "Mute"}
-            >
-              {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-            </button>
+            {item.thumb_url ? <img src={mediaSrc(item.thumb_url)} alt="" loading="lazy" decoding="async" className="w-full media-fit object-contain bg-black" /> : <div className="w-full media-fit grid place-items-center bg-black text-white"><Play size={32}/></div>}
             <span className="absolute top-3 left-3 bg-black/60 text-white p-1.5 rounded-md pointer-events-none"><Play size={13} fill="white" /></span>
           </>
         ) : (
@@ -222,3 +185,5 @@ export default function PostCard({ item: initial }) {
     </article>
   );
 }
+
+export default memo(PostCard);
