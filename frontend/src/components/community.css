@@ -410,3 +410,24 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-nav-shortcut[aria-current=page] { color:#00C8F4; }
 @media(max-width:1023px){.kv-header .kv-wordmark{display:inline;}.kv-header [data-testid="mobile-menu-btn"]{display:none;}}
 @media(max-width:360px){.kv-header .kv-wordmark{font-size:1.1rem;}.kv-brand-mark{font-size:1.8rem;}}
+
+.aurora-top-tabs{display:flex;justify-content:space-between;gap:12px;overflow-x:auto;padding:14px 4px 18px;font-weight:650;color:#fff}
+.aurora-top-tabs a:hover{color:#00C8F4}
+.aurora-feature{position:relative;isolation:isolate;overflow:hidden;border-radius:16px;aspect-ratio:4/5;max-height:620px;background:#08192D;border:1px solid #173451}
+.aurora-feature>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.aurora-feature:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#03070D 0%,#03070Daa 28%,transparent 72%);z-index:-1}
+.aurora-feature-copy{position:absolute;bottom:0;left:0;right:0;padding:clamp(16px,4vw,32px)}
+.aurora-feature-copy h1{font-size:clamp(26px,7vw,52px);line-height:1.05;font-weight:850;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:8px 0 16px}
+.aurora-feature-actions{display:flex;gap:8px;flex-wrap:wrap}
+.aurora-dots{display:flex;justify-content:center;gap:4px;margin:4px 0 16px}
+.aurora-dots button{width:24px;height:24px;display:grid;place-items:center}
+.aurora-dots button:after{content:"";width:7px;height:7px;border-radius:50%;background:#526173}
+.aurora-dots button[aria-pressed=true]:after{background:#00C8F4}
+.aurora-shelf-heading{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
+.aurora-shelf-heading h2{font-size:1.15rem;font-weight:700}
+.aurora-shelf-heading a{color:#00C8F4}
+.aurora-shelf{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(100px,27%,180px);gap:10px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:16px;margin-bottom:20px}
+.aurora-shelf a{position:relative;aspect-ratio:2/3;overflow:hidden;border-radius:12px;border:1px solid #173451;scroll-snap-align:start}
+.aurora-shelf img{width:100%;height:100%;object-fit:cover}
+.aurora-shelf span{position:absolute;inset:auto 0 0;padding:24px 8px 8px;background:linear-gradient(transparent,#03070D);font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:768px){.aurora-feature{aspect-ratio:16/10}}
