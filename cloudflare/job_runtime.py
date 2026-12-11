@@ -437,6 +437,31 @@ def _job_start(job_id, items, job, carry=None, resume=False):
                                                  params.get("auto_retry", False), resume, carry), daemon=True).start()
 
 
+@api_router.post("/admin/jobs/{job_id}/recover-claim")
+async def admin_recover_processor_claim(job_id: str, request: Request, admin: dict = Depends(require_admin)):
+    """Manual recovery only after an administrator verifies executor termination."""
+    data = await request.json()
+    if data.get("executor_stopped") is not True:
+        raise HTTPException(status_code=400, detail="Verify the previous executor has terminated first.")
+    sync = sync_db()
+    job = await run_in_threadpool(sync.backfill_jobs.find_one, {"job_id": job_id})
+    if not job or not job.get("execution_claim"):
+        raise HTTPException(status_code=409, detail="No outstanding execution claim.")
+    if not job.get("resumable"):
+        raise HTTPException(status_code=409, detail="Job has no durable resume records.")
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=15)
+    result = await run_in_threadpool(sync.backfill_jobs.update_one,
+        {"job_id": job_id, "execution_claim": job["execution_claim"],
+         "updated_at": {"$lt": cutoff}},
+        {"$set": {"status": "stopped", "interrupted": True, "interrupted_at": now,
+                  "updated_at": now, "paused_reason": "executor_recovery", "retry_pending": 0},
+         "$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})
+    if not result.modified_count:
+        raise HTTPException(status_code=409, detail="Claim changed or heartbeat is too recent.")
+    return {"ok": True, "status": "stopped", "resume_available": True}
+
+
 def _job_resume(job_id, extra_cost=0.0, auto=False):
     """Continue an interrupted or paused job with its unfinished items. Returns (http status, detail or count)."""
     sync = sync_db()
