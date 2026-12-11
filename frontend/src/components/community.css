@@ -617,3 +617,7 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .kv-mobile-nav .kv-nav-shortcut{min-width:0;gap:3px;font-size:clamp(8px,2.25vw,11px);padding-inline:0;white-space:nowrap}
 .kv-mobile-nav .kv-nav-shortcut>svg{width:19px;height:19px;flex-shrink:0}
 .kv-mobile-nav .kv-nav-create{justify-self:stretch}
+
+/* Reduce mobile compositing and keep seven navigation slots equal. */
+.kv-mobile-nav{grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+@media(max-width:767px){.kv-header,.kv-mobile-nav,.kv-glass-chrome{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:#081321}.kv-mobile-nav .kv-nav-shortcut{font-size:9px}.kv-gallery-card .kv-sweep{display:none}}
