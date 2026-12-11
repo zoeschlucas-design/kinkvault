@@ -342,7 +342,14 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     except ImportError:
         pass
     remote = await db.processor_metrics.find({}, {"_id": 0}).limit(2).to_list(2)
-    return {"ok": True, "local": metrics,
+    counts = {}
+    for role in ("web", "ai", "media"):
+        counts[role] = {
+            "active": await db.backfill_jobs.count_documents({"execution_processor": role, "execution_claim": {"$exists": True}, "status": {"$in": ["running", "retrying"]}}),
+            "queued": await db.backfill_jobs.count_documents({"target_processor": role, "dispatch_state": "ready", "cancel": {"$ne": True}, "status": "running"}),
+            "completed": await db.backfill_jobs.count_documents({"execution_processor": role, "status": "done"}),
+        }
+    return {"ok": True, "local": metrics, "counts": counts,
             "jobs": rows, "remote": remote,
             "remote_metrics_available": any(x.get("available") and x.get("received_at", "") >=
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
@@ -727,7 +734,8 @@ def patch_server(server):
 def patch_admin(admin_text):
     admin_text = _once(admin_text, 'import DuplicateFinder from "../components/DuplicateFinder";\n',
                        'import DuplicateFinder from "../components/DuplicateFinder";\n'
-                       'import JobsPanel from "../components/JobsPanel";\n', "admin import")
+                       'import JobsPanel, { InfrastructureHealth } from "../components/JobsPanel";\n', "admin import")
+    admin_text = _once(admin_text, '      {/* Live health */}\n', '      <InfrastructureHealth />\n      {/* Live health */}\n', "infrastructure health slot")
     return _once(admin_text, "      <DuplicateFinder />\n", "      <DuplicateFinder />\n      <JobsPanel />\n", "admin slot")
 
 
