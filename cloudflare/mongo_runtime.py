@@ -17,7 +17,8 @@ def _build_prompt() -> str:
     cats = ", ".join(CATEGORIES)
     return (
         "Look at the image and respond with ONLY compact minified JSON, no markdown, of the exact shape:\\n"
-        '{"visible": ["..."], "act": "...", "caption": "...", "title": "...", "tags": ["..."], "category": null}\\n'
+        '{"visible": ["..."], "act": "...", "caption": "...", "title": "...", "tags": ["..."], "category": null, "watermark": null}\\n'
+        "- watermark: transcribe only a clearly readable studio or publisher watermark or logo exactly as shown; null if absent, ambiguous, or merely clothing branding. Never infer from the scene or filename.\\n"
         "- visible: every clearly visible element in plain words: each person, exposed body parts "
         "(for example bare butt, chest, genitals), clothing and underwear (say when it is pulled down, "
         "open or removed), socks and footwear, gear, props, setting, and the act or position taking place "
@@ -404,7 +405,7 @@ async def health(response: StarletteResponse):
             title = update["$set"]["title"]
             del update["$set"]["title"]
             sync.media.update_one({**eligible, "title": doc.get("title")}, {"$set": {"title": title}})
-        return bool(sync.media.update_one(eligible, update).matched_count)
+        if "description" in update["$set"]:\n            description = update["$set"].pop("description")\n            sync.media.update_one({**eligible, "description": doc.get("description")}, {"$set": {"description": description}})\n        return bool(sync.media.update_one(eligible, update).matched_count)
     except Exception as error:
         logger.warning("KinkVault vision analysis failed: %s", workers_ai.vision_failure(error))
         try:
@@ -494,15 +495,15 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
         '    visible = parsed.get("visible") or []\n'
         '    visible = ", ".join(str(v) for v in visible[:40]) if isinstance(visible, list) else str(visible)[:600]\n'
         '    if act:\n        visible = visible + ", " + act\n        if act not in tags:\n            tags = [act, *tags][:15]\n'
-        '    return {"tags": tags, "category": category, "caption": caption, "title": title, "visible": visible[:900]}\n', 1)
+        '    return {"tags": tags, "category": category, "caption": caption, "title": title, "visible": visible[:900], "watermark": parsed.get("watermark")}\n', 1)
     frames_old = '        if not caption and r.get("caption"):\n            caption = r["caption"]\n'
     frames_ret = ('    category = cat_counts.most_common(1)[0][0] if cat_counts else None\n'
                   '    return {"tags": tags, "category": category, "caption": caption, "title": title}')
     if engine.count(frames_old) != 1 or engine.count(frames_ret) != 1:
         raise RuntimeError("ai_engine frame merge anchors changed")
-    engine = engine.replace(frames_old, frames_old + '        captions.extend(x for x in (r.get("caption"), r.get("visible")) if x)\n')
-    engine = engine.replace("    cat_counts = Counter()\n", "    cat_counts = Counter()\n    captions = []\n", 1)
-    engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions)}')
+    engine = engine.replace(frames_old, frames_old + '        captions.extend(x for x in (r.get("caption"), r.get("visible")) if x)\n        if isinstance(r.get("watermark"), str) and r["watermark"].strip():\n            watermarks.append(r["watermark"].strip())\n')
+    engine = engine.replace("    cat_counts = Counter()\n", "    cat_counts = Counter()\n    captions = []\n    watermarks = []\n", 1)
+    engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions), "watermark": watermarks[0] if watermarks and len({w.casefold() for w in watermarks}) == 1 else None}')
     engine_path.write_text(engine, encoding="utf-8")
 
     workers_ai_path = backend / "workers_ai.py"
