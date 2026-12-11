@@ -79,11 +79,14 @@ function FeedPosts({ following, beforePosts }) {
   const [carouselPaused, setCarouselPaused] = useState(false);
   const [interacting, setInteracting] = useState(false);
   const touchStart = useRef(null);
+  const heroRef = useRef(null);
+  const [heroVisible,setHeroVisible] = useState(false);
+  useEffect(()=>{const el=heroRef.current;if(!el)return;const observer=new IntersectionObserver(([entry])=>setHeroVisible(entry.isIntersecting),{threshold:0.15});observer.observe(el);return()=>observer.disconnect()},[items.length>0]);
   const picks = items.filter(p => !p.is_private && (p.thumb_url || (p.media_type !== "video" && p.url))).slice(0,8);
   const count = picks.length;
   const advance = direction => setFeatured(i => (i + direction + count) % Math.max(count,1));
   useEffect(() => {
-    if (count < 2 || carouselPaused || interacting || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!heroVisible || count < 2 || carouselPaused || interacting || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setTimeout(() => {
       if (!document.hidden) setFeatured(i => (i + 1) % count);
       else setFeatured(i => i);
@@ -91,7 +94,7 @@ function FeedPosts({ following, beforePosts }) {
     const resume = () => { if (!document.hidden) setFeatured(i => (i + 1) % count); };
     document.addEventListener("visibilitychange", resume);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", resume); };
-  }, [count, featured, carouselPaused, interacting]);
+  }, [count, featured, carouselPaused, interacting, heroVisible]);
   const nav = useNavigate();
   const { user } = useAuth();
   const [saved, setSaved] = useState({});
@@ -103,7 +106,7 @@ function FeedPosts({ following, beforePosts }) {
   const sentinel = useRef(null);
 
   const load = useCallback(async (initial) => {
-    if (pending.current) return;
+    if (pending.current || document.hidden) return;
     const controller = new AbortController();
     const { signal } = controller;
     pending.current = controller;
@@ -142,11 +145,11 @@ function FeedPosts({ following, beforePosts }) {
     const element = sentinel.current;
     if (!element || !hasMore || status !== "ready" || !("IntersectionObserver" in window)) return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) load(false);
+      if (entry.isIntersecting && items.length < 24) load(false);
     }, { rootMargin: "400px" });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hasMore, load, status]);
+  }, [hasMore, load, status, items.length]);
 
   if (status === "initial") return <FeedSpinner label="Loading the feed" />;
   if (status === "initial-error") return (
@@ -175,7 +178,7 @@ function FeedPosts({ following, beforePosts }) {
           try { const {data} = await api.post(`/media/${hero.id}/save`); setSaved(v => ({...v,[hero.id]:data.saved})); } catch { /* retain previous state */ } finally {setSaving(false);}
         };
         return <>
-          <section className="aurora-feature aurora-featured" aria-label="Featured carousel" style={{touchAction:"pan-y"}}
+          <section ref={heroRef} className="aurora-feature aurora-featured" aria-label="Featured carousel" style={{touchAction:"pan-y"}}
             onMouseEnter={()=>setInteracting(true)} onMouseLeave={()=>setInteracting(false)}
             onFocusCapture={()=>setInteracting(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setInteracting(false)}}
             onTouchStart={e=>{const t=e.touches[0];touchStart.current={x:t.clientX,y:t.clientY};setInteracting(true)}}
