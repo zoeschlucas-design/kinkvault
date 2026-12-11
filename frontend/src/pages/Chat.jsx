@@ -146,16 +146,16 @@ export default function Chat() {
 
   return (
     <div className="max-w-[1200px] mx-auto px-0 sm:px-6 lg:px-8 sm:pt-4 sm:pb-6" data-testid="chat-page">
-      <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#111827] overflow-hidden">
-        <aside className={`w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#182132] ${id ? "hidden sm:flex" : "flex"}`}>
+      <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className="flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#03070D] overflow-hidden">
+        <aside className={`w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#08192D] ${id ? "hidden sm:flex" : "flex"}`}>
           <div className="flex items-center justify-between px-4 h-14 border-b border-white/10 shrink-0">
-            <h1 className="font-heading text-lg text-white">Messages</h1>
+            <h1 className="font-heading text-2xl font-bold text-white">Messages</h1>
             <button data-testid="new-chat-btn" onClick={() => setShowNew(true)} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0052CC] text-white flex items-center justify-center transition-colors" aria-label="New chat"><Plus size={18} /></button>
           </div>
           <div className="px-3 py-2.5 border-b border-white/10">
             <div className="relative">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
-              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search chats" className="w-full bg-[#0B101D] border border-white/10 rounded-full pl-8 pr-3 py-2 text-sm text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0066FF]" />
+              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search messages..." className="w-full bg-[#0B101D] border border-white/10 rounded-full pl-8 pr-3 py-2 text-sm text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0066FF]" />
             </div>
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar" data-testid="conversation-list">
@@ -169,7 +169,7 @@ export default function Chat() {
               </div>
             ) : shown.map((c) => (
               <Link key={c.id} to={`/chat/${c.id}`} data-testid={`conversation-item-${c.id}`}
-                className={`flex items-center gap-3 px-4 py-3 transition-colors ${id === c.id ? "bg-[#0066FF]/15 border-l-2 border-[#0066FF]" : "hover:bg-white/[0.04] border-l-2 border-transparent"}`}>
+                className={`aurora-conversation flex items-center gap-3 px-4 py-3 transition-colors ${id === c.id ? "bg-[#0066FF]/15 border-l-2 border-[#0066FF]" : "hover:bg-white/[0.04] border-l-2 border-transparent"}`}>
                 <ConvAvatar c={c} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
@@ -351,7 +351,7 @@ function Thread({ convId, onActivity }) {
 
   return (
     <>
-      <header className="flex items-center gap-3 px-3 sm:px-4 h-14 border-b border-white/10 shrink-0 bg-[#182132]">
+      <header className="flex items-center gap-3 px-3 sm:px-4 h-14 border-b border-white/10 shrink-0 bg-[#08192D]">
         <button onClick={() => nav("/chat")} className="sm:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#94A3B8] hover:text-white hover:bg-white/10" data-testid="thread-back-btn" aria-label="Back"><ArrowLeft size={18} /></button>
         <ConvAvatar c={conv} size="w-9 h-9" />
         <div className="min-w-0">
@@ -375,7 +375,7 @@ function Thread({ convId, onActivity }) {
           const grouped = prev && !newDay && prev.sender_id === m.sender_id;
           return (
             <div key={m.id}>
-              {newDay && <div className="flex justify-center my-4"><span className="text-[11px] text-[#64748B] bg-[#182132] px-3 py-1 rounded-full">{dayLabel(m.created_at)}</span></div>}
+              {newDay && <div className="flex justify-center my-4"><span className="text-[11px] text-[#64748B] bg-[#08192D] px-3 py-1 rounded-full">{dayLabel(m.created_at)}</span></div>}
               <div data-testid={`message-${m.id}`} className={`flex gap-2 ${own ? "flex-row-reverse" : ""} ${grouped ? "mt-0.5" : "mt-3"}`}>
                 {!own && (
                   <div className="w-7 shrink-0 self-end">
@@ -386,7 +386,7 @@ function Thread({ convId, onActivity }) {
                 )}
                 <div className={`max-w-[78%] flex flex-col ${own ? "items-end" : "items-start"}`}>
                   {!own && conv.type === "group" && !grouped && <span className="text-[11px] text-[#64748B] mb-0.5 px-1">@{m.sender_username}</span>}
-                  <div title={new Date(m.created_at).toLocaleString()} className={`px-3.5 py-2 text-sm rounded-2xl ${own ? "bg-[#0066FF] text-white rounded-br-md" : "bg-[#182132] text-[#F1F5F9] border border-white/10 rounded-bl-md"}`}>
+                  <div title={new Date(m.created_at).toLocaleString()} className={`px-3.5 py-2 text-sm rounded-2xl ${own ? "bg-[#0066FF] text-white rounded-br-md" : "bg-[#08192D] text-[#F1F5F9] border border-white/10 rounded-bl-md"}`}>
                     {m.attachment_url && (
                       <a href={mediaSrc(m.attachment_url)} target="_blank" rel="noreferrer" className="block mb-1 -mx-1.5 -mt-0.5">
                         <img src={mediaSrc(m.attachment_url)} alt={m.attachment_name} className="max-w-full max-h-72 object-contain rounded-xl bg-black" />
@@ -406,13 +406,13 @@ function Thread({ convId, onActivity }) {
       </div>
 
       {uploadPct !== null && (
-        <div className="px-4 py-2 border-t border-white/10 bg-[#182132]" data-testid="chat-upload-progress">
+        <div className="px-4 py-2 border-t border-white/10 bg-[#08192D]" data-testid="chat-upload-progress">
           <div className="flex items-center justify-between mb-1 text-xs"><span className="text-[#94A3B8]">Sending photo…</span><span className="text-[var(--kv-link)] font-semibold">{uploadPct}%</span></div>
           <div className="h-1 rounded-full bg-[#0B101D]"><div className="h-full rounded-full bg-[#0066FF] transition-all duration-200" style={{ width: `${uploadPct}%` }} /></div>
         </div>
       )}
 
-      <form onSubmit={sendText} className="kv-chat-composer flex items-end gap-2 p-3 border-t border-white/10 shrink-0 bg-[#182132]">
+      <form onSubmit={sendText} className="kv-chat-composer flex items-end gap-2 p-3 border-t border-white/10 shrink-0 bg-[#08192D]">
         <input ref={fileRef} type="file" accept="image/*" className="hidden" data-testid="chat-file-input" onChange={(e) => { sendImage(e.target.files[0]); e.target.value = ""; }} />
         <button type="button" data-testid="chat-image-btn" onClick={() => fileRef.current?.click()} className="w-10 h-10 rounded-full flex items-center justify-center text-[#94A3B8] hover:text-[var(--kv-link)] hover:bg-white/10 transition-colors shrink-0" aria-label="Send photo"><ImagePlus size={20} /></button>
         <textarea
