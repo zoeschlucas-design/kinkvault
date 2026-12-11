@@ -49,6 +49,9 @@ def patch_server(server):
         "    return ranked\n\n\n"
         "@app.on_event(\"startup\")\n"
         "async def fast_feed_indexes():\n"
+        "    import os\n"
+        "    if os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':\n"
+        "        return\n"
         "    threading.Thread(target=lambda: fast_feed.ensure_indexes(sync_db()), daemon=True).start()\n\n"
         "@api_router.get(\"/feed\")")
     server = _once(server, LIKE, LIKE + "    fast_feed.forget(user[\"_id\"])\n")
