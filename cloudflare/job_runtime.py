@@ -341,8 +341,32 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
         metrics.update(cpu_percent=psutil.cpu_percent(interval=None), memory_percent=psutil.virtual_memory().percent)
     except ImportError:
         pass
+    remote = await db.processor_metrics.find({}, {"_id": 0}).limit(2).to_list(2)
     return {"ok": True, "local": metrics,
-            "jobs": rows, "remote_metrics_available": False}
+            "jobs": rows, "remote": remote,
+            "remote_metrics_available": any(x.get("available") and x.get("received_at", "") >=
+                (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
+
+
+@api_router.post("/internal/processor/metrics-report")
+async def internal_processor_metrics_report(request: Request):
+    import os, hmac, math
+    secret = os.environ.get("KV_BRIDGE_TOKEN", "")
+    if not secret or not hmac.compare_digest(request.headers.get("authorization", ""), "Bearer " + secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
+        raise HTTPException(status_code=403, detail="Forbidden")
+    data = await request.json()
+    if not isinstance(data, dict) or data.get("role") not in ("ai", "media"):
+        raise HTTPException(status_code=400, detail="Invalid processor role")
+    sample = {"role": data["role"], "available": data.get("available") is True,
+              "received_at": datetime.now(timezone.utc).isoformat()}
+    for key in ("cpu_percent", "memory_rss_bytes", "system_memory_percent"):
+        value = data.get(key)
+        if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            sample[key] = value
+    await db.processor_metrics.replace_one({"_id": data["role"]}, sample, upsert=True)
+    return {"ok": True}
 
 
 @api_router.get("/internal/processor/metrics")
