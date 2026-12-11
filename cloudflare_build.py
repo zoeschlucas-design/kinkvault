@@ -1454,6 +1454,18 @@ export default {
         if (!response.ok) throw new Error('Pending jobs HTTP ' + response.status);
         const pending = await response.json();
         for (const role of ['ai', 'media']) {
+          if (Array.isArray(pending.active_roles) && pending.active_roles.includes(role)) {
+            try {
+              const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
+              if (binding) {
+                const health = await getContainer(binding, role).fetch('https://processor.internal/api/health');
+                await health.arrayBuffer();
+                if (!health.ok) console.warn('Processor keepalive status', role, health.status);
+              }
+            } catch (error) {
+              console.warn('Processor keepalive failed', role, String(error));
+            }
+          }
           if (Array.isArray(pending.roles) && pending.roles.includes(role)) {
             await (role === 'ai' ? env.AI_JOBS : env.MEDIA_JOBS).send({role});
           }
