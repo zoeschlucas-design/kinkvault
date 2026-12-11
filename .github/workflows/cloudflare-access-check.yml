@@ -1,0 +1,46 @@
+name: Cloudflare access check
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloudflare-performance]
+    paths: ['.github/workflows/cloudflare-access-check.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Verify credentials and read infrastructure
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          token, account = os.environ["CF_TOKEN"], os.environ["CF_ACCOUNT"]
+          if not token or not account:
+              raise SystemExit("Missing required repository secrets")
+          base = "https://api.cloudflare.com/client/v4/accounts/" + account
+          failed = False
+          for label, path in [("Workers", "/workers/scripts"), ("Queues", "/queues"), ("Containers", "/containers/applications")]:
+              req = urllib.request.Request(base + path, headers={"Authorization": "Bearer " + token})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      data = json.load(response)
+                  if not data.get("success"):
+                      failed = True
+                      print(label + ": API rejected request")
+                      continue
+                  result = data.get("result")
+                  print(label + ": read access confirmed" + (f" ({len(result)} returned)" if isinstance(result, list) else ""))
+              except urllib.error.HTTPError as exc:
+                  failed = True
+                  print(f"{label}: HTTP {exc.code}")
+              except Exception as exc:
+                  failed = True
+                  print(label + ": " + type(exc).__name__)
+          if failed:
+              raise SystemExit("One or more access checks failed")
+          PY
