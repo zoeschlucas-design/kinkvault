@@ -471,3 +471,5 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .aurora-media-detail [data-testid=detail-title]{font-weight:800}
 .aurora-media-detail [data-testid=back-btn]{text-transform:none;letter-spacing:0;font-family:inherit;font-size:14px}
 @media(min-width:768px){.aurora-categories>div{grid-template-columns:repeat(6,minmax(0,1fr))}}
+
+.aurora-discovery-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}.aurora-discovery-actions .kv-button{flex:1 1 auto;justify-content:center;min-height:44px}
