@@ -299,3 +299,29 @@ html[data-kv-grain="1"] body::before { content: ""; position: fixed; inset: -50%
 @keyframes kv-grain { 0% { transform: translate(0,0); } 25% { transform: translate(-3%,2%); } 50% { transform: translate(2%,-3%); } 75% { transform: translate(-2%,-1%); } 100% { transform: translate(0,0); } }
 .kv-greeting { background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: kv-rainbow 5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .group:hover .kv-sweep::before, html[data-kv-grain="1"] body::before, .kv-greeting { animation: none; } }
+
+/* Aurora foundation — shared tokens, no extra runtime dependencies. */
+:root {
+  --kv-ink: #070B14;
+  --kv-bg: #090E1A;
+  --kv-sidebar: #0D1424;
+  --kv-surface: #111B30;
+  --kv-surface-2: #19243B;
+  --kv-surface-3: #26334E;
+  --kv-text: #F4F7FF;
+  --kv-violet: #B8A5FF;
+  --kv-ice: #A9E5FF;
+  --kv-font-display: var(--kv-font-body);
+  --kv-aurora: radial-gradient(ellipse at 12% 0%, rgba(0,102,255,.22), transparent 46%), radial-gradient(ellipse at 100% 22%, rgba(128,84,255,.16), transparent 38%);
+  --kv-shadow-card: 0 12px 32px -16px rgba(0,0,0,.65);
+}
+.kv-display { font-weight: 750; letter-spacing: -.045em; line-height: 1.08; }
+.kv-display em, .kv-accent { font-style: normal; color: var(--kv-ice); }
+.kv-button { transition: background-color .16s ease, border-color .16s ease, transform .16s ease; }
+@media (hover:hover) { .kv-button:not(:disabled):hover { transform: translateY(-1px); } }
+.kv-button:not(:disabled):active { transform: scale(.98); }
+:focus-visible { outline: 2px solid var(--kv-focus); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .kv-button { transition: none; transform: none !important; }
+}
