@@ -670,3 +670,6 @@ c4f4ac241c480614e3ca585b0c5b66f416eacceb: added read-only GitHub Actions process
 
 
 Startup audit run 48814994075 passed generated Mongo backend compilation at c4f4ac2; identified seven startup handlers. Subsequent 94e4c1d and 4eb9309 guard feed index creation and remote import recovery/media loops to web role; e77473a adds guarded generated KSI keyword warmup patch. Vision and scene settings remain role-local. New changes require generated audit rerun and runtime verification; no activation approval or deployment verification. Next verify audit and native startup behavior before remote metrics.
+
+
+Audit run 48815177355 succeeded for e77473a (generated syntax, not runtime). fed7c16 adds bridge-token-authenticated AI/media metrics endpoint with role, timestamp, process CPU sample, RSS and system memory percent; not yet wired to admin endpoint or cron. Process CPU may exceed 100% on multiple cores; RSS excludes child processes; system memory not container-limit utilization. No runtime tests/deployment; flags remain off. Next collect samples from active processors without waking idle ones.
