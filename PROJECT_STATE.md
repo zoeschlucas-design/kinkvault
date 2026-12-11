@@ -679,3 +679,6 @@ eb8f825 and 4ea28f0 wire authenticated active-role cron metrics collection to we
 
 
 c1422e0: JobsPanel now displays web/AI/media resource samples, freshness, unavailable/error states, reported running jobs and per-job executor/target. Admin-only polling every 30s while panel open, no direct processor wakeups; existing UI style retained. Counts bounded by API limit; metrics are process/system measurements, not container quotas. No frontend build or runtime verification yet. Next integration tests, including generated worker syntax and frontend compilation; activation off.
+
+
+0237af0 expands processor audit CI to full production build (no deploy), Node syntax, frontend compilation, backend compileall and opt-in/off namespace and consumer configuration assertions. Test-only approval flag scoped to isolated config generation, not production. Await workflow results; live routing and runtime integration remain unverified. Activation remains off.
