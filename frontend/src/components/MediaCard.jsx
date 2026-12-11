@@ -1,10 +1,11 @@
+import { memo } from "react";
 import { Link } from "react-router-dom";
 import { Heart, MessageCircle, Play, Eye, Lock, Layers } from "lucide-react";
 import { mediaSrc } from "../lib/api";
 import { VerifiedBadge } from "./VerifiedBadge";
 import { SaveButton } from "./SaveButton";
 
-export default function MediaCard({ item }) {
+function MediaCard({ item }) {
   const video = item.media_type === "video";
 
   return (
@@ -42,3 +43,5 @@ export default function MediaCard({ item }) {
     </article>
   );
 }
+
+export default memo(MediaCard);
