@@ -229,18 +229,18 @@ function MediaDetailView({ id, user }) {
   const altText = media.ai_caption || media.title;
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-20 pb-16">
+    <div className="aurora-media-detail max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-20 pb-16">
       <title>{`${media.title} · KinkVault`}</title>
       <meta name="description" content={seoDesc?.slice(0, 160)} />
       <meta property="og:title" content={media.title} />
       <meta property="og:description" content={seoDesc?.slice(0, 160)} />
       {media.thumb_url && <meta property="og:image" content={mediaSrc(media.thumb_url)} />}
       <button onClick={() => nav(-1)} className="flex items-center gap-2 text-[#A1A1AA] hover:text-white font-mono text-xs uppercase tracking-[0.2em] mb-3 lg:mb-5 transition-colors group" data-testid="back-btn">
-        <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back to the archive
+        <ArrowLeft size={15} className="group-hover:-translate-x-0.5 transition-transform" /> Back
       </button>
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-6 items-start [&>*]:min-w-0">
-        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-white/10 shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative w-full">
+        <div className="lg:sticky lg:top-20 rounded-2xl overflow-hidden bg-black border border-[#24527b] shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] flex items-center justify-center min-h-[300px] relative w-full">
           <div className="pointer-events-none absolute inset-0 z-[5] opacity-70" style={{ boxShadow: "inset 0 0 120px 20px rgba(0,0,0,0.65)" }} />
           {media.is_private && canEdit && (
             <div data-testid="private-banner" className="absolute top-0 left-0 right-0 z-10 flex items-center gap-2 bg-[#0066FF]/90 backdrop-blur-md text-white px-4 py-2 font-mono text-[11px] uppercase tracking-wider">
@@ -278,7 +278,7 @@ function MediaDetailView({ id, user }) {
             </div>
           ) : (
             <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
-              <h1 data-testid="detail-title" className="font-heading text-2xl sm:text-4xl uppercase tracking-tight text-white leading-tight min-w-0 break-words [overflow-wrap:anywhere]">{media.title}</h1>
+              <h1 data-testid="detail-title" className="font-heading text-2xl sm:text-4xl tracking-tight text-white leading-tight min-w-0 break-words [overflow-wrap:anywhere]">{media.title}</h1>
               {canEdit && (
                 <button data-testid="edit-media-btn" onClick={startEdit} className="shrink-0 text-[#52525B] hover:text-[#0066FF] transition-colors p-1.5 border border-[#1C1C1F] hover:border-[#0066FF]"><Pencil size={15} /></button>
               )}
