@@ -51,6 +51,15 @@ function MediaDetailView({ id, user }) {
     api.get(path, { signal }).then(({ data }) => {
       if (signal.aborted) return;
       setMedia(data);
+      if (user?.id && !data.is_private) {
+        try {
+          const key = `kv-history:${user.id}`;
+          if (localStorage.getItem(`${key}:enabled`) === "1") {
+            const old = JSON.parse(localStorage.getItem(key) || "[]");
+            localStorage.setItem(key, JSON.stringify([{id: String(id), at: Date.now()}, ...old.filter(x=>x.id!==String(id))].slice(0,100)));
+          }
+        } catch { /* storage unavailable */ }
+      }
       api.get(`${path}/related`, { signal, params: { limit: 12 } })
         .then(({ data: matches }) => { if (!signal.aborted) setRelated(matches || []); })
         .catch(() => {});
@@ -59,7 +68,7 @@ function MediaDetailView({ id, user }) {
     });
     window.scrollTo(0, 0);
     return () => controller.abort();
-  }, [id, retry]);
+  }, [id, retry, user?.id]);
 
   const like = async () => {
     if (!user) return nav("/login");
