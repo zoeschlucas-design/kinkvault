@@ -327,6 +327,45 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     return j
 
 
+def _cpu_diagnostic_sample():
+    import psutil, time
+    root = psutil.Process()
+    processes = [root] + root.children(recursive=True)
+    samples = []
+    for p in processes[:128]:
+        try:
+            samples.append((p, p.cpu_times(), p.name()))
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    start = time.monotonic()
+    host = psutil.cpu_percent(interval=0.25)
+    elapsed = max(time.monotonic() - start, 0.001)
+    rows = []
+    for p, before, name in samples:
+        try:
+            after = p.cpu_times()
+            cpu = max(0, (after.user + after.system - before.user - before.system) / elapsed * 100)
+            rows.append({"pid": p.pid, "name": name, "cpu_percent": round(cpu, 1),
+                         "rss_bytes": p.memory_info().rss, "application": p.pid == root.pid})
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    rows.sort(key=lambda row: row["cpu_percent"], reverse=True)
+    return {"host_cpu": host, "logical_cpus": psutil.cpu_count(),
+            "application_cpu": next((row["cpu_percent"] for row in rows if row["application"]), None),
+            "child_cpu": round(sum(row["cpu_percent"] for row in rows if not row["application"]), 1),
+            "processes": rows[:12], "sampled_processes": len(rows),
+            "sampled_at": datetime.now(timezone.utc).isoformat()}
+
+
+@api_router.get("/admin/cpu-diagnostics")
+async def admin_cpu_diagnostics(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    _no_store_jobs(response)
+    try:
+        return await run_in_threadpool(_cpu_diagnostic_sample)
+    except (ImportError, OSError):
+        raise HTTPException(status_code=503, detail="CPU diagnostics unavailable")
+
+
 @api_router.get("/admin/processors")
 async def admin_processors(response: StarletteResponse, admin: dict = Depends(require_admin)):
     """Report actual job ownership, not inferred container health."""
