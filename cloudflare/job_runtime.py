@@ -455,6 +455,12 @@ async def internal_processor_pending(request: Request):
         if await db.backfill_jobs.find_one({"execution_processor": role, "execution_claim": {"$exists": True},
                 "updated_at": {"$gte": datetime.now(timezone.utc) - timedelta(minutes=10)}}, {"_id": 1}):
             active_roles.append(role)
+    ksi_state = await db.ksi_progress.find_one({"_id": "state", "running": True})
+    if ksi_state:
+        if ksi_state.get("dispatch_state") == "ready" and not ksi_state.get("cancel") and "ai" not in roles:
+            roles.append("ai")
+        if ksi_state.get("dispatch_state") == "executing" and "ai" not in active_roles:
+            active_roles.append("ai")
     return {"roles": roles, "active_roles": active_roles}
 
 
@@ -504,6 +510,8 @@ def _processor_accept(role):
 def _processor_take(role, accepted=None):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
+    if role == "ai" and _ksi_take_dispatched(sync, accepted):
+        return True
     job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
         "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}})
     if not job:
@@ -765,9 +773,82 @@ def _replace_between(source, start, end, new, label):
     return source[:a] + new + source[b:]
 
 
+def patch_ksi_dispatch(server):
+    import ast
+    tree = ast.parse(server)
+    names = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    for name in ("_ksi_reindex_job", "ksi_reindex", "ksi_cancel"):
+        if name not in names:
+            raise RuntimeError("Missing KSI dispatch target: " + name)
+    lines = server.splitlines(keepends=True)
+    replacements = {
+        "ksi_reindex": '''async def ksi_reindex(background_tasks: BackgroundTasks, staff: dict = Depends(require_staff),
+                      limit: int = 200, only_unindexed: bool = True, all: bool = False):
+    import uuid
+    from pymongo.errors import DuplicateKeyError
+    eff_limit = 10_000_000 if all else max(1, min(limit, 5000))
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        result = await db.ksi_progress.update_one(
+            {"_id": "state", "running": {"$ne": True}, "execution_claim": {"$exists": False}},
+            {"$set": {"running": True, "cancel": False, "dispatch_state": "ready",
+                      "target_processor": "ai", "run_id": uuid.uuid4().hex,
+                      "limit": eff_limit, "only_unindexed": only_unindexed,
+                      "processed": 0, "indexed": 0, "review": 0, "failed": 0,
+                      "target": eff_limit, "started_at": now, "updated_at": now}},
+            upsert=True)
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="An index run is already in progress")
+    return {"ok": True, "queued": "all" if all else eff_limit}
+''',
+        "ksi_cancel": '''async def ksi_cancel(staff: dict = Depends(require_staff)):
+    result = await db.ksi_progress.update_one(
+        {"_id": "state", "dispatch_state": "ready", "execution_claim": {"$exists": False}},
+        {"$set": {"running": False, "cancel": False, "dispatch_state": "stopped"}})
+    if result.modified_count:
+        return {"ok": True, "cleared": True}
+    await db.ksi_progress.update_one({"_id": "state", "running": True}, {"$set": {"cancel": True}})
+    return {"ok": True, "cleared": False}
+''',
+    }
+    for name in sorted(replacements, key=lambda name: names[name].lineno, reverse=True):
+        node = names[name]
+        lines[node.lineno-1:node.end_lineno] = [replacements[name]]
+    server = "".join(lines)
+    server = _once(server, "def _ksi_reindex_job(limit: int, only_unindexed: bool):",
+        "def _ksi_reindex_job(limit: int, only_unindexed: bool):\\n    import os\\n    if os.environ.get('KV_PROCESSOR_ROLE') != 'ai':\\n        raise RuntimeError('KSI indexing requires AI processor')", "KSI role guard")
+    return server + "\\n" + KSI_DISPATCH
+
+
+KSI_DISPATCH = r'''
+def _ksi_take_dispatched(sync, accepted=None):
+    import uuid
+    from pymongo import ReturnDocument
+    claim = uuid.uuid4().hex
+    state = sync.ksi_progress.find_one_and_update(
+        {"_id": "state", "running": True, "dispatch_state": "ready",
+         "cancel": {"$ne": True}, "execution_claim": {"$exists": False}},
+        {"$set": {"dispatch_state": "executing", "execution_claim": claim,
+                  "execution_processor": "ai"}},
+        return_document=ReturnDocument.AFTER)
+    if not state:
+        return False
+    if accepted is not None:
+        accepted.set()
+    try:
+        _ksi_reindex_job(state["limit"], state["only_unindexed"])
+    finally:
+        sync.ksi_progress.update_one({"_id": "state", "execution_claim": claim},
+            {"$set": {"running": False, "dispatch_state": "finished"},
+             "$unset": {"execution_claim": ""}})
+    return True
+'''
+
+
 def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
-    return _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
+    server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
+    return patch_ksi_dispatch(server)
 
 
 def patch_admin(admin_text):
