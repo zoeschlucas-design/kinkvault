@@ -1,6 +1,8 @@
 """RapidSeedbox SFTP source adapter. No credentials are accepted from API clients."""
 import os
 import stat
+import hashlib
+import time
 import posixpath
 from contextlib import contextmanager
 
@@ -67,7 +69,7 @@ def collect_folder_media(folder_id):
                 raise ValueError("Select fewer than 1001 files per import")
         return files
 
-def download_file(item,tmpdir,progress=None):
+def _download_once(item,tmpdir,progress=None):
     path = item["file_id"]
     name = posixpath.basename(path)
     kind = media_type(name)
@@ -93,3 +95,19 @@ def download_file(item,tmpdir,progress=None):
         if os.path.getsize(local)!=before.st_size or after.st_size!=before.st_size or after.st_mtime!=before.st_mtime:
             raise ValueError("Remote file changed during transfer")
     return {"path":local,"ext":ext,"media_type":kind,"title":name}
+
+def download_file(item,tmpdir,progress=None):
+    import paramiko
+    for attempt in range(3):
+        try:
+            result = _download_once(item,tmpdir,progress)
+            digest = hashlib.sha256()
+            with open(result["path"],"rb") as source:
+                for chunk in iter(lambda: source.read(1024*1024), b""):
+                    digest.update(chunk)
+            result["file_hash"] = digest.hexdigest()
+            return result
+        except (OSError, EOFError, paramiko.SSHException) as exc:
+            if isinstance(exc, (paramiko.AuthenticationException, paramiko.BadHostKeyException)) or attempt == 2:
+                raise
+            time.sleep(2**attempt)
