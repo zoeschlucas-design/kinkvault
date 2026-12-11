@@ -1106,6 +1106,45 @@ def prepare(mongo_only=False):
                  "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    # Operational monitoring patch against the native source, preserving native admin handlers.
+    admin_text = admin_text.replace('if (!stop) setTimeout(tick, 4000);', 'if (!stop) setTimeout(tick, document.hidden ? 60000 : (err ? 15000 : 4000));')
+    admin_text = admin_text.replace('const overall = cachePct;', 'const overall = Math.max(cachePct, s.cpu?.percent ?? 0, s.memory?.percent ?? 0, s.disk?.percent ?? 0);')
+    admin_text = admin_text.replace('· media cache at {overall.toFixed(0)}%', '· highest resource utilization {overall.toFixed(0)}%')
+    admin_text = admin_text.replace('{verdict}</p>', '{err ? "Latest refresh failed; displayed metrics may be stale." : overall >= 90 ? "High resource utilization. Review the individual gauges." : overall >= 75 ? "Elevated resource utilization." : "Resource utilization within normal thresholds."}</p>')
+    admin_text = admin_text.replace('Live · server', '{err ? "Stale" : "Last sampled"} · server')
+    admin_text = admin_text.replace('last ~2 minutes · each point is a 4-second sample', 'last 30 samples · slower polling when hidden')
+    # Keep the existing two-process ceiling; reduce new admissions under memory pressure.
+    native_backend = OUT / "backend/server.py"
+    replace_once(native_backend, "_FFMPEG_SEMAPHORE = threading.BoundedSemaphore(2)", """class _AdaptiveFFmpegGate:
+    def __init__(self):
+        self.condition = threading.Condition()
+        self.active = 0
+    def acquire(self):
+        with self.condition:
+            while True:
+                limit = 1
+                try:
+                    import psutil
+                    limit = 1 if psutil.virtual_memory().percent >= 80 else 2
+                except Exception:
+                    pass
+                if self.active < limit:
+                    self.active += 1
+                    return True
+                self.condition.wait(timeout=2)
+    def release(self):
+        with self.condition:
+            if self.active <= 0:
+                raise RuntimeError("FFmpeg gate released without admission")
+            self.active -= 1
+            self.condition.notify_all()
+    def __enter__(self):
+        self.acquire()
+        return self
+    def __exit__(self, *args):
+        self.release()
+_FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
+
     # Untitled-post jobs share the background progress panel and its Stop button.
     kind_map = 'titles: "data", thumbnails: "data" };'
     if admin_text.count(kind_map) != 1:
