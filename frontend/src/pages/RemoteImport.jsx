@@ -17,7 +17,7 @@ export default function RemoteImport() {
     try {
       const {data} = await api.get("/rapidseedbox/host-key",{params:{host:connection.host,port:Number(connection.port)}});
       setConnection(c=>({...c,host_key:data.host_key})); setFingerprint(data.fingerprint);
-    } catch { toast.error("Could not retrieve SSH host key"); }
+    } catch (err) { toast.error(formatApiError(err.response?.data?.detail) || `SSH discovery failed${err.response?.status ? ` (HTTP ${err.response.status})` : ""}`); }
     finally { setDiscovering(false); }
   };
   const connect = async (event) => {
