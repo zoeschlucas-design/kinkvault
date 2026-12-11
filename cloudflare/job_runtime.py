@@ -76,9 +76,11 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     import uuid
     sync = sync_db()
     token = uuid.uuid4().hex
+    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1}) or {}
+    role = job_reliability.processor_role(job.get("kind"))
     claimed = sync.backfill_jobs.update_one(
         {"job_id": job_id, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}},
-        {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc)}})
+        {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": "web"}})
     if not claimed.modified_count:
         return
     try:
@@ -355,7 +357,9 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
             if extra_cost <= 0:
                 return 409, "Cost cap reached (about $%.2f of $%.2f). Resume with more allowance." % (est, cap)
             fields["cost_cap_override"] = round(est + extra_cost, 2)
-    sync.backfill_jobs.update_one({"job_id": job_id, "status": "stopped", "execution_claim": {"$exists": False}}, {"$set": fields, "$unset": unset})
+    claimed_resume = sync.backfill_jobs.update_one({"job_id": job_id, "status": "stopped", "execution_claim": {"$exists": False}}, {"$set": fields, "$unset": unset})
+    if not claimed_resume.modified_count:
+        return 409, "Job state changed; refresh before resuming."
     _job_start(job_id, pending, job, carry=carry, resume=True)
     return 200, len(pending) + len(carry)
 
@@ -423,7 +427,7 @@ async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_
         created = j.get("created_at")
         if isinstance(created, datetime) and created.replace(tzinfo=created.tzinfo or timezone.utc) > since:
             day_cost += float(j.get("est_cost_usd") or 0)
-        out.append({"job_id": j["job_id"], "kind": j.get("kind"), "state": state, "status": j.get("status"),
+        out.append({"job_id": j["job_id"], "kind": j.get("kind"), "target_processor": job_reliability.processor_role(j.get("kind")), "execution_processor": j.get("execution_processor"), "execution_claimed": bool(j.get("execution_claim")), "state": state, "status": j.get("status"),
                     "total": j.get("total", 0), "processed": j.get("processed", 0), "failed": j.get("failed", 0),
                     "failed_items": dead, "recovered": j.get("recovered", 0), "pending": pending,
                     "est_cost_usd": round(float(j.get("est_cost_usd") or 0), 4), "retry_round": j.get("retry_round"),
