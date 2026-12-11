@@ -121,7 +121,7 @@ export default function RemoteImport() {
   }, [jobId]);
 
   if (configured === false || editingConnection) {
-    return <div className="max-w-xl mx-auto px-5 py-8">
+    return <div className="kv-create-redesign kv-remote-import max-w-xl mx-auto px-5 py-8">
       <h1 className="text-2xl font-heading text-white mb-4">Connect RapidSeedbox</h1>
       <form onSubmit={connect} className="space-y-4">
         <label className="block">Connection method<select className="block w-full bg-[#141414] rounded-xl p-3" value={connection.protocol} onChange={e=>{setConnection(c=>({...c,protocol:e.target.value,host:"",host_key:""}));setVerified(false);setFingerprint("");}}><option value="https">HTTPS Downloads</option><option value="sftp">SFTP / SSH</option></select></label>
@@ -141,15 +141,15 @@ export default function RemoteImport() {
   const pct = job && job.total ? Math.round((done / job.total) * 100) : 0;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="rapidseedbox-import-page">
+    <div className="kv-create-redesign kv-remote-import max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10" data-testid="rapidseedbox-import-page">
       <h1 className="font-heading text-2xl sm:text-3xl text-white flex items-center gap-2"><Cloud size={24} className="text-[var(--kv-link)]" /> RapidSeedbox import</h1>
       <p className="text-[#A1A1AA] text-sm mt-2 mb-6">Browse your RapidSeedbox cloud and pull photos &amp; videos straight into your archive with live progress.</p>
 
       <button onClick={()=>setEditingConnection(true)} className="mb-4 text-sm text-[var(--kv-link)]">Connection settings</button>
       <button onClick={publishVideos} disabled={publishing} className="block mb-4 px-4 py-2 rounded-xl border border-white/20 text-sm text-white disabled:opacity-50">{publishing ? "Checking videos…" : "Publish All Imported Videos"}</button>
-      {history.length > 0 && <div className="mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
+      {history.length > 0 && <div className="kv-remote-history mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
       {jobId && job && (
-        <div className="mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
+        <div className="kv-remote-job mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
           <div className="flex items-center justify-between mb-2">
             <span className="font-mono text-xs text-white uppercase tracking-wider">{job.status === "completed" ? "Import complete" : job.status === "cancelled" ? "Cancelled" : "Importing from RapidSeedbox…"}</span>
             <span className="font-mono text-xs text-[#A1A1AA]" data-testid="rapidseedbox-job-count">{done}/{job.total}{job.failed ? ` · ${job.failed} failed` : ""}</span>
