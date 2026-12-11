@@ -351,3 +351,9 @@ html[data-kv-grain="1"] body::before { content: ""; position: fixed; inset: -50%
 .kv-notification-panel button:hover{background-color:#123455}
 .kv-notification-panel [data-testid^=notif-item-]{border-bottom:1px solid #19324b}
 @media(prefers-reduced-motion:reduce){.kv-age-panel,.kv-auth-redesign,[data-testid=connection-guard]>div{animation:none}}
+
+.kv-oauth-status{background:radial-gradient(ellipse at center,#102d4c,#03070d 65%)}
+.kv-auth-redesign:has([data-testid=forgot-email]){border-top:3px solid #00c8f4}
+.kv-auth-redesign:has([data-testid=forgot-success]){border-top:3px solid #38bdf8}
+.kv-auth-redesign h1{font-family:inherit;font-weight:800;text-transform:none;letter-spacing:-.035em}
+.kv-auth-redesign .kv-auth-panel{background:transparent;border:0;box-shadow:none;padding:12px}
