@@ -335,3 +335,19 @@ html[data-kv-grain="1"] body::before { content: ""; position: fixed; inset: -50%
 .kv-mobile-nav { box-shadow: 0 12px 36px rgba(0,0,0,.38), inset 0 1px rgba(255,255,255,.08); }
 .kv-nav-shortcut[aria-current="page"] { color: #A9E5FF; }
 @media(prefers-reduced-motion:reduce){.kv-sidebar-link{transition:none;}}
+
+/* Standalone screens and portal surfaces, including pages outside Layout. */
+.kv-age-panel{background:linear-gradient(155deg,#102d4c,#03070d 75%);border:1px solid #316a9d;border-radius:24px;box-shadow:0 18px 70px #0008}
+[data-testid=age-gate-modal]{background:#03070d}
+.kv-age-panel h1{font-size:clamp(30px,7vw,48px);letter-spacing:-.04em;font-family:inherit;font-weight:800}
+.kv-age-panel .kv-button-primary{background:#007bff;color:#fff;border:1px solid #38bdf8}
+.kv-system-mark,.kv-auth-mark{display:inline-grid;place-items:center;color:#00c8f4;font-size:32px;font-weight:900;line-height:1;letter-spacing:-.06em}
+[data-testid=connection-guard]>div{padding:24px;border:1px solid #23496b;background:#071321;border-radius:20px}
+.kv-auth-redesign{background:#071321;border:1px solid #24527b;border-radius:20px;padding:20px}
+.kv-auth-redesign input{background:#030b15;border-color:#28527a;border-radius:10px}
+.kv-notification-panel,[role=dialog]:not([data-testid=age-gate-modal]),[role=menu]{background-color:#071321;border-color:#28527a;color:#eef5ff}
+.kv-notification-panel{border-radius:16px;overflow:hidden}
+.kv-notification-panel>div:first-child{background:#102844;border-color:#28527a}
+.kv-notification-panel button:hover{background-color:#123455}
+.kv-notification-panel [data-testid^=notif-item-]{border-bottom:1px solid #19324b}
+@media(prefers-reduced-motion:reduce){.kv-age-panel,.kv-auth-redesign,[data-testid=connection-guard]>div{animation:none}}
