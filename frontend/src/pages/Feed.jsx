@@ -192,10 +192,8 @@ function ContinueWatching({userId}) {
   useEffect(()=>{
     const controller=new AbortController();
     try {
-      const key="kv-history:"+userId;
-      if(localStorage.getItem(key+":enabled")!=="1")return;
-      const entries=JSON.parse(localStorage.getItem(key)||"[]").filter(e=>e.position>5 && e.duration-e.position>5).slice(0,6);
-      Promise.all(entries.map(async e=>{try{const {data}=await api.get("/media/"+encodeURIComponent(e.id),{signal:controller.signal});return data.is_private?null:{...e,media:data}}catch{return null}})).then(items=>{if(!controller.signal.aborted)setRows(items.filter(Boolean))});
+      api.get("/me/viewing-history",{signal:controller.signal}).then(async ({data})=>{if(!data.enabled)return;const entries=(data.entries||[]).filter(e=>e.position>5&&e.duration-e.position>5).slice(0,6);const items=await Promise.all(entries.map(async e=>{try{const {data}=await api.get("/media/"+encodeURIComponent(e.id),{signal:controller.signal});return data.is_private?null:{...e,media:data}}catch{return null}}));if(!controller.signal.aborted)setRows(items.filter(Boolean))}).catch(()=>{});
+
     }catch{}
     return ()=>controller.abort();
   },[userId]);
