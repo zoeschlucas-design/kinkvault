@@ -1346,6 +1346,25 @@ import {Backend} from './worker.mjs';
 // Separate namespaces; no public routing or job execution until the migration is enabled.
 export class AIBackend extends Backend {}
 export class MediaBackend extends Backend {}
+
+async function consumeProcessor(batch, env, role) {
+  const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
+  if (!binding || !env.KV_BRIDGE_TOKEN) throw new Error('Processor binding or credential unavailable');
+  for (const message of batch.messages) {
+    try {
+      const container = getContainer(binding, role);
+      const response = await container.fetch(new Request('https://processor.internal/api/internal/processor/take', {
+        method: 'POST', headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
+      }));
+      if (!response.ok) throw new Error('Processor HTTP ' + response.status);
+      await response.json();
+      message.ack();
+    } catch (error) {
+      console.warn('Processor invocation failed', role, String(error));
+      message.retry();
+    }
+  }
+}
 import {publicListKey, readCachedList, revalidateList, storeCachedList} from './public-cache.mjs';
 export * from './worker.mjs';
 
@@ -1364,6 +1383,11 @@ function withRevision(response, env) {
 
 export default {
   ...original,
+  async queue(batch, env, ctx) {
+    if (batch.queue === 'kinkvault-ai-jobs') return consumeProcessor(batch, env, 'ai');
+    if (batch.queue === 'kinkvault-media-jobs') return consumeProcessor(batch, env, 'media');
+    return original.queue.call(original, batch, env, ctx);
+  },
   async fetch(req, env, ctx) {
     const key = new URL(req.url).origin === env.PUBLIC_APP_URL && env.KV_DATABASE_BACKEND !== 'mongo'
       ? publicListKey(req) : null;
@@ -1681,6 +1705,13 @@ def config(overlay=None):
             {"binding":"AI_JOBS","queue":"kinkvault-ai-jobs"},
             {"binding":"MEDIA_JOBS","queue":"kinkvault-media-jobs"},
         ])
+        if os.environ.get("KV_ATTACH_PROCESSOR_CONSUMERS", "0") == "1":
+            for role in ("ai", "media"):
+                result["queues"]["consumers"].append({
+                    "queue": f"kinkvault-{role}-jobs", "max_batch_size": 1,
+                    "max_batch_timeout": 5, "max_retries": 5, "max_concurrency": 1,
+                    "dead_letter_queue": f"kinkvault-{role}-dead",
+                })
     if overlay is not None:
         # Historical migration test fixture only. Production calls config() without an overlay.
         result["d1_databases"] = [
