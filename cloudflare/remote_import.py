@@ -9,11 +9,11 @@ def install(root,out):
     start=s.index("import seedr as seedr_mod")
     end=s.index("async def _archive_query",start)
     block=s[start:end].replace("seedr","rapidseedbox").replace("Seedr","RapidSeedbox")
-    block=block.replace("Depends(require_staff)","Depends(require_admin)").replace("bool(req.private)","True")
+    block=block.replace("Depends(require_staff)","Depends(require_admin)").replace("bool(req.private)","False")
     block=block.replace('detail=str(e)','detail=_remote_error(e)').replace('error=str(e)','error="Remote transfer failed"')
     block=block.replace('Add your RapidSeedbox login in Settings.','Configure server-side SFTP credentials.')
     block=block.replace('and it.get("folder_id"):',':').replace('it["folder_id"])','it.get("folder_id"))')
-    block=block.replace('bool(private)', 'True')
+    block=block.replace('bool(private)', 'False')
     block=block.replace('size = os.path.getsize(local_path)', '''size = os.path.getsize(local_path)
             digest = dl["file_hash"]
             claim = user_id + ":" + digest
