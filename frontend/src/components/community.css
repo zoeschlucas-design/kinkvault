@@ -496,3 +496,8 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 .aurora-history{border:1px solid #1c3b59;background:#081321;border-radius:16px;padding:clamp(12px,3vw,24px)}
 .aurora-history label{border-bottom:1px solid #1a3048;color:#d9e6f5}
 .aurora-history input[type=checkbox]{accent-color:#007bff;width:18px;height:18px;flex-shrink:0}
+
+/* Match dense profile and discovery references without shrinking archive tiles. */
+@media(max-width:479px){.kv-explore .aurora-media-grid,.kv-profile .aurora-media-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.kv-explore .aurora-media-grid>* ,.kv-profile .aurora-media-grid>*{min-width:0}}
+@media(min-width:1280px){.kv-create-redesign{padding-top:40px}.kv-create-redesign form{max-width:100%}.aurora-collections{max-width:1100px}}
+.aurora-collections{border:1px solid #21405f;background:#081321;border-radius:16px;padding:16px}.aurora-collections .kv-actions{display:flex;flex-wrap:wrap;gap:8px}
