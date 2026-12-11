@@ -23,6 +23,8 @@ function when(value) {
 export default function JobsPanel() {
   const { user } = useAuth();
   const [data, setData] = useState(null);
+  const [processors, setProcessors] = useState(null);
+  const [processorError, setProcessorError] = useState(false);
   const [open, setOpen] = useState(false);
   const [failures, setFailures] = useState({}); // job id -> items
   const [message, setMessage] = useState("");
@@ -46,6 +48,25 @@ export default function JobsPanel() {
     timer.current = setInterval(load, 5000);
     return () => clearInterval(timer.current);
   }, [isAdmin, open, load]);
+
+  useEffect(() => {
+    if (!isAdmin || !open) return undefined;
+    let cancelled = false;
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const { data: result } = await api.get("/admin/processors");
+        if (!cancelled) { setProcessors(result); setProcessorError(false); }
+      } catch {
+        if (!cancelled) setProcessorError(true);
+      } finally { busy = false; }
+    };
+    refresh();
+    const interval = setInterval(refresh, 30000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [isAdmin, open]);
 
   if (!isAdmin) return null;
 
@@ -91,6 +112,29 @@ export default function JobsPanel() {
     <button type="button" className="kv-button" onClick={() => setOpen((o) => !o)}>{open ? "Hide background jobs" : "Background jobs"}</button>
     {open && <div className="mt-3">
       <span role="status" className="text-sm">{message}</span>
+      <div className="my-3 rounded border border-white/10 p-3 text-xs">
+        <h3 className="mb-2 font-semibold text-sm">Processor resources</h3>
+        {processorError && <p role="status">Latest refresh failed. Previous readings may be stale.</p>}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {["web", "ai", "media"].map((role) => {
+            const sample = role === "web" ? processors?.local : processors?.remote?.find((m) => m.role === role);
+            const age = Date.now() - Date.parse(sample?.received_at || "");
+            const fresh = role === "web" ? !!sample && !processorError : !!sample?.available && age >= 0 && age <= 600000 && !processorError;
+            const jobs = (processors?.jobs || []).filter((j) => j.execution_processor === role);
+            const percent = (v) => Number.isFinite(v) ? v.toFixed(1) + "%" : "Unavailable";
+            return <div key={role} className="rounded border border-white/10 p-2">
+              <strong>{role === "web" ? "Web" : role === "ai" ? "AI" : "Media"}</strong>
+              <p>{fresh ? "Recent reading" : sample ? "Stale or unavailable" : "No reading yet"}</p>
+              <p>{role === "web" ? "CPU" : "Process CPU"}: {percent(sample?.cpu_percent)}</p>
+              {role !== "web" && <p>Process RSS: {Number.isFinite(sample?.memory_rss_bytes) ? (sample.memory_rss_bytes / 1048576).toFixed(1) + " MiB" : "Unavailable"}</p>}
+              <p>System memory: {percent(role === "web" ? sample?.memory_percent : sample?.system_memory_percent)}</p>
+              <p>Reported running jobs: {processors ? jobs.length : "Unavailable"}</p>
+              {sample?.received_at && <p>Sample received: {when(sample.received_at)}</p>}
+            </div>;
+          })}
+        </div>
+        <p className="mt-2 opacity-70">Remote readings are collected only for active processors. Missing readings do not establish offline status. Process CPU may exceed 100%; RSS excludes child processes.</p>
+      </div>
       {running && <div className="my-2"><Loader2 size={30} color="#0066FF" className="animate-spin" /></div>}
       {form && <div className="my-3 flex flex-wrap items-end gap-3 text-xs">
         <label className="block">Max attempts per item<input type="number" min="1" max="20" className="kv-input block" style={{ width: 90 }} value={form.max_attempts} onChange={(e) => setForm({ ...form, max_attempts: Number(e.target.value) })} /></label>
@@ -104,6 +148,7 @@ export default function JobsPanel() {
           <div className="flex flex-wrap items-center gap-3">
             <strong>{KINDS[j.kind] || j.kind}</strong>
             <span>{STATES[j.state] || j.state}</span>
+            <span>Executor: {j.execution_claimed ? (j.execution_processor || "Unknown") : "Unclaimed"} · Target: {j.target_processor || "Unknown"}</span>
             <span>{j.processed}/{j.total}{j.failed ? " · " + j.failed + " failed" : ""}{j.recovered ? " · " + j.recovered + " recovered" : ""}</span>
             {j.est_cost_usd > 0 && <span>about {"$"}{j.est_cost_usd.toFixed(2)}</span>}
             <span className="text-xs opacity-70">{when(j.created_at)}</span>
