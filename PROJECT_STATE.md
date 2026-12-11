@@ -608,3 +608,5 @@ Owner screenshot showed hidden center K (legacy span clipping), truncated profil
 Owner approved Archive as seventh bottom navigation shortcut. d5676753f41cbbcf2679cd3314b7778773f77b2e adds Archive before AI Search; 15eaf5a926611cb5a601c7fcd208800c2aebf99e uses seven equal slots and compact labels to center K. Production branch pushed; mobile rendering/deployment not verified.
 
 Owner reports freezes and failure to load. Archive shortcut present in Layout. fe0bf855c8ef12838ede48ee6c149b0651cdf654 removes gallery video elements in favor of lazy poster images (missing posters show empty art); c8afbb17a061420e5648dcbaead7219d9aa1c33c disables mobile chrome blur and sweep and sets seven equal navigation slots. These are targeted performance mitigations, not verified outage diagnosis. No runtime tests or deployment confirmation.
+
+Owner requested automatic featured carousel and horizontal swipe. fcda401 adds 6.5-second rotation, touch direction threshold, keyboard arrows, previous/next/pause controls, interaction and reduced-motion guards. Uses existing loaded picks, no new API polling. No runtime verification.
