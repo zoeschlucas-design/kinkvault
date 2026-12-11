@@ -26,7 +26,7 @@ function ExploreGrid({ viewer }) {
   const [randomError, setRandomError] = useState("");
   const randomRequest = useRef(null);
   useEffect(() => () => randomRequest.current?.abort(), []);
-  const discoverRandom = async () => {
+  const discoverRandom = async (hidden=false) => {
     if (randomRequest.current) return;
     const controller = new AbortController();
     randomRequest.current = controller;
@@ -38,8 +38,10 @@ function ExploreGrid({ viewer }) {
       let pick = Math.floor(Math.random()*total);
       const month = valid.find(m=>{if(pick<m.count)return true;pick-=m.count;return false;});
       if (!month) throw new Error("empty");
-      const {data} = await api.get("/archive/items",{signal:controller.signal,params:{year:month.year,month:month.month,sort:"desc",skip:pick,limit:1}});
-      const item = data.find(p=>p.id && !p.is_private);
+      const {data} = await api.get("/archive/items",{signal:controller.signal,params:{year:month.year,month:month.month,sort:"desc",skip:pick,limit:hidden?12:1}});
+      const candidates = data.filter(p=>p.id && !p.is_private);
+      const ranked = hidden ? candidates.filter(p=>Number.isFinite(p.views_count)).sort((a,b)=>a.views_count-b.views_count) : candidates;
+      const item = ranked[0];
       if (!item) throw new Error("empty");
       if (!controller.signal.aborted) navigate(`/media/${encodeURIComponent(item.id)}`);
     } catch { if (!controller.signal.aborted) setRandomError("Could not find an item. Try again."); }
@@ -211,7 +213,7 @@ function ExploreGrid({ viewer }) {
         </div>
       </header>
       <div className="kv-explore-results">
-        {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={discoverRandom}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
+        {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={()=>discoverRandom(false)}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><button type="button" className="kv-button" disabled={randomBusy} onClick={()=>discoverRandom(true)}>Hidden gems</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
         {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
         {user && !q && !tag && (
           <div className="kv-explore-tabs">
