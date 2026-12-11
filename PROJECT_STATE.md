@@ -688,3 +688,6 @@ Run 48815674938 passed full frontend build, backend compileall, Worker syntax an
 
 
 Run 48817515676 routing regression step passed all six tests. 0105b7e adds generated _run_backfill concurrency test with lock-protected simulated Mongo collection, rejects web and wrong-role claims, holds first AI claim while second attempts, verifies release. No actual Mongo/Cloudflare execution tested; await CI. Activation remains off.
+
+
+99cee94/82300bb add five generated queue consumer tests and CI integration. ede5bd1 fixes extraction boundary; run 48817921807 still failed because Mongo runtime stripped processor classes and consumer. d488617 narrows removal to obsolete public-cache import, preserving processor exports and consumer. Run 48818009512 passed generated backend preparation, all seven Python tests and five Node queue tests; full build running. No live queue/container verification. Activation off. Next: verify full build, provision only with distributed dispatch and consumer attachment off, verify deployment before staged activation.
