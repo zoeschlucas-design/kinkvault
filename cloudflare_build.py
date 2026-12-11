@@ -1087,6 +1087,8 @@ def prepare(mongo_only=False):
         "frontend/src/components/ThemeEditor.jsx",
         "frontend/src/pages/About.jsx",
         "frontend/src/pages/Donate.jsx",
+        "frontend/src/pages/OAuthCallback.jsx",
+        "frontend/src/components/AdminNav.jsx",
         "frontend/src/pages/Chat.jsx",
         "frontend/src/pages/Concepts.jsx",
         "frontend/src/pages/SeedrImport.jsx",
@@ -1107,11 +1109,13 @@ def prepare(mongo_only=False):
                  "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    admin_text = admin_text.replace('<main className="flex-1 min-w-0">', '<main className={`kv-admin-workspace kv-admin-${tab} flex-1 min-w-0`}>', 1)
     admin_text = admin_text.replace('className="max-w-[1600px] mx-auto', 'className="kv-admin-redesign max-w-[1600px] mx-auto', 1)
     auth_page = OUT / "frontend/src/pages/Auth.jsx"
     auth_source = auth_page.read_text(encoding="utf-8")
     auth_source = auth_source.replace('className="relative w-full max-w-md fade-up"', 'className="kv-auth-redesign relative w-full max-w-md fade-up"')
     auth_source = auth_source.replace('<Flame className="text-white" size={22} strokeWidth={2.5} fill="white" />', '<span className="kv-auth-mark" aria-hidden="true">K</span>')
+    auth_source = auth_source.replace('const Shell = ({ children })', 'const Shell = ({ children })')
     auth_page.write_text(auth_source, encoding="utf-8")
     import_page = OUT / "frontend/src/pages/ImportUrl.jsx"
     import_source = import_page.read_text(encoding="utf-8")
@@ -1228,7 +1232,7 @@ async def put_experimental_display(req: ExperimentalDisplayReq, admin: dict = De
 
 """ + anchor)
     # Recent popularity: preserve existing visibility filters and cap the time window.
-    replace_once(native_backend, '    elif sort == "popular":', '    elif sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":')
+    replace_once(native_backend, '    if sort == "popular":', '    if sort == "trending":\n        query = {"$and": [query, {"created_at": {"$gte": (datetime.now(timezone.utc) - __import__("datetime").timedelta(days=7)).isoformat()}}]}\n        sort_field = [("likes_count", -1), ("created_at", -1), ("_id", -1)]\n    elif sort == "popular":')
     admin_text = admin_text.replace('<ThemeEditor />', '<ThemeEditor /><ExperimentalDisplayControl />')
     admin_text += """
 function ExperimentalDisplayControl() {
