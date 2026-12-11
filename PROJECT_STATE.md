@@ -550,3 +550,5 @@ Collapsed by default, recent list fetched on demand, displayed in groups of ten;
 Owner approved full redesign and discovery roadmap. Isolated feature/aurora-overhaul branch. Initial shared palette, sans display typography, restrained motion and focus styles implemented. Next: Feature Lab, navigation and responsive shell, Vault Pulse, Roulette, Flow, visual discovery, KSI interactions, collections, profiles, achievements, Wrapped, Theme Studio, Mission Control and changelog. Preserve auth, permissions, private data and existing functionality; no new production deployment or tests. Full redesign not yet implemented.
 
 Aurora navigation styling implemented (9a238a8, a6fda83); owner prefers plain descriptive labels rather than branded names. Use Home, Explore, For You, AI Search, Library, Saved, Admin; keep Aurora internal. New feature functionality pending. No tests or deployment.
+
+Owner supplied six visual references; AURORA_DESIGN.md supersedes prior visual direction. Design specification committed; implementation pending, no tests/deployment.
