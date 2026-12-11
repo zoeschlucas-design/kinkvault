@@ -1106,6 +1106,16 @@ def prepare(mongo_only=False):
                  "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    admin_text = admin_text.replace('className="max-w-[1600px] mx-auto', 'className="kv-admin-redesign max-w-[1600px] mx-auto', 1)
+    auth_page = OUT / "frontend/src/pages/Auth.jsx"
+    auth_source = auth_page.read_text(encoding="utf-8")
+    auth_source = auth_source.replace('className="relative w-full max-w-md fade-up"', 'className="kv-auth-redesign relative w-full max-w-md fade-up"')
+    auth_source = auth_source.replace('<Flame className="text-white" size={22} strokeWidth={2.5} fill="white" />', '<span className="kv-auth-mark" aria-hidden="true">K</span>')
+    auth_page.write_text(auth_source, encoding="utf-8")
+    import_page = OUT / "frontend/src/pages/ImportUrl.jsx"
+    import_source = import_page.read_text(encoding="utf-8")
+    import_source = import_source.replace('className="max-w-[1200px] mx-auto', 'className="kv-create-redesign max-w-[1200px] mx-auto', 1)
+    import_page.write_text(import_source, encoding="utf-8")
     # Operational monitoring patch against the native source, preserving native admin handlers.
     admin_text = admin_text.replace('if (!stop) setTimeout(tick, 4000);', 'if (!stop) setTimeout(tick, document.hidden ? 60000 : (err ? 15000 : 4000));')
     admin_text = admin_text.replace('const overall = cachePct;', 'const overall = Math.max(cachePct, s.cpu?.percent ?? 0, s.memory?.percent ?? 0, s.disk?.percent ?? 0);')
