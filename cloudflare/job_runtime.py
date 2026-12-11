@@ -279,7 +279,7 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
     now = datetime.now(timezone.utc)
     with _JOB_LIVE_LOCK:
         live = list(_JOB_LIVE)
-    base = {"dispatch_state": {"$ne": "ready"}, "status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
+    base = {"execution_claim": {"$exists": False}, "dispatch_state": {"$ne": "ready"}, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
     changed = 0
     cutoffs = [({**base, "cancel": True, "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}}, False)]
     slow = list(job_reliability.SLOW_KIND_STALE_SECONDS)
@@ -448,6 +448,9 @@ def _jobs_auto_resume():
 
 
 def _jobs_startup():
+    import os
+    if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
+        return
     try:
         _jobs_ensure_indexes()
         sync = sync_db()
