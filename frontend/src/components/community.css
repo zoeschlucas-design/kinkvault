@@ -626,3 +626,18 @@ div:has(> .kv-admin-flow) > :is(section, div) p.text-xs { font-size: 11px; }
 @supports (content-visibility:auto){.aurora-media-grid .kv-gallery-card{content-visibility:auto;contain-intrinsic-size:auto 180px}.kv-home .kv-post-card{content-visibility:auto;contain-intrinsic-size:auto 480px}}
 
 @supports(content-visibility:auto){.aurora-archive-grid>a{content-visibility:auto;contain-intrinsic-size:auto 140px}[data-testid=foryou-grid]>div{content-visibility:auto;contain-intrinsic-size:auto 220px}}
+
+/* Dedicated messaging inbox: compact rows, no heavy card chrome. */
+.kv-message-sidebar{background:#07111e;min-height:0}
+.kv-message-heading{height:64px;padding-inline:18px}
+.kv-message-heading h1{font-size:1.6rem;letter-spacing:-.04em}
+.kv-inbox-filters{display:flex;gap:8px;padding:10px 14px;border-bottom:1px solid #ffffff12;flex-shrink:0}
+.kv-inbox-filters button{padding:7px 13px;border-radius:20px;color:#a7b7ca;font-size:12px;font-weight:600;background:#ffffff08}
+.kv-inbox-filters button[aria-pressed=true]{background:#007bff24;color:#6cddff}
+.kv-message-sidebar .aurora-conversation{margin:0 12px;padding:12px 5px;min-height:68px;border:0!important;border-bottom:1px solid #ffffff12!important;border-radius:0;background:transparent;box-shadow:none;gap:12px}
+.kv-message-sidebar .aurora-conversation:hover,.kv-message-sidebar .aurora-conversation:focus-visible{background:#007bff12;border-bottom-color:#007bff55!important}
+.kv-message-sidebar .aurora-conversation.kv-conversation-unread{background:#007bff0d}
+.kv-message-sidebar .aurora-conversation img{border:0}
+.kv-message-sidebar .aurora-conversation p{line-height:1.45}
+.kv-message-sidebar .aurora-conversation p.text-xs{color:#9aacc1}
+@media(max-width:639px){.kv-message-inbox{position:relative;min-height:0}.kv-message-sidebar{border-right:0}.kv-message-sidebar .aurora-conversation{min-height:66px}.kv-message-thread.kv-chat-fixed{z-index:90}}
