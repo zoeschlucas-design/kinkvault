@@ -281,7 +281,7 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
     now = datetime.now(timezone.utc)
     with _JOB_LIVE_LOCK:
         live = list(_JOB_LIVE)
-    base = {"execution_claim": {"$exists": False}, "dispatch_state": {"$ne": "ready"}, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
+    base = {"execution_claim": {"$exists": False}, "dispatch_state": {"$ne": "ready"}, "status": {"$in": ["running", "retrying"]}, "job_id": {"$nin": live}, "kind": {"$nin": list(job_reliability.SELF_MANAGED_KINDS)}}
     changed = 0
     cutoffs = [({**base, "cancel": True, "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}}, False)]
     slow = list(job_reliability.SLOW_KIND_STALE_SECONDS)
@@ -535,7 +535,7 @@ def _jobs_startup():
         # Nothing of this process is running yet, so any job with no heartbeat for 45 s belonged to a worker that is gone.
         now = datetime.now(timezone.utc)
         sync.backfill_jobs.update_many(
-            {"dispatch_state": {"$ne": "ready"}, "status": {"$in": ["running", "retrying"]},
+            {"dispatch_state": {"$ne": "ready"}, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]},
              "kind": {"$nin": list(job_reliability.SLOW_KIND_STALE_SECONDS) + list(job_reliability.SELF_MANAGED_KINDS)},
              "updated_at": {"$lt": now - timedelta(seconds=job_reliability.CANCEL_STALE_SECONDS)}},
             {"$set": {"status": "stopped", "interrupted": True, "interrupted_at": now, "retry_pending": 0, "updated_at": now}})
