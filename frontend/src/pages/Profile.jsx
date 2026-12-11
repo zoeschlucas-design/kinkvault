@@ -312,14 +312,14 @@ function ProfileContent({ username, user, setUser }) {
       ) : (
       <div className="kv-profile-gallery">
         <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
-          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark]] : [])].map(([k, label, Ic]) => (
+          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive]] : [])].map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
               className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
               <Ic size={16} className="hidden sm:block shrink-0" /> <span className="truncate">{label}</span>
             </button>
           ))}
         </div>
-        {tab !== "posts" && extra[tab] === null ? (
+        {tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
         ) : tab === "posts" && postsStatus === "loading" ? (
           <div role="status" aria-label="Loading posts" className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
@@ -336,4 +336,15 @@ function ProfileContent({ username, user, setUser }) {
       )}
     </div>
   );
+}
+
+function PrivateHistory({userId}) {
+  const key = "kv-history:"+userId;
+  const read = () => {try{return JSON.parse(localStorage.getItem(key)||"[]")}catch{return []}};
+  const [enabled,setEnabled] = useState(()=>{try{return localStorage.getItem(key+":enabled")==="1"}catch{return false}});
+  const [entries,setEntries] = useState(read);
+  const [error,setError] = useState("");
+  const toggle = () => {try{localStorage.setItem(key+":enabled",enabled?"0":"1");setEnabled(!enabled);setError("")}catch{setError("Device storage is unavailable.")}};
+  const clear = () => {try{localStorage.removeItem(key);setEntries([]);setError("")}catch{setError("Unable to clear device storage.")}};
+  return <section className="aurora-history"><h2>Viewing history</h2><p>Optional, stored on this browser only. Public media visits only. Not shown on your public profile. Anyone with access to this browser's storage could read it.</p><div className="kv-actions"><button type="button" className="kv-button" onClick={toggle}>{enabled?"Turn off history":"Enable history"}</button><button type="button" className="kv-button" onClick={clear}>Clear history</button></div>{error && <p role="alert">{error}</p>}{entries.length===0?<p>No recorded visits.</p>:<div>{entries.map(e=><Link className="kv-button" key={e.id} to={"/media/"+encodeURIComponent(e.id)}>Open media · {new Date(e.at).toLocaleString()}</Link>)}</div>}</section>;
 }
