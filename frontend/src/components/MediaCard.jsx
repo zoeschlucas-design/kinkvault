@@ -9,7 +9,7 @@ export default function MediaCard({ item }) {
 
   return (
     <article className="kv-gallery-card group">
-      <Link to={`/media/${item.id}`} data-testid={`media-card-${item.id}`} className="kv-gallery-link">
+      <Link to={`/media/${item.id}`} data-testid={`media-card-${item.id}`} className="kv-gallery-link" aria-label={item.title || "View media"}>
         <div className="kv-gallery-art">
           {video ? (
             <video
