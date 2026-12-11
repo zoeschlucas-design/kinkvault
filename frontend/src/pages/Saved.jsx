@@ -32,7 +32,7 @@ function SavedContent({ cacheKey }) {
 
   return (
     <div className="flex justify-center gap-6 px-2 sm:px-4 py-4">
-      <div className="w-full max-w-[600px]" data-testid="saved-column">
+      <div className="kv-saved-library w-full max-w-[900px]" data-testid="saved-column">
         <div className="flex items-center gap-3 mb-4 px-1">
           <span className="w-10 h-10 rounded-full flex items-center justify-center bg-[rgb(0_102_255_/_0.15)]">
             <Bookmark size={20} className="text-[var(--kv-link)]" fill="#6AA8FF" />
