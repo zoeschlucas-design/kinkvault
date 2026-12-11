@@ -67,8 +67,9 @@ jobs:
                                 KV_STARTUP_AUDIT_APPROVED=enabled)
               config = b.config()
               names = {x["name"] for x in config["durable_objects"]["bindings"]}
-              assert ("AI_BACKEND" in names) == (enabled == "1")
-              assert ("MEDIA_BACKEND" in names) == (enabled == "1")
+              assert {"BACKEND", "AI_BACKEND", "MEDIA_BACKEND"} <= names
+              assert config["migrations"] == [{"tag":"v1","new_sqlite_classes":["Backend"]}, {"tag":"v2-processors","new_sqlite_classes":["AIBackend","MediaBackend"]}]
+              assert {x["class_name"] for x in config["containers"]} == {"Backend","AIBackend","MediaBackend"}
               queues = {x["queue"] for x in config.get("queues", {}).get("consumers", [])}
               assert ("kinkvault-ai-jobs" in queues) == (enabled == "1")
               assert ("kinkvault-media-jobs" in queues) == (enabled == "1")
