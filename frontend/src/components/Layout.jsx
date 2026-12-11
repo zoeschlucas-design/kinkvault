@@ -120,6 +120,7 @@ function LeftSidebar({ onNavigate }) {
 const BOTTOM = [
   { to: "/", icon: Home, label: "Home", key: "home" },
   { to: "/explore", icon: Compass, label: "Explore", key: "explore" },
+  { to: "/archive", icon: ArchiveIcon, label: "Archive", key: "archive" },
   { to: "/discover", icon: Sparkles, label: "AI Search", key: "ksi", center: true },
   { to: "/upload", icon: UploadIcon, label: "Uploads", key: "upload", auth: true },
   { to: "/chat", icon: MessageCircle, label: "Messages", key: "chat", auth: true, badge: true },
@@ -168,7 +169,7 @@ function MobileBottomNav({ unread }) {
   const { user } = useAuth();
   const loc = useLocation();
   const nav = useNavigate();
-  // Five tabs under 390px; the sixth (Profile) shows from 390px up. Profile is also in the header avatar menu.
+  // Seven equal navigation slots keep AI Search centered; profile remains in the account menu.
   const items = BOTTOM;
   return (
     <nav data-testid="mobile-bottom-nav" aria-label="Quick navigation" className="kv-mobile-nav">
