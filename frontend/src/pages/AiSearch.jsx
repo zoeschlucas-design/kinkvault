@@ -56,10 +56,10 @@ function AiSearchContent({ cacheKey }) {
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-20 pb-16" data-testid="ai-search-page">
+    <div className="kv-ai-workspace max-w-[1200px] mx-auto px-4 sm:px-6 pt-20 pb-16" data-testid="ai-search-page">
       <div className="flex items-center gap-3 mb-2">
         <Wand2 className="text-[var(--kv-link)]" size={30} />
-        <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">AI <span className="text-[var(--kv-link)]">Discover</span></h1>
+        <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">AI Search</h1>
       </div>
       <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">Describe the scene, gear or vibe you're after.</p>
 
