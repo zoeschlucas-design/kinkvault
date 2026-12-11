@@ -1492,6 +1492,22 @@ exec npx wrangler deploy --keep-vars --message "$message"
         api_path = OUT / "frontend/src/lib/api.js"
         with api_path.open("a", encoding="utf-8") as handle:
             handle.write("""
+// Session-local diagnostic counters only; no URLs, account IDs or content.
+const kvPerf = {requests:0, errors:0, totalMs:0, longTasks:0, longTaskMs:0, lcpMs:null};
+api.interceptors.request.use(config => { config.kvStarted = performance.now(); return config; });
+function kvRecord(config, failed) {
+  if (!config || !Number.isFinite(config.kvStarted)) return;
+  kvPerf.requests++; kvPerf.errors += failed ? 1 : 0;
+  kvPerf.totalMs += Math.max(0, performance.now()-config.kvStarted);
+}
+api.interceptors.response.use(response => {kvRecord(response.config,false);return response;}, error => {kvRecord(error.config,true);return Promise.reject(error);});
+if (typeof window !== "undefined") {
+  window.kvPerformance = () => ({...kvPerf, meanApiMs:kvPerf.requests?Math.round(kvPerf.totalMs/kvPerf.requests):null});
+  if (typeof PerformanceObserver !== "undefined") {
+    try { new PerformanceObserver(list => {for(const e of list.getEntries()){kvPerf.longTasks++;kvPerf.longTaskMs+=e.duration;}}).observe({type:"longtask",buffered:true}); } catch {}
+    try { new PerformanceObserver(list => {for(const e of list.getEntries())kvPerf.lcpMs=Math.round(e.startTime);}).observe({type:"largest-contentful-paint",buffered:true}); } catch {}
+  }
+}
 const kvOriginalGet = api.get.bind(api);
 const kvPendingTags = new Map();
 api.get = function(url, config) {
