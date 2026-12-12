@@ -419,7 +419,7 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
 async def admin_kri_settings(response: StarletteResponse, admin: dict = Depends(require_admin)):
     _no_store_jobs(response)
     settings = await db.kri_policy.find_one({"_id": "settings"}) or {}
-    return {"pause_bulk": settings.get("pause_bulk") is True}
+    return {"pause_bulk": settings.get("pause_bulk") is True, "quiet_hours_only": settings.get("quiet_hours_only") is True}
 
 @api_router.get("/admin/kri/history")
 async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(require_admin)):
@@ -441,15 +441,20 @@ async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(r
         except (ValueError, KeyError, TypeError):
             continue
     quiet = sorted(({"hour_utc": h, "samples": len(xs), "pressure_fraction": sum(bool(x.get("limited")) for x in xs)/len(xs)} for h,xs in hours.items() if len(xs)>=6), key=lambda x: (x["pressure_fraction"], -x["samples"]))[:3]
-    return {"samples": samples, "recommendations": advice, "observed_quiet_hours": quiet}
+    return {"samples": samples, "recommendations": advice, "observed_quiet_hours": quiet, "cost_policy": "No automatic scaling or paid resource changes"}
 
 @api_router.post("/admin/kri/settings")
 async def admin_kri_update(request: Request, admin: dict = Depends(require_admin)):
     data = await request.json()
     if not isinstance(data, dict) or type(data.get("pause_bulk")) is not bool:
         raise HTTPException(status_code=400, detail="Expected pause_bulk boolean")
-    await db.kri_policy.update_one({"_id": "settings"}, {"$set": {"pause_bulk": data["pause_bulk"], "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
-    return {"pause_bulk": data["pause_bulk"]}
+    changes = {"pause_bulk": data["pause_bulk"], "updated_at": datetime.now(timezone.utc).isoformat()}
+    if "quiet_hours_only" in data:
+        if type(data["quiet_hours_only"]) is not bool:
+            raise HTTPException(status_code=400, detail="Expected quiet_hours_only boolean")
+        changes["quiet_hours_only"] = data["quiet_hours_only"]
+    await db.kri_policy.update_one({"_id": "settings"}, {"$set": changes}, upsert=True)
+    return await admin_kri_settings(StarletteResponse(), admin)
 
 @api_router.post("/internal/processor/metrics-report")
 async def internal_processor_metrics_report(request: Request):
@@ -611,6 +616,22 @@ def _processor_take(role, accepted=None):
     sync = sync_db()
     if _kri_pressure(sync)["limited"]:
         return False  # durable ready record remains for scheduler retry
+    import pymongo
+    with pymongo.timeout(2):
+        settings = sync.kri_policy.find_one({"_id": "settings"}) or {}
+        if settings.get("quiet_hours_only") is True:
+            history = (sync.kri_policy.find_one({"_id": "web"}, {"history": 1}) or {}).get("history", [])
+            hours = {}
+            for sample in history:
+                try:
+                    stamp = datetime.fromisoformat(sample["at"])
+                    if stamp >= datetime.now(timezone.utc)-timedelta(days=7):
+                        hours.setdefault(stamp.hour, []).append(sample)
+                except (ValueError, TypeError, KeyError):
+                    continue
+            eligible = sorted((h for h, xs in hours.items() if len(xs)>=6), key=lambda h: (sum(bool(x.get("limited")) for x in hours[h])/len(hours[h]), -len(hours[h])))
+            if len(eligible)>=3 and datetime.now(timezone.utc).hour not in eligible[:3]:
+                return False
     if role == "ai" and _ksi_take_dispatched(sync, accepted):
         return True
     job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
