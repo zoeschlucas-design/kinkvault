@@ -415,6 +415,20 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
 
 
+@api_router.get("/admin/kri/settings")
+async def admin_kri_settings(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    _no_store_jobs(response)
+    settings = await db.kri_policy.find_one({"_id": "settings"}) or {}
+    return {"pause_bulk": settings.get("pause_bulk") is True}
+
+@api_router.post("/admin/kri/settings")
+async def admin_kri_update(request: Request, admin: dict = Depends(require_admin)):
+    data = await request.json()
+    if not isinstance(data, dict) or type(data.get("pause_bulk")) is not bool:
+        raise HTTPException(status_code=400, detail="Expected pause_bulk boolean")
+    await db.kri_policy.update_one({"_id": "settings"}, {"$set": {"pause_bulk": data["pause_bulk"], "updated_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    return {"pause_bulk": data["pause_bulk"]}
+
 @api_router.post("/internal/processor/metrics-report")
 async def internal_processor_metrics_report(request: Request):
     import os, hmac, math
@@ -547,11 +561,22 @@ def _kri_pressure(sync):
             started = time.monotonic()
             # Bounded by the driver's operation timeout; no collection scan.
             import pymongo
+            import os
+            role = os.environ.get("KV_PROCESSOR_ROLE", "web")
             with pymongo.timeout(2):
                 sync.command("ping")
+                shared = sync.kri_policy.find_one({"_id": "web"}) if role != "web" else None
+                override = sync.kri_policy.find_one({"_id": "settings"}) or {}
             db_ms = (time.monotonic() - started) * 1000
             limited = (cpu >= 70 or ram >= 70 or db_ms >= 250) if _KRI_STATE["limited"] else (cpu >= 85 or ram >= 80 or db_ms >= 500)
             reason = "resource pressure" if limited else "normal"
+            if role == "web":
+                with pymongo.timeout(2):
+                    sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+            elif shared and shared.get("limited") and shared.get("sampled_at", "") >= (datetime.now(timezone.utc)-timedelta(seconds=90)).isoformat():
+                limited, reason = True, "main backend pressure"
+            if override.get("pause_bulk") is True:
+                limited, reason = True, "administrator pause of new bulk jobs"
         except Exception:
             limited, db_ms, reason = True, None, "telemetry or database unavailable"
         _KRI_STATE.update(expires=time.monotonic()+15, limited=limited, db_ms=db_ms, reason=reason)
