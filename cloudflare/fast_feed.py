@@ -19,6 +19,8 @@ Nothing here writes to a shared cache, logs member data or deletes anything.
 Set KV_FAST_FEED=0 (Workers Builds variable) to return to the legacy path.
 """
 import json
+import asyncio
+from bson import json_util
 import logging
 import os
 import threading
@@ -97,6 +99,7 @@ class _TTLCache:
 
 _pools = _TTLCache(POOL_TTL, POOL_ENTRIES)
 _signals = _TTLCache(SIGNAL_TTL, SIGNAL_ENTRIES)
+_pool_locks = [asyncio.Lock() for _ in range(32)]
 
 
 def forget(user_id):
@@ -121,7 +124,7 @@ def _split_exclusion(query):
 
 
 def _key(query):
-    return json.dumps(query, sort_keys=True, default=str)
+    return json_util.dumps(query, sort_keys=True, json_options=json_util.CANONICAL_JSON_OPTIONS)
 
 
 async def candidate_pool(db, query, cap):
@@ -134,9 +137,12 @@ async def candidate_pool(db, query, cap):
     key = _key(base) + "|" + str(cap)
     rows = _pools.get(key)
     if rows is None:
-        size = cap + OVERFETCH
-        rows = await db.media.find(base, POOL_PROJECTION).sort([("created_at", -1)]).limit(size).to_list(size)
-        _pools.put(key, rows)
+        async with _pool_locks[hash(key) % len(_pool_locks)]:
+            rows = _pools.get(key)
+            if rows is None:
+                size = cap + OVERFETCH
+                rows = await db.media.find(base, POOL_PROJECTION).sort([("created_at", -1)]).limit(size).to_list(size)
+                _pools.put(key, rows)
     if excluded:
         rows = [m for m in rows if m["_id"] not in excluded]
     return [dict(m) for m in rows[:cap]]
