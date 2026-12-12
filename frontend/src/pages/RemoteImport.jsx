@@ -84,6 +84,7 @@ export default function RemoteImport() {
   const toggleAll = () => setSelected(allSel ? new Set() : new Set(files.map((f) => f.file_id)));
 
   const doImport = async (overrideItems) => {
+    if (submitting) return;
     const chosen = overrideItems || files.filter((f) => selected.has(f.file_id)).map((f) => ({ file_id: f.file_id, name: f.name, media_type: f.media_type, size: f.size, type: "file" }));
     if (!chosen.length) return toast.error("Select at least one file");
     setSubmitting(true);
@@ -201,14 +202,14 @@ export default function RemoteImport() {
                   <Folder size={18} className="text-[var(--kv-link)] shrink-0" />
                   <span className="text-white text-sm truncate flex-1">{f.name}</span>
                 </button>
-                <button onClick={() => importFolder(f)} data-testid={`rapidseedbox-import-folder-${f.id}`} title="Import this whole folder (incl. subfolders)" className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] text-[10px] font-mono uppercase tracking-wider hover:bg-[rgb(0_102_255_/_0.10)]">
+                <button onClick={() => importFolder(f)} disabled={submitting} data-testid={`rapidseedbox-import-folder-${f.id}`} title="Import this whole folder (incl. subfolders)" className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[rgb(106_168_255_/_0.40)] text-[var(--kv-link)] text-[10px] font-mono uppercase tracking-wider hover:bg-[rgb(0_102_255_/_0.10)]">
                   <Download size={12} /> All
                 </button>
                 <ChevronRight size={16} className="text-[#52525B] shrink-0" />
               </div>
             ))}
             {(node?.folders?.length || 0) > 0 && (
-              <button onClick={importWholeCurrent} data-testid="rapidseedbox-import-whole-folder" className="w-full flex items-center justify-center gap-2 px-4 py-3 text-[11px] font-mono uppercase tracking-wider text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.05)] border-b border-white/[0.05]">
+              <button onClick={importWholeCurrent} disabled={submitting} data-testid="rapidseedbox-import-whole-folder" className="w-full flex items-center justify-center gap-2 px-4 py-3 text-[11px] font-mono uppercase tracking-wider text-[var(--kv-link)] hover:bg-[rgb(0_102_255_/_0.05)] border-b border-white/[0.05]">
                 <Download size={13} /> Import this entire folder &amp; all subfolders
               </button>
             )}

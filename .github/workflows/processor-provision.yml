@@ -29,7 +29,7 @@ jobs:
       - name: Build and validate
         run: |
           python cloudflare_build.py
-          python -m unittest cloudflare.test_processor_routing -v
+          python -m unittest cloudflare.test_processor_routing cloudflare.test_remote_import -v
           node --test cloudflare/test_processor_queue.mjs
           python - <<'PY'
           import json

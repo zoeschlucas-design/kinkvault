@@ -802,3 +802,9 @@ AI video tagging uses 15, 20 and 30 seconds when those seeks fit the clip. A sho
 ## Oversized video frame extraction (Dec 12)
 
 An affected public video was confirmed unreadable by the AI status API but delivered valid HTTP 206 ranges. The original is 1,572,323,629 bytes. The 500 MiB full-file cache evicted oversized downloads before its caller opened them. The shared thumbnail and AI decoder now uses server-only short-lived TLS-verified R2 range URLs when the source is larger than the cache budget. Smaller files retain local caching. FFmpeg pipes each frame separately with bounded threads and timeout. Tests passed for routing, trusted range source selection and bounded decode arguments (13 Python, six Worker tests). The generated decoder successfully extracted 640×360 frames from the exact public clip at 15, 20 and 30 seconds over its playback endpoint. No inference, job replay or original mutation was performed. Production rollout pending at push.
+
+- Oversized-video release 1e88905 deployed in run 49038537605. Startup audit 49038537588 and live revision and health checks passed. The exact clip decoded over its public range URL during testing; authenticated AI reanalysis was not run. This follow-up stays local to avoid a documentation-only container restart.
+
+## RapidSeedbox recursive folder import (Dec 12)
+
+The generic ValueError can be reproduced when recursive selection exceeds 1,000 files or the HTTPS scan exceeds 1,000 folders. The actual owner folder was not scanned in this session. HTTPS and SFTP now share the same bounded traversal. The import endpoint returns an actionable 400 before creating a job when selection is too large, including when multiple selections exceed the cap together. It no longer silently truncates selected files. Folder buttons are disabled while submission is in progress. Generated backend compiled, 16 Python tests and six Worker tests passed. No production import was started. Deployment pending at push.

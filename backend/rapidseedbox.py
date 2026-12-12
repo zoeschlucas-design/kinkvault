@@ -9,6 +9,38 @@ from contextlib import contextmanager
 IMAGE = {"jpg","jpeg","png","webp","gif","bmp","avif"}
 VIDEO = {"mp4","mov","mkv","webm","avi","m4v"}
 MAX_FILES = 1000
+MAX_FOLDERS = 1000
+
+
+class ImportSelectionLimit(ValueError):
+    """A bounded folder scan or selection exceeded the per-job limit."""
+
+
+def check_file_limit(count):
+    if count > MAX_FILES:
+        raise ImportSelectionLimit(
+            f"An import can include up to {MAX_FILES:,} photos and videos. "
+            "Open a smaller subfolder or select files directly. Nothing was queued."
+        )
+
+
+def _collect_tree(folder_id, list_node):
+    pending, files, visited = [folder_id or ""], [], set()
+    while pending:
+        folder = pending.pop()
+        if folder in visited:
+            continue
+        if len(visited) >= MAX_FOLDERS:
+            raise ImportSelectionLimit(
+                f"An import can scan up to {MAX_FOLDERS:,} folders. "
+                "Open a smaller subfolder and try again. Nothing was queued."
+            )
+        visited.add(folder)
+        node = list_node(folder)
+        files.extend(node["files"])
+        check_file_limit(len(files))
+        pending.extend(f["id"] for f in node["folders"])
+    return files
 
 _settings_loader = None
 
@@ -89,15 +121,8 @@ def list_folder(folder_id=None):
 
 def collect_folder_media(folder_id):
     with connection() as sftp:
-        pending = [folder_id or ""]
-        files = []
-        while pending:
-            node = _list(sftp,pending.pop())
-            files.extend(node["files"])
-            pending.extend(f["id"] for f in node["folders"])
-            if len(files)>MAX_FILES:
-                raise ValueError("Select fewer than 1001 files per import")
-        return files
+        return _collect_tree(folder_id, lambda folder: _list(sftp, folder))
+
 
 def _download_once(item,tmpdir,progress=None):
     path = item["file_id"]
@@ -217,7 +242,10 @@ def _https_list(config, folder=""):
     parser.feed(data.decode("utf-8",errors="replace"))
     folders,files,seen=[],[],set()
     for href in parser.links:
-        u=urlsplit(href)
+        try:
+            u = urlsplit(href or "")
+        except ValueError:
+            continue
         if u.scheme or u.netloc or u.query or u.fragment or u.path.startswith("/"):
             continue
         name=unquote(u.path).rstrip("/")
@@ -246,19 +274,8 @@ def collect_folder_media(folder_id):
     config=settings()
     if not config or config.get("protocol")!="https":
         return _sftp_collect(folder_id)
-    pending=[folder_id or ""]
-    files=[]
-    visited=set()
-    while pending:
-        folder=pending.pop()
-        if folder in visited: continue
-        visited.add(folder)
-        if len(visited)>1000: raise ValueError("Too many folders")
-        node=_https_list(config,folder)
-        files.extend(node["files"])
-        pending.extend(f["id"] for f in node["folders"])
-        if len(files)>MAX_FILES: raise ValueError("Too many files")
-    return files
+    return _collect_tree(folder_id, lambda folder: _https_list(config, folder))
+
 
 def download_file(item,tmpdir,progress=None):
     config=settings()
