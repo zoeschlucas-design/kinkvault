@@ -76,6 +76,26 @@ def patch_server(server):
     if block.count(old) == 1:
         block = block.replace(old, '    }, {"username": 1, "display_name": 1, "avatar_url": 1, "verified": 1, "role": 1}).limit(limit).to_list(limit)')
         server = server[:start] + block + server[end:]
+    # Batch unread counts without changing the existing conversation cap.
+    old = '''    total = 0
+    for c in convs:
+        read = await db.conv_reads.find_one({"conversation_id": str(c["_id"]), "user_id": me})
+        last_read = read["last_read_at"] if read else "1970-01-01T00:00:00+00:00"
+        total += await db.messages.count_documents({
+            "conversation_id": str(c["_id"]), "created_at": {"$gt": last_read}, "sender_id": {"$ne": me}})
+    return {"unread": total}
+'''
+    new = '''    ids = [str(c["_id"]) for c in convs]
+    if not ids:
+        return {"unread": 0}
+    reads = {}
+    async for row in db.conv_reads.find({"conversation_id": {"$in": ids}, "user_id": me}, {"conversation_id": 1, "last_read_at": 1}):
+        reads.setdefault(row["conversation_id"], row["last_read_at"])
+    clauses = [{"conversation_id": cid, "created_at": {"$gt": reads.get(cid, "1970-01-01T00:00:00+00:00")}} for cid in ids]
+    total = await db.messages.count_documents({"$or": clauses, "sender_id": {"$ne": me}})
+    return {"unread": total}
+'''
+    server = _once(server, old, new)
     return server
 
 
