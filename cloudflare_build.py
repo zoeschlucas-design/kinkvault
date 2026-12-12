@@ -1479,7 +1479,7 @@ export default {
         if (!response.ok) throw new Error('Pending jobs HTTP ' + response.status);
         const pending = await response.json();
         for (const role of ['ai', 'media']) {
-          if (Array.isArray(pending.active_roles) && pending.active_roles.includes(role)) {
+          if ((Array.isArray(pending.active_roles) && pending.active_roles.includes(role)) || (Array.isArray(pending.roles) && pending.roles.includes(role))) {
             try {
               const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
               if (binding) {
