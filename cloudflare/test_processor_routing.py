@@ -108,10 +108,12 @@ class ExecutionClaimTests(unittest.TestCase):
             first.start()
             try:
                 self.assertTrue(entered.wait(3))
-                second = threading.Thread(target=run, args=("test", [], worker), kwargs={"executor": "ai"})
-                second.start()
-                second.join(3)
-                self.assertFalse(second.is_alive())
+                contenders = [threading.Thread(target=run, args=("test", [], worker), kwargs={"executor": "ai"}) for _ in range(32)]
+                for contender in contenders:
+                    contender.start()
+                for contender in contenders:
+                    contender.join(3)
+                    self.assertFalse(contender.is_alive())
                 self.assertEqual(calls, ["test"])
                 self.assertIn("execution_claim", row)
             finally:
@@ -119,6 +121,16 @@ class ExecutionClaimTests(unittest.TestCase):
                 first.join(5)
             self.assertFalse(first.is_alive())
             self.assertNotIn("execution_claim", row)
+            row.update(status="running", dispatch_state="ready", target_processor="ai")
+            def fail(*args):
+                raise RuntimeError("simulated executor failure")
+            namespace["_run_backfill_claimed"] = fail
+            with self.assertRaisesRegex(RuntimeError, "simulated executor failure"):
+                run("test", [], worker, executor="ai")
+            self.assertEqual(row["status"], "stopped")
+            self.assertTrue(row["interrupted"])
+            self.assertNotIn("execution_claim", row)
+
 
 
 if __name__ == "__main__":
