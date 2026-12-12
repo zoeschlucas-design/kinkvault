@@ -1168,7 +1168,14 @@ def patch_admin(admin_text):
         '      {tab === "resources" && isAdmin && <InfrastructureHealth />}\n'
         '      {tab === "jobs" && isAdmin && <JobsPanel />}\n'
         '      {tab === "settings" && isAdmin && <div className="space-y-4"><AnnouncementEditor /><ThemeEditor /></div>}', "console routes")
-    admin_text = _once(admin_text, '      <AnnouncementEditor />\n      <ThemeEditor />\n', '', "site settings relocation")
+    settings = '      <AnnouncementEditor />\n      <ThemeEditor /><ExperimentalDisplayControl />\n'
+    if settings not in admin_text:
+        settings = '      <AnnouncementEditor />\n      <ThemeEditor />\n'
+    if settings in admin_text:
+        admin_text = _once(admin_text, settings, '', "site settings relocation")
+        if "ExperimentalDisplayControl" in settings:
+            admin_text = _once(admin_text, '<AnnouncementEditor /><ThemeEditor /></div>}', '<AnnouncementEditor /><ThemeEditor /><ExperimentalDisplayControl /></div>}', "preserve experimental settings")
+
     admin_text = admin_text.replace('<AnnouncementEditor /><p className="text-[#ff3b5c]', '<p className="text-[#ff3b5c]').replace('<AnnouncementEditor /><div className="flex items-center gap-2', '<div className="flex items-center gap-2')
     return admin_text
 
