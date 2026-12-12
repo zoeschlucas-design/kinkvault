@@ -65,5 +65,5 @@ def install_fast_feed(root, out):
     path.write_text(patch_server(path.read_text(encoding="utf-8")), encoding="utf-8")
     worker = out / "worker.mjs"
     text = worker.read_text(encoding="utf-8")
-    worker.write_text(_once(text, ENV, ENV + "KV_FAST_FEED:env.KV_FAST_FEED||'1',KV_FAST_FEED_INDEXES:env.KV_FAST_FEED_INDEXES||'1',"),
+    worker.write_text(_once(text, ENV, ENV + "KV_FAST_FEED:env.KV_FAST_FEED||'1',KV_FAST_FEED_INDEXES:env.KV_FAST_FEED_INDEXES||'1',KV_MEMBER_QUERY_INDEXES:env.KV_MEMBER_QUERY_INDEXES||'0',"),
                       encoding="utf-8")
