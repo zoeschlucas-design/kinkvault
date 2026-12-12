@@ -1404,6 +1404,20 @@ export default {
     return original.queue.call(original, batch, env, ctx);
   },
   async fetch(req, env, ctx) {
+    if (new URL(req.url).pathname === '/__internal/kri-analysis') {
+      if (req.method !== 'POST' || !env.KV_BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.KV_BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
+      if (!env.AI) return new Response('AI unavailable', {status: 503});
+      const raw = await req.text();
+      if (raw.length > 12000) return new Response('Too large', {status: 413});
+      let data; try { data = JSON.parse(raw); } catch { return new Response('Invalid request', {status: 400}); }
+      if (!Array.isArray(data) || data.length > 48 || !data.every(x => x && ['cpu','ram','db_ms'].every(k => typeof x[k] === 'number' && Number.isFinite(x[k])) && typeof x.limited === 'boolean')) return new Response('Invalid telemetry', {status: 400});
+      const samples = data.map(({cpu,ram,db_ms,limited}) => ({cpu,ram,db_ms,limited}));
+      try {
+        const result = await env.AI.run('@cf/meta/llama-3.1-8b-instruct', {messages:[{role:'system',content:'Analyze infrastructure telemetry only. Give concise advisory recommendations, uncertainty, and safe verification steps. CPU and RAM are percentages; db_ms is ping latency, not query execution time. Never claim measured cost or query targeting. Do not execute changes.'},{role:'user',content:JSON.stringify(samples)}],max_tokens:500});
+        if (typeof result?.response !== 'string') return new Response('Unexpected AI output', {status: 502});
+        return Response.json({recommendation:result.response.slice(0,4000)}, {headers:{'Cache-Control':'no-store'}});
+      } catch { return new Response('AI analysis unavailable', {status: 502}); }
+    }
     if (new URL(req.url).pathname === '/__internal/processor-notify') {
       if (req.method !== 'POST' || !env.KV_BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.KV_BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
       let data; try { data = await req.json(); } catch { return new Response('Invalid request', {status: 400}); }
