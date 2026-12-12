@@ -167,6 +167,39 @@ export default function JobsPanel() {
   </section>;
 }
 
+function ResourceIntelligence({snapshot, error}) {
+  const roles = [
+    {id:"web", label:"Main", color:"#3b82f6"},
+    {id:"ai", label:"AI", color:"#a78bfa"},
+    {id:"media", label:"Media", color:"#14b8a6"}
+  ].map(role => {
+    const m = role.id === "web" ? snapshot?.local : snapshot?.remote?.find(x => x.role === role.id);
+    const age = Date.now() - Date.parse(m?.received_at || "");
+    return {...role, m, fresh: !error && !!m && (role.id === "web" || (m.available && age >= 0 && age <= 600000))};
+  });
+  const metrics = [{label:"CPU", key:"host_cpu_percent"}, {label:"Memory", key:"host_memory_percent"}];
+  const pressure = roles.filter(r => r.fresh && (r.m.host_cpu_percent >= 85 || r.m.host_memory_percent >= 80));
+  return <div className="rounded-2xl border border-white/10 p-4 space-y-4" data-testid="resource-intelligence">
+    <h4 className="font-semibold">KSI Resource Intelligence</h4>
+    <div className="flex flex-wrap gap-4 text-xs">{roles.map(r => <span key={r.id}><span style={{color:r.color}}>●</span> {r.label}</span>)}</div>
+    {metrics.map(metric => <div key={metric.key} className="space-y-1">
+      <div className="text-sm font-medium">{metric.label}</div>
+      <div className="flex h-5 gap-1 rounded-lg overflow-hidden">
+        {roles.map(r => {
+          const v = r.fresh && Number.isFinite(r.m[metric.key]) ? Math.max(0,Math.min(100,r.m[metric.key])) : null;
+          return <div key={r.id} className="flex-1 bg-white/10 relative" title={r.label+": "+(v===null?"Unavailable":v.toFixed(1)+"%")}>
+            {v!==null && <div className="h-full" style={{background:r.color,width:v+"%"}}/>}
+            <span className="absolute inset-0 text-center text-xs leading-5 font-semibold">{v===null?"—":v.toFixed(0)+"%"}</span>
+          </div>;
+        })}
+      </div>
+    </div>)}
+    <p className="text-xs opacity-70">Each segment represents its own host utilization, not an equal share of total capacity. Missing or sleeping processors are not counted as zero. Host readings may differ from container limits.</p>
+    <p className="text-sm">{pressure.length ? "High resource pressure: "+pressure.map(r=>r.label).join(", ")+". Background backfills use local concurrency throttling." : roles.every(r=>r.fresh && metrics.every(m=>Number.isFinite(r.m[m.key]))) ? "No high pressure detected in recent samples." : "Partial telemetry; resource pressure cannot be fully assessed."}</p>
+    <p className="text-xs opacity-70">Adaptive rules: limit backfill concurrency to one at 85% CPU or 80% memory; restore below 70% on both. AI analysis and database pressure controls are not enabled.</p>
+  </div>;
+}
+
 export function InfrastructureHealth() {
   const { user } = useAuth();
   const [snapshot, setSnapshot] = useState(null);
@@ -191,6 +224,7 @@ export function InfrastructureHealth() {
   const fmt = (v, suffix = "%") => Number.isFinite(v) ? v.toFixed(1) + suffix : "Unavailable";
   return <section className="space-y-3" data-testid="infrastructure-health">
     <h3 className="font-semibold uppercase tracking-wider text-sm">Infrastructure health</h3>
+    <ResourceIntelligence snapshot={snapshot} error={error}/>
     <CpuDiagnostics />
     <p className="text-xs opacity-70">Separate backend resources and job ownership. Remote samples are collected during active work; idle containers may sleep.</p>
     {error && <p role="status" className="text-sm text-red-400">Refresh failed; readings may be stale.</p>}
