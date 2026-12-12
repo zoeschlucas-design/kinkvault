@@ -45,7 +45,7 @@ export default function JobsPanel() {
   useEffect(() => {
     if (!isAdmin || !open) return undefined;
     load();
-    timer.current = setInterval(load, 5000);
+    timer.current = setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 10000);
     return () => clearInterval(timer.current);
   }, [isAdmin, open, load]);
 
@@ -54,6 +54,7 @@ export default function JobsPanel() {
     let cancelled = false;
     let busy = false;
     const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
       if (busy) return;
       busy = true;
       try {
@@ -277,6 +278,7 @@ export function InfrastructureHealth() {
     if (user?.role !== "admin") return;
     let stopped = false, busy = false;
     const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
       if (busy) return;
       busy = true;
       try {
@@ -333,6 +335,7 @@ function CpuDiagnostics() {
     if (!open) return;
     let stopped = false, busy = false;
     const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
       if (busy || document.hidden) return;
       busy = true;
       try {
