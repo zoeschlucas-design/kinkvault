@@ -176,6 +176,8 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             return
         def available_slots():
             configured = _job_settings(sync)["max_concurrent_items"]
+            if _kri_pressure(sync)["limited"]:
+                return 1
             try:
                 import psutil
                 with resource_lock:
@@ -405,7 +407,9 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     if ksi_state and ksi_state.get("running"):
         if ksi_state.get("dispatch_state") == "ready": counts["ai"]["queued"] += 1
         if ksi_state.get("dispatch_state") == "executing": counts["ai"]["active"] += 1
-    return {"ok": True, "local": metrics, "counts": counts, "ksi": ksi_state,
+    pressure = await run_in_threadpool(_kri_pressure, sync_db())
+    pressure.pop("expires", None)
+    return {"ok": True, "resource_policy": pressure, "local": metrics, "counts": counts, "ksi": ksi_state,
             "jobs": rows, "remote": remote,
             "remote_metrics_available": any(x.get("available") and x.get("received_at", "") >=
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
@@ -527,9 +531,37 @@ def _processor_accept(role):
     return accepted.is_set()
 
 
+_KRI_LOCK = threading.Lock()
+_KRI_STATE = {"expires": 0, "limited": False, "db_ms": None, "reason": "not sampled"}
+
+def _kri_pressure(sync):
+    import time
+    with _KRI_LOCK:
+        now = time.monotonic()
+        if now < _KRI_STATE["expires"]:
+            return dict(_KRI_STATE)
+        try:
+            import psutil
+            cpu = psutil.cpu_percent(interval=0.1)
+            ram = psutil.virtual_memory().percent
+            started = time.monotonic()
+            # Bounded by the driver's operation timeout; no collection scan.
+            import pymongo
+            with pymongo.timeout(2):
+                sync.command("ping")
+            db_ms = (time.monotonic() - started) * 1000
+            limited = (cpu >= 70 or ram >= 70 or db_ms >= 250) if _KRI_STATE["limited"] else (cpu >= 85 or ram >= 80 or db_ms >= 500)
+            reason = "resource pressure" if limited else "normal"
+        except Exception:
+            limited, db_ms, reason = True, None, "telemetry or database unavailable"
+        _KRI_STATE.update(expires=time.monotonic()+15, limited=limited, db_ms=db_ms, reason=reason)
+        return dict(_KRI_STATE)
+
 def _processor_take(role, accepted=None):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
+    if _kri_pressure(sync)["limited"]:
+        return False  # durable ready record remains for scheduler retry
     if role == "ai" and _ksi_take_dispatched(sync, accepted):
         return True
     job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
