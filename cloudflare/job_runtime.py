@@ -1156,8 +1156,21 @@ def patch_admin(admin_text):
     admin_text = _once(admin_text, 'import DuplicateFinder from "../components/DuplicateFinder";\n',
                        'import DuplicateFinder from "../components/DuplicateFinder";\n'
                        'import JobsPanel, { InfrastructureHealth } from "../components/JobsPanel";\n', "admin import")
-    admin_text = _once(admin_text, '      {/* Live health */}\n', '      <InfrastructureHealth />\n      {/* Live health */}\n', "infrastructure health slot")
-    return _once(admin_text, "      <DuplicateFinder />\n", "      <DuplicateFinder />\n      <JobsPanel />\n", "admin slot")
+    admin_text = _once(admin_text, '      {/* Live health */}\n', '      {/* Live health */}\n', "infrastructure health slot")
+    admin_text = _once(admin_text, "      <DuplicateFinder />\n", "      <DuplicateFinder />\n", "admin slot")
+    admin_text = _once(admin_text, '    { id: "system", label: "System", icon: Activity },',
+        '    { id: "system", label: "Server health", icon: Activity },\n'
+        '    { id: "resources", label: "Processors & KRI", icon: Cpu, adminOnly: true },\n'
+        '    { id: "jobs", label: "Background jobs", icon: Clock, adminOnly: true },\n'
+        '    { id: "settings", label: "Site settings", icon: Megaphone, adminOnly: true },', "console navigation")
+    admin_text = _once(admin_text, '{tab === "system" && <SystemPanel />}',
+        '{tab === "system" && <SystemPanel />}\n'
+        '      {tab === "resources" && isAdmin && <InfrastructureHealth />}\n'
+        '      {tab === "jobs" && isAdmin && <JobsPanel />}\n'
+        '      {tab === "settings" && isAdmin && <div className="space-y-4"><AnnouncementEditor /><ThemeEditor /></div>}', "console routes")
+    admin_text = _once(admin_text, '      <AnnouncementEditor />\n      <ThemeEditor />\n', '', "site settings relocation")
+    admin_text = admin_text.replace('<AnnouncementEditor /><p className="text-[#ff3b5c]', '<p className="text-[#ff3b5c]').replace('<AnnouncementEditor /><div className="flex items-center gap-2', '<div className="flex items-center gap-2')
+    return admin_text
 
 
 def install_job_reliability(root, out):
