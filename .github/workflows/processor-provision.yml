@@ -46,6 +46,8 @@ jobs:
           assert 'run_in_threadpool(_notify_processor, "ai")' in open('.cloud-native/backend/server.py').read()
           assert 'def _ksi_take_dispatched' in open('.cloud-native/backend/server.py').read()
           assert 'KSI indexing requires AI processor' in open('.cloud-native/backend/server.py').read()
+          assert 'data-testid="resource-intelligence"' in open('.cloud-native/frontend/src/components/JobsPanel.jsx').read()
+          assert 'host_cpu_percent' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert [m['tag'] for m in c['migrations']] == ['v1','v2-processors']
@@ -55,7 +57,7 @@ jobs:
           PY
       - name: Verify existing production health before activation
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
-      - name: Deploy immediate processor dispatch
+      - name: Deploy resource intelligence foundation
         working-directory: .cloud-native
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -63,6 +65,6 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx wrangler deploy --keep-vars --message "Activate distributed processor routing"
+          npx wrangler deploy --keep-vars --message "Deploy resource intelligence foundation"
       - name: Check public health
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
