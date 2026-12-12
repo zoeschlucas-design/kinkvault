@@ -369,10 +369,16 @@ def _cpu_diagnostic_sample():
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     rows.sort(key=lambda row: row["cpu_percent"], reverse=True)
+    app_rss = next((row["rss_bytes"] for row in rows if row["application"]), None)
+    memory = psutil.virtual_memory()
     return {"host_cpu": host, "logical_cpus": psutil.cpu_count(),
             "application_cpu": next((row["cpu_percent"] for row in rows if row["application"]), None),
             "child_cpu": round(sum(row["cpu_percent"] for row in rows if not row["application"]), 1),
             "processes": rows[:12], "sampled_processes": len(rows),
+            "application_rss_bytes": app_rss,
+            "child_rss_bytes": sum(row["rss_bytes"] for row in rows if not row["application"]),
+            "host_memory_percent": memory.percent,
+            "application_uptime_seconds": max(0, time.time() - root.create_time()),
             "sampled_at": datetime.now(timezone.utc).isoformat()}
 
 
