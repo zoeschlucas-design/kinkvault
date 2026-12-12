@@ -208,7 +208,12 @@ function ResourceIntelligence({snapshot, error}) {
     <h4 className="font-semibold">KSI Resource Intelligence</h4>
     <div className="flex flex-wrap gap-4 text-xs">{roles.map(r => <span key={r.id}><span style={{color:r.color}}>●</span> {r.label}</span>)}</div>
     {metrics.map(metric => <div key={metric.key} className="space-y-1">
-      <div className="text-sm font-medium">{metric.label}</div>
+      <div className="text-sm font-medium">{metric.label} {(() => {
+        const key = metric.key === "host_cpu_percent" ? "logical_cpus" : "memory_total_bytes";
+        if (!roles.every(r => r.fresh && Number.isFinite(r.m[key]) && r.m[key]>0 && Number.isFinite(r.m[metric.key]))) return "· combined unavailable";
+        const capacity = roles.reduce((sum,r)=>sum+r.m[key],0);
+        return "· reported-host weighted "+(roles.reduce((sum,r)=>sum+r.m[key]*r.m[metric.key],0)/capacity).toFixed(1)+"%";
+      })()}</div>
       <div className="flex h-5 gap-1 rounded-lg overflow-hidden">
         {roles.map(r => {
           const v = r.fresh && Number.isFinite(r.m[metric.key]) ? Math.max(0,Math.min(100,r.m[metric.key])) : null;
@@ -219,7 +224,7 @@ function ResourceIntelligence({snapshot, error}) {
         })}
       </div>
     </div>)}
-    <p className="text-xs opacity-70">Each segment represents its own host utilization, not an equal share of total capacity. Missing or sleeping processors are not counted as zero. Host readings may differ from container limits.</p>
+    <p className="text-xs opacity-70">Each segment represents its own host utilization, not an equal share of total capacity. Missing or sleeping processors are not counted as zero. Weighted totals use reported host capacities, not verified container quotas. Host readings may differ from container limits.</p>
     <p className="text-sm">{pressure.length ? "High resource pressure: "+pressure.map(r=>r.label).join(", ")+". Background backfills use local concurrency throttling." : roles.every(r=>r.fresh && metrics.every(m=>Number.isFinite(r.m[m.key]))) ? "No high pressure detected in recent samples." : "Partial telemetry; resource pressure cannot be fully assessed."}</p>
     <div className="rounded-lg border border-white/10 p-3 text-sm space-y-1">
       <strong>Resource admission policy</strong>
