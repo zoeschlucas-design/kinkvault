@@ -425,7 +425,23 @@ async def admin_kri_settings(response: StarletteResponse, admin: dict = Depends(
 async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(require_admin)):
     _no_store_jobs(response)
     row = await db.kri_policy.find_one({"_id": "web"}, {"history": 1}) or {}
-    return {"samples": row.get("history", [])}
+    samples = row.get("history", [])
+    recent = samples[-12:]
+    advice = []
+    if recent:
+        if sum(bool(x.get("limited")) for x in recent) >= len(recent)/2:
+            advice.append("Frequent pressure: reduce bulk concurrency and inspect CPU diagnostics.")
+        if sum(x.get("db_ms", 0) >= 500 for x in recent) >= 2:
+            advice.append("Repeated database latency: inspect Atlas slow queries and indexes.")
+    hours = {}
+    for x in samples:
+        try:
+            hour = datetime.fromisoformat(x["at"]).hour
+            hours.setdefault(hour, []).append(x)
+        except (ValueError, KeyError, TypeError):
+            continue
+    quiet = sorted(({"hour_utc": h, "samples": len(xs), "pressure_fraction": sum(bool(x.get("limited")) for x in xs)/len(xs)} for h,xs in hours.items() if len(xs)>=6), key=lambda x: (x["pressure_fraction"], -x["samples"]))[:3]
+    return {"samples": samples, "recommendations": advice, "observed_quiet_hours": quiet}
 
 @api_router.post("/admin/kri/settings")
 async def admin_kri_update(request: Request, admin: dict = Depends(require_admin)):
