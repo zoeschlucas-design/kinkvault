@@ -218,9 +218,7 @@ async def hydrate(db, ranked, query):
     if not ranked:
         return []
     ids = [m["_id"] for m in ranked]
-    base = dict(query)
-    base.pop("_id", None)
-    base["_id"] = {"$in": ids}
+    base = {"$and": [query, {"_id": {"$in": ids}}]}
     docs = await db.media.find(base).to_list(len(ids))
     by_id = {d["_id"]: d for d in docs}
     return [by_id[i] for i in ids if i in by_id]
