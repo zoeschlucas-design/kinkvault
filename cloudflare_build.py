@@ -1114,6 +1114,8 @@ def prepare(mongo_only=False):
                  "'Give us a few moments to work out the KINKS. This page will retry automatically.'")
     admin = OUT / "frontend/src/pages/Admin.jsx"
     admin_text = admin.read_text(encoding="utf-8")
+    admin_text = admin_text.replace('retryRound: data.retry_round', 'progressState: data.progress_state, dispatchReason: data.dispatch_reason, retryRound: data.retry_round', 1)
+    admin_text = admin_text.replace('{retryLabel(p) &&', '{p.progressState && <p role="status" className="text-[11px] text-[#A1A1AA] mb-1.5">{({queued: "Queued", starting_processor: "Starting processor", waiting_for_resources: "Waiting for resources", processing: "Processing", running: "Processing", retrying: "Waiting to retry", interrupted: "Interrupted", failed: "Dispatch failed", completed: "Completed", stopped: "Stopped"})[p.progressState] || p.progressState}{p.dispatchReason ? ` · ${p.dispatchReason}` : ""}</p>}{retryLabel(p) &&', 1)
     admin_text = admin_text.replace('<main className="flex-1 min-w-0">', '<main className={`kv-admin-workspace kv-admin-${tab} flex-1 min-w-0`}>', 1)
     admin_text = admin_text.replace('className="max-w-[1600px] mx-auto', 'className="kv-admin-redesign max-w-[1600px] mx-auto', 1)
     auth_page = OUT / "frontend/src/pages/Auth.jsx"
@@ -1362,21 +1364,62 @@ export class MediaBackend extends Backend {
   }
 }
 
-async function consumeProcessor(batch, env, role) {
+async function dispatchProcessor(env, role, take = true) {
   const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
-  if (!binding || !env.KV_BRIDGE_TOKEN) throw new Error('Processor binding or credential unavailable');
+  const token = env.BRIDGE_TOKEN;
+  if (!binding || !token) throw new Error('Processor binding or credential unavailable');
+  const headers = {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'};
+  const url = 'https://processor.internal/api/internal/processor/';
+  const web = getContainer(env.BACKEND, 'owner-preview');
+  const processor = getContainer(binding, role);
+  let sample = {role, available: false};
+  const report = async (stage, reason, status) => {
+    const response = await web.fetch(new Request(url + 'metrics-report', {
+      method: 'POST', headers, body: JSON.stringify({...sample, stage, reason, status})
+    }));
+    await response.arrayBuffer();
+    if (!response.ok) throw new Error('Processor report HTTP ' + response.status);
+  };
+  let stage = 'starting_processor';
+  let status;
+  try {
+    if (take) await report(stage);
+    const health = await processor.fetch(new Request(url + 'metrics', {headers, signal: AbortSignal.timeout(30000)}));
+    status = health.status;
+    if (!health.ok) throw new Error('Processor metrics HTTP ' + status);
+    const metrics = await health.json();
+    if (metrics.role !== role) throw new Error('Processor metrics role mismatch');
+    sample = metrics;
+    if (!take) {
+      await report('online');
+      return;
+    }
+    stage = 'telemetry_recording';
+    await report('starting_processor');
+    stage = 'processor_acceptance';
+    const response = await processor.fetch(new Request(url + 'take', {method: 'POST', headers, signal: AbortSignal.timeout(20000)}));
+    status = response.status;
+    if (!response.ok) throw new Error('Processor acceptance HTTP ' + status);
+    const result = await response.json();
+    if (!result.ok || !['processing', 'waiting_for_resources', 'busy', 'idle', 'failed'].includes(result.stage)) {
+      throw new Error('Invalid processor acceptance response');
+    }
+    await report(result.stage, result.reason);
+  } catch (error) {
+    try { await report('failed', stage, status); }
+    catch { console.warn('Processor diagnostic report unavailable', role); }
+    throw error;
+  }
+}
+
+async function consumeProcessor(batch, env, role) {
   for (const message of batch.messages) {
     try {
-      const container = getContainer(binding, role);
-      const response = await container.fetch(new Request('https://processor.internal/api/internal/processor/take', {
-        method: 'POST', headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
-      }));
-      if (!response.ok) throw new Error('Processor HTTP ' + response.status);
-      await response.json();
+      await dispatchProcessor(env, role);
       message.ack();
     } catch (error) {
       console.warn('Processor invocation failed', role, String(error));
-      message.retry();
+      message.retry({delaySeconds: 30});
     }
   }
 }
@@ -1405,7 +1448,7 @@ export default {
   },
   async fetch(req, env, ctx) {
     if (new URL(req.url).pathname === '/__internal/kri-analysis') {
-      if (req.method !== 'POST' || !env.KV_BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.KV_BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
+      if (req.method !== 'POST' || !env.BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
       if (!env.AI) return new Response('AI unavailable', {status: 503});
       const raw = await req.text();
       if (raw.length > 12000) return new Response('Too large', {status: 413});
@@ -1419,11 +1462,13 @@ export default {
       } catch { return new Response('AI analysis unavailable', {status: 502}); }
     }
     if (new URL(req.url).pathname === '/__internal/processor-notify') {
-      if (req.method !== 'POST' || !env.KV_BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.KV_BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
+      if (req.method !== 'POST' || !env.BRIDGE_TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.BRIDGE_TOKEN) return new Response('Forbidden', {status: 403});
       let data; try { data = await req.json(); } catch { return new Response('Invalid request', {status: 400}); }
       const queue = data?.role === 'ai' ? env.AI_JOBS : data?.role === 'media' ? env.MEDIA_JOBS : null;
-      if (!queue) return new Response('Invalid processor', {status: 400});
-      await queue.send({role: data.role});
+      if (!['ai', 'media'].includes(data?.role)) return new Response('Invalid processor', {status: 400});
+      if (!queue) return new Response('Processor queue binding unavailable', {status: 503});
+      try { await queue.send({role: data.role}); }
+      catch { return new Response('Processor queue send failed', {status: 503}); }
       return new Response(null, {status: 204});
     }
     if (new URL(req.url).pathname.startsWith('/api/internal/processor/')) return new Response('Not found', {status: 404});
@@ -1470,44 +1515,29 @@ export default {
     } catch (error) {
       console.warn('Backend warm probe failed:', String(error));
     }
-    if (env.AI_JOBS && env.MEDIA_JOBS && env.KV_BRIDGE_TOKEN) {
+    if (env.BRIDGE_TOKEN) {
       try {
         const response = await getContainer(env.BACKEND, 'owner-preview').fetch(
           new Request('https://processor.internal/api/internal/processor/pending', {
-            headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
+            headers: {Authorization: 'Bearer ' + env.BRIDGE_TOKEN}
           }));
         if (!response.ok) throw new Error('Pending jobs HTTP ' + response.status);
         const pending = await response.json();
-        for (const role of ['ai', 'media']) {
-          if ((Array.isArray(pending.active_roles) && pending.active_roles.includes(role)) || (Array.isArray(pending.roles) && pending.roles.includes(role))) {
-            try {
-              const binding = role === 'ai' ? env.AI_BACKEND : env.MEDIA_BACKEND;
-              if (binding) {
-                const health = await getContainer(binding, role).fetch(new Request('https://processor.internal/api/internal/processor/metrics', {
-                  headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN}
-                }));
-                if (!health.ok) throw new Error('Processor metrics HTTP ' + health.status);
-                const sample = await health.json();
-                if (sample.role !== role) throw new Error('Processor metrics role mismatch');
-                const stored = await getContainer(env.BACKEND, 'owner-preview').fetch(
-                  new Request('https://processor.internal/api/internal/processor/metrics-report', {
-                    method: 'POST', headers: {Authorization: 'Bearer ' + env.KV_BRIDGE_TOKEN, 'Content-Type': 'application/json'},
-                    body: JSON.stringify(sample)
-                  }));
-                await stored.arrayBuffer();
-                if (!stored.ok) throw new Error('Processor metrics report HTTP ' + stored.status);
-              }
-            } catch (error) {
-              console.warn('Processor keepalive failed', role, String(error));
-            }
+        await Promise.all(['ai', 'media'].map(async role => {
+          const ready = pending.roles?.includes(role);
+          if (!ready && !pending.active_roles?.includes(role)) return;
+          try {
+            // Recover durable jobs even if the queue producer or consumer is unavailable.
+            await dispatchProcessor(env, role, ready);
+          } catch (error) {
+            console.warn('Processor scheduled dispatch failed', role, String(error));
           }
-          if (Array.isArray(pending.roles) && pending.roles.includes(role)) {
-            await (role === 'ai' ? env.AI_JOBS : env.MEDIA_JOBS).send({role});
-          }
-        }
+        }));
       } catch (error) {
-        console.warn('Processor notification sweep failed', String(error));
+        console.warn('Processor pending discovery failed', String(error));
       }
+    } else {
+      console.warn('Processor dispatch skipped: BRIDGE_TOKEN binding missing');
     }
     if (typeof original.scheduled === 'function') {
       return original.scheduled.call(original, event, env, ctx);

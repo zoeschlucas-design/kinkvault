@@ -160,6 +160,8 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
     def halted():
         return bool(state["paused"]) or _job_cancelled(sync, job_id)
 
+    paid = bool(job_reliability.item_cost(kind))
+
     def attempt(m):
         try:
             r = worker(m)
@@ -200,15 +202,33 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             return configured
         _JOB_SLOTS.acquire(available_slots)
         try:
+            if paid:
+                # Leave this marker if the executor dies after submission but before recording
+                # a result. An interrupted paid attempt must never be replayed automatically.
+                item = sync.backfill_job_items.update_one(
+                    {"job_id": job_id, "id": m["id"], "status": {"$in": ["pending", "failed"]}},
+                    {"$set": {"status": "submitted"}})
+                if not item.modified_count:
+                    existing = sync.backfill_job_items.find_one({"job_id": job_id, "id": m["id"]}, {"status": 1})
+                    if existing and existing.get("status") in ("done", "submitted"):
+                        return
+                    raise RuntimeError("Missing durable record for paid item")
             ok, reason = attempt(m)
         finally:
             _JOB_SLOTS.release()
+        if paid and not ok and any(marker in reason.lower() for marker in ("timed out", "timeout", "connection reset")):
+            reason = _PERM + "Paid request outcome unknown after a connection failure; held to avoid a duplicate charge."
         permanent = reason.startswith(_PERM)
         reason = reason[len(_PERM):] if permanent else reason
         now = datetime.now(timezone.utc)
         n = attempts.get(m["id"], 0) + 1
         attempts[m["id"]] = n
         dead = (not ok) and (not permanent) and n >= limit
+        if ok:
+            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {"status": "done", "attempts": n, "done_at": now}, "$unset": {"reason": ""}})
+        else:
+            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {
+                "status": "failed", "attempts": n, "reason": reason, "permanent": permanent, "dead": dead, "failed_at": now}})
         if rnd == 0:
             upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1}, "$set": {"updated_at": now}}
             if not ok:
@@ -225,7 +245,6 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
                 "$set": {"skipped.$.reason": reason, "skipped.$.permanent": permanent, "skipped.$.dead": dead,
                          "skipped.$.attempts": n, "updated_at": now}})
         if ok:
-            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {"status": "done", "attempts": n, "done_at": now}, "$unset": {"reason": ""}})
             c = job_reliability.item_cost(kind, m.get("media_type", "image"))
             if c:
                 with lock:
@@ -236,8 +255,6 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
                     state["paused"] = "cost_cap"
                     sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"paused_reason": "cost_cap", "cost_cap_usd": state["cap"]}})
         else:
-            sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {
-                "status": "failed", "attempts": n, "reason": reason, "permanent": permanent, "dead": dead, "failed_at": now}})
             if not permanent and not dead:
                 with lock:
                     retry_q.append(m)
@@ -340,6 +357,17 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     j = await db.backfill_jobs.find_one({"job_id": job_id}, {"_id": 0})
     if not j:
         raise HTTPException(status_code=404, detail="Job not found")
+    j["progress_state"] = {"done": "completed", "failed": "failed"}.get(j.get("status"), j.get("status"))
+    if j.get("interrupted"):
+        j["progress_state"] = "interrupted"
+    elif j.get("dispatch_state") == "ready":
+        diagnostic = await db.processor_diagnostics.find_one({"_id": j.get("target_processor")})
+        j["progress_state"] = "queued"
+        if diagnostic and diagnostic.get("stage") in ("starting_processor", "waiting_for_resources", "failed"):
+            j["progress_state"] = diagnostic["stage"]
+            j["dispatch_reason"] = diagnostic.get("reason")
+    elif j.get("execution_claim") and j.get("status") in ("running", "retrying"):
+        j["progress_state"] = "processing"
     for k in ("created_at", "updated_at", "interrupted_at"):
         if isinstance(j.get(k), datetime):
             j[k] = j[k].isoformat()
@@ -410,6 +438,7 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     except ImportError:
         pass
     remote = await db.processor_metrics.find({}, {"_id": 0}).limit(2).to_list(2)
+    dispatch = await db.processor_diagnostics.find({}, {"_id": 0}).limit(2).to_list(2)
     roles = ("web", "ai", "media")
     counts = {role: {"active": 0, "queued": 0, "completed": 0} for role in roles}
     # Group each indexed query family once instead of repeating it for every role.
@@ -429,7 +458,7 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     pressure = await run_in_threadpool(_kri_pressure, sync_db())
     pressure.pop("expires", None)
     return {"ok": True, "resource_policy": pressure, "local": metrics, "counts": counts, "ksi": ksi_state,
-            "jobs": rows, "remote": remote,
+            "jobs": rows, "remote": remote, "dispatch": dispatch,
             "remote_metrics_available": any(x.get("available") and x.get("received_at", "") >=
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat() for x in remote)}
 
@@ -560,6 +589,16 @@ async def admin_kri_update(request: Request, admin: dict = Depends(require_admin
     await db.kri_policy.update_one({"_id": "settings"}, {"$set": changes}, upsert=True)
     return await admin_kri_settings(StarletteResponse(), admin)
 
+@api_router.post("/admin/processors/{role}/retry")
+async def admin_retry_processor(role: str, response: StarletteResponse, admin: dict = Depends(require_admin)):
+    _no_store_jobs(response)
+    if role not in ("ai", "media"):
+        raise HTTPException(status_code=404, detail="Unknown processor")
+    await db.processor_diagnostics.update_one({"_id": role}, {"$set": {"failures": 0}})
+    queued = await run_in_threadpool(_notify_processor, role)
+    return {"ok": True, "queued": queued is True}
+
+
 @api_router.post("/internal/processor/metrics-report")
 async def internal_processor_metrics_report(request: Request):
     import os, hmac, math
@@ -577,7 +616,26 @@ async def internal_processor_metrics_report(request: Request):
         value = data.get(key)
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             sample[key] = value
-    await db.processor_metrics.replace_one({"_id": data["role"]}, sample, upsert=True)
+    stage = data.get("stage")
+    if stage in ("starting_processor", "online", "processing", "waiting_for_resources", "busy", "idle", "failed"):
+        diagnostic = {"role": data["role"], "stage": stage, "at": sample["received_at"]}
+        if isinstance(data.get("reason"), str):
+            diagnostic["reason"] = data["reason"][:160]
+        if type(data.get("status")) is int:
+            diagnostic["http_status"] = data["status"]
+        if stage != "online":
+            update = {"$set": diagnostic}
+            if "reason" not in diagnostic:
+                update.setdefault("$unset", {})["reason"] = ""
+            if "http_status" not in diagnostic:
+                update.setdefault("$unset", {})["http_status"] = ""
+            if stage == "failed":
+                update["$inc"] = {"failures": 1}
+            elif stage != "starting_processor":
+                diagnostic["failures"] = 0
+            await db.processor_diagnostics.update_one({"_id": data["role"]}, update, upsert=True)
+    if sample["available"] or stage == "online":
+        await db.processor_metrics.replace_one({"_id": data["role"]}, sample, upsert=True)
     return {"ok": True}
 
 
@@ -618,6 +676,7 @@ async def internal_processor_pending(request: Request):
     await run_in_threadpool(_kri_pressure, sync_db())
     roles = []
     active_roles = []
+    exhausted = {row["_id"] async for row in db.processor_diagnostics.find({"failures": {"$gte": 6}}, {"_id": 1})}
     for role in ("ai", "media"):
         if await db.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
                 "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, {"_id": 1}):
@@ -631,7 +690,7 @@ async def internal_processor_pending(request: Request):
             roles.append("ai")
         if ksi_state.get("dispatch_state") == "executing" and "ai" not in active_roles:
             active_roles.append("ai")
-    return {"roles": roles, "active_roles": active_roles}
+    return {"roles": [role for role in roles if role not in exhausted], "active_roles": active_roles}
 
 
 @api_router.post("/internal/processor/take")
@@ -643,7 +702,7 @@ async def internal_processor_take(request: Request):
     role = os.environ.get("KV_PROCESSOR_ROLE", "web")
     if role not in ("ai", "media"):
         raise HTTPException(status_code=503, detail="Processor role unavailable")
-    return {"ok": True, "accepted": await run_in_threadpool(_processor_accept, role)}
+    return {"ok": True, **(await run_in_threadpool(_processor_accept, role))}
 
 
 _PROCESSOR_LOCK = threading.Lock()
@@ -652,13 +711,15 @@ _PROCESSOR_LOCK = threading.Lock()
 def _processor_accept(role):
     # One background job per processor process; Mongo claim remains cross-process authority.
     if not _PROCESSOR_LOCK.acquire(blocking=False):
-        return False
+        return {"stage": "busy", "reason": "Processor is already working."}
     accepted = threading.Event()
     finished = threading.Event()
+    outcome = {}
     def execute():
         try:
-            _processor_take(role, accepted)
+            outcome.update(_processor_take(role, accepted))
         except Exception:
+            outcome["error"] = True
             logger.exception("Processor execution failed")
         finally:
             finished.set()
@@ -674,7 +735,11 @@ def _processor_accept(role):
         accepted.wait(0.1)
     if not accepted.is_set() and not finished.is_set():
         raise HTTPException(status_code=503, detail="Processor acceptance pending")
-    return accepted.is_set()
+    if accepted.is_set():
+        return {"stage": "processing", "accepted": True}
+    if outcome.pop("error", False):
+        raise HTTPException(status_code=503, detail="Processor could not read or claim durable work.")
+    return {"accepted": False, **outcome}
 
 
 _KRI_LOCK = threading.Lock()
@@ -718,8 +783,9 @@ def _kri_pressure(sync):
 def _processor_take(role, accepted=None):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
-    if _kri_pressure(sync)["limited"]:
-        return False  # durable ready record remains for scheduler retry
+    pressure = _kri_pressure(sync)
+    if pressure["limited"]:
+        return {"stage": "waiting_for_resources", "reason": pressure["reason"]}
     import pymongo
     with pymongo.timeout(2):
         settings = sync.kri_policy.find_one({"_id": "settings"}) or {}
@@ -735,21 +801,26 @@ def _processor_take(role, accepted=None):
                     continue
             eligible = sorted((h for h, xs in hours.items() if len(xs)>=6), key=lambda h: (sum(bool(x.get("limited")) for x in hours[h])/len(hours[h]), -len(hours[h])))
             if len(eligible)>=3 and datetime.now(timezone.utc).hour not in eligible[:3]:
-                return False
+                return {"stage": "waiting_for_resources", "reason": "Outside configured KRI quiet hours"}
     if role == "ai" and _ksi_take_dispatched(sync, accepted):
-        return True
-    job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
-        "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}})
-    if not job:
-        return False
-    worker = _job_worker(job.get("worker"))
-    if not worker or job_reliability.processor_role(job.get("kind")) != role:
-        return False
-    items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
+        return {"stage": "processing"}
+    with pymongo.timeout(5):
+        job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
+            "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, sort=[("created_at", 1)])
+        if not job:
+            return {"stage": "idle"}
+        worker = _job_worker(job.get("worker"))
+        if not worker or job_reliability.processor_role(job.get("kind")) != role:
+            return {"stage": "failed", "reason": "Queued job worker or processor mapping is invalid."}
+        items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
+        carry = [{**r["item"], "_attempts": r.get("attempts", 0)} for r in sync.backfill_job_items.find(
+            {"job_id": job["job_id"], "status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}})]
+    if not items and not carry:
+        return {"stage": "failed", "reason": "Queued job has no pending durable items. Inspect its job records."}
     params = job.get("params") or {}
     _run_backfill(job["job_id"], items, worker, params.get("workers", 1),
-                  params.get("pace", 0), params.get("auto_retry", False), True, None, role, accepted)
-    return True
+                  params.get("pace", 0), params.get("auto_retry", False), True, carry, role, accepted)
+    return {"stage": "idle"}
 
 
 def _job_worker(name):
@@ -786,7 +857,11 @@ async def admin_recover_processor_claim(job_id: str, request: Request, admin: di
          "$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})
     if not result.modified_count:
         raise HTTPException(status_code=409, detail="Claim changed or heartbeat is too recent.")
-    return {"ok": True, "status": "stopped", "resume_available": True}
+    uncertain = await run_in_threadpool(sync.backfill_job_items.update_many,
+        {"job_id": job_id, "status": "submitted"},
+        {"$set": {"status": "failed", "permanent": True, "dead": True,
+                  "reason": "Prior paid attempt has an unknown outcome; held to avoid a duplicate charge."}})
+    return {"ok": True, "status": "stopped", "resume_available": True, "held_items": uncertain.modified_count}
 
 
 def _job_resume(job_id, extra_cost=0.0, auto=False):
@@ -825,10 +900,18 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
             if extra_cost <= 0:
                 return 409, "Cost cap reached (about $%.2f of $%.2f). Resume with more allowance." % (est, cap)
             fields["cost_cap_override"] = round(est + extra_cost, 2)
+    import os
+    role = job_reliability.processor_role(job.get("kind"))
+    distributed = role != "web" and os.environ.get("KV_DISTRIBUTED_JOBS") == "1"
+    if distributed:
+        fields.update(dispatch_state="ready", target_processor=role)
     claimed_resume = sync.backfill_jobs.update_one({"job_id": job_id, "status": "stopped", "execution_claim": {"$exists": False}}, {"$set": fields, "$unset": unset})
     if not claimed_resume.modified_count:
         return 409, "Job state changed; refresh before resuming."
-    _job_start(job_id, pending, job, carry=carry, resume=True)
+    if distributed:
+        _notify_processor(role)
+    else:
+        _job_start(job_id, pending, job, carry=carry, resume=True)
     return 200, len(pending) + len(carry)
 
 
@@ -917,7 +1000,7 @@ async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_
         if j.get("status") == "stopped" and j.get("resumable"):
             pending = await db.backfill_job_items.count_documents({"job_id": j["job_id"], "$or": [
                 {"status": "pending"}, {"status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}}]})
-        dead = await db.backfill_job_items.count_documents({"job_id": j["job_id"], "status": "failed"}) if j.get("failed") else 0
+        dead = await db.backfill_job_items.count_documents({"job_id": j["job_id"], "status": "failed"}) if j.get("failed") or j.get("resumable") and j.get("status") == "stopped" else 0
         created = j.get("created_at")
         if isinstance(created, datetime) and created.replace(tzinfo=created.tzinfo or timezone.utc) > since:
             day_cost += float(j.get("est_cost_usd") or 0)
@@ -1111,12 +1194,24 @@ def _notify_processor(role):
     import os, requests
     if role not in ('ai', 'media') or os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':
         return
+    status = None
     try:
         url = os.environ['KV_BRIDGE_URL'].rstrip('/') + '/__internal/processor-notify'
         response = requests.post(url, json={'role': role}, headers={'Authorization': 'Bearer ' + os.environ['KV_BRIDGE_TOKEN']}, timeout=(2, 3), allow_redirects=False)
-        response.raise_for_status()
+        status = response.status_code
+        if status == 204:
+            return True
+        raise RuntimeError("Unexpected queue producer response")
     except Exception:
-        logger.warning('Processor notification deferred to scheduler: %s', role)
+        logger.warning('Processor queue notification failed for %s (HTTP %s); durable sweep will retry', role, status)
+        try:
+            import pymongo
+            with pymongo.timeout(2):
+                sync_db().processor_diagnostics.update_one({"_id": role}, {"$set": {
+                    "role": role, "stage": "failed", "reason": "Queue notification failed; awaiting scheduled dispatch.",
+                    "http_status": status, "at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+        except Exception:
+            logger.warning('Could not persist queue notification diagnostic for %s', role)
 
 def _ksi_take_dispatched(sync, accepted=None):
     import uuid

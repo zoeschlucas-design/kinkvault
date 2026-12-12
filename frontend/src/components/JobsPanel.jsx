@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -307,7 +308,7 @@ export function InfrastructureHealth() {
     <h3 className="font-semibold uppercase tracking-wider text-sm">Infrastructure health</h3>
     <ResourceIntelligence snapshot={snapshot} error={error}/>
     <CpuDiagnostics />
-    <p className="text-xs opacity-70">Separate backend resources and job ownership. Remote samples are collected during active work; idle containers may sleep.</p>
+    <p className="text-xs opacity-70">Separate backend resources and job ownership. Remote samples are collected before claims and during active work; idle containers may sleep.</p>
     {error && <p role="status" className="text-sm text-red-400">Refresh failed; readings may be stale.</p>}
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
       {["web", "ai", "media"].map(role => {
@@ -316,6 +317,7 @@ export function InfrastructureHealth() {
         const age = Date.now() - Date.parse(m?.received_at || "");
         const fresh = !error && (local ? !!m : !!m?.available && age >= 0 && age <= 600000);
         const counts = snapshot?.counts?.[role];
+        const dispatch = snapshot?.dispatch?.find(entry => entry.role === role);
         return <article key={role} className="rounded-2xl border border-white/10 p-4 space-y-3">
           <h4 className="font-semibold">{local ? "Main Backend" : role === "ai" ? "AI Backend" : "Media Backend"}</h4>
           <p className="text-xs opacity-70">{local ? "Website, accounts and API" : role === "ai" ? "Tagging, naming and descriptions" : "Upscaling and media processing"}</p>
@@ -328,6 +330,14 @@ export function InfrastructureHealth() {
             {!local && <div><p className="text-xs opacity-70">Process RAM</p><strong>{fresh && Number.isFinite(m?.memory_rss_bytes) ? fmt(m.memory_rss_bytes / 1048576, " MiB") : "—"}</strong></div>}
             <div><p className="text-xs opacity-70">Completed jobs</p><strong>{counts?.completed ?? "—"}</strong></div>
           </div>
+          {dispatch && <p className="text-xs" data-testid={`processor-dispatch-${role}`}>Last dispatch: {dispatch.stage.replaceAll("_", " ")} · {when(dispatch.at)}{dispatch.reason ? ` · ${dispatch.reason.replaceAll("_", " ")}` : ""}{dispatch.http_status ? ` (HTTP ${dispatch.http_status})` : ""}</p>}
+          {dispatch?.failures >= 6 && <button type="button" className="kv-button text-xs" onClick={async () => {
+            try {
+              const { data } = await api.post(`/admin/processors/${role}/retry`);
+              if (data.queued) toast.success("Processor wakeup queued");
+              else toast.info("Scheduled dispatch will retry");
+            } catch { toast.error("Could not restart processor dispatch"); }
+          }}>Retry processor dispatch</button>}
           {m?.received_at && <p className="text-xs opacity-70">Last sample: {when(m.received_at)}</p>}
         </article>;
       })}
