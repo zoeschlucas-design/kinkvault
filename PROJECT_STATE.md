@@ -770,3 +770,5 @@ Owner accepted infrastructure feature scope as sufficient; shift to admin UX. dd
 Run 49029110316 deployed successfully (version 0b1edb57-92b5-49a9-9119-fec592c8742a), all three containers updated and curl health returned ok:true; only Python concurrency smoke test failed HTTP403. Updated optional probe to use existing curl client, validate JSON ok, report HTTP codes and warn on failures without mislabeling successful deployment. Required health gate unchanged; no WAF changes. Next workflow includes pending admin redesign; validation pending.
 
 Run 49030932008 failed before deployment: generated ThemeEditor has ExperimentalDisplayControl appended by build script. ba9a5670 handles both forms, preserves experimental control when relocating. Triggered corrected build; not verified yet.
+
+Owner screenshot shows AI data-config 0/1730, AI ready=1 claimed=0 no telemetry, web CPU0 RAM8.3%. 5407d572 extends scheduled remote metrics/wakeup to ready roles as well as active roles, preserving queue dispatch and KRI gates. Triggered deployment; actual startup/claim failure not established and job progress not verified. No job reset or duplicate submission.
