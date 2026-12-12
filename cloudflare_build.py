@@ -658,7 +658,7 @@ async def native_startup():
     replace_once(out / "backend/requirements-test.txt", "pymongo>=4,<5\n",
         "pymongo>=4,<5\nmotor>=3.7.1,<4\n")
     replace_once(out / "worker.mjs", "KV_CLOUD_PREVIEW:'1',",
-        "KV_CLOUD_PREVIEW:'1',KV_DISTRIBUTED_JOBS:env.KV_DISTRIBUTED_JOBS||'0',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
+        "KV_CLOUD_PREVIEW:'1',KV_DISTRIBUTED_JOBS:env.KV_DISTRIBUTED_JOBS||'0',KV_JOB_QUERY_INDEXES:env.KV_JOB_QUERY_INDEXES||'0',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
 
 def _install_sql_shadow(out):
     replace_once(out / "worker.mjs",
