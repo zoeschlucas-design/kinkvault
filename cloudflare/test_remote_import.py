@@ -3,12 +3,27 @@ import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from backend import rapidseedbox
 
 
 class RemoteFolderTests(unittest.TestCase):
+    def test_nested_https_links(self):
+        config = {"host": "https://files.example.seedbox.vip/downloads"}
+        pages = {
+            "": '<a href="/downloads/Parent/">Parent</a>',
+            "Parent/": '<a href="https://files.example.seedbox.vip/downloads/Parent/Child/">Child</a>',
+            "Parent/Child/": '<a href="Deep%20Folder/">Deep</a><a href="../">Up</a>',
+            "Parent/Child/Deep Folder/": '<a href="clip.wmv">Video</a><a href="https://other.seedbox.vip/evil.mp4">External</a><a href="/downloads/outside.mp4">Outside</a>',
+        }
+        def response(config, relative, stream):
+            from contextlib import nullcontext
+            return nullcontext(SimpleNamespace(iter_content=lambda _: [pages[relative].encode()]))
+        with patch.object(rapidseedbox, "_https_request", side_effect=response):
+            files = rapidseedbox._collect_tree("", lambda folder: rapidseedbox._https_list(config, folder))
+        self.assertEqual([f["file_id"] for f in files], ["Parent/Child/Deep Folder/clip.wmv"])
+
     def test_wmv_recognized(self):
         for name in ('clip.wmv', 'Clip.WMV', 'clip with spaces .wmv'):
             self.assertEqual(rapidseedbox.media_type(name), 'video')
