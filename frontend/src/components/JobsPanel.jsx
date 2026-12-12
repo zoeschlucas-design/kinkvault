@@ -168,6 +168,20 @@ export default function JobsPanel() {
 }
 
 function ResourceIntelligence({snapshot, error}) {
+  const [settings, setSettings] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [policyError, setPolicyError] = useState("");
+  useEffect(() => {
+    let live = true;
+    api.get("/admin/kri/settings").then(({data}) => {if(live) setSettings(data);}).catch(() => {if(live) setPolicyError("Unable to load resource settings.");});
+    return () => {live = false;};
+  }, []);
+  const toggleBulk = async () => {
+    setSaving(true); setPolicyError("");
+    try { const {data} = await api.post("/admin/kri/settings", {pause_bulk: !settings.pause_bulk}); setSettings(data); }
+    catch { setPolicyError("Unable to save resource settings."); }
+    finally {setSaving(false);}
+  };
   const roles = [
     {id:"web", label:"Main", color:"#3b82f6"},
     {id:"ai", label:"AI", color:"#a78bfa"},
@@ -198,6 +212,9 @@ function ResourceIntelligence({snapshot, error}) {
     <p className="text-sm">{pressure.length ? "High resource pressure: "+pressure.map(r=>r.label).join(", ")+". Background backfills use local concurrency throttling." : roles.every(r=>r.fresh && metrics.every(m=>Number.isFinite(r.m[m.key]))) ? "No high pressure detected in recent samples." : "Partial telemetry; resource pressure cannot be fully assessed."}</p>
     <div className="rounded-lg border border-white/10 p-3 text-sm space-y-1">
       <strong>Resource admission policy</strong>
+      <div><button className="kv-button" disabled={!settings || saving} onClick={toggleBulk}>{settings?.pause_bulk ? "Resume new bulk jobs" : "Pause new bulk jobs"}</button></div>
+      {policyError && <p role="status">{policyError}</p>}
+      <p className="text-xs opacity-70">Applies to new distributed claims; active jobs continue at reduced concurrency. Allow up to 15 seconds for policy refresh.</p>
       <p>Database round trip: {!error && Number.isFinite(snapshot?.resource_policy?.db_ms) ? snapshot.resource_policy.db_ms.toFixed(0)+" ms" : "Unavailable"}</p>
       <p>{error || !snapshot?.resource_policy ? "Policy sample unavailable" : snapshot.resource_policy.limited ? "Main backend pressure detected" : "Main backend pressure normal"}</p>
       <p className="text-xs opacity-70">Each processor independently defers new bulk jobs under CPU, memory or database latency pressure. Existing backfills reduce concurrency. Database ping is not a query targeting measurement.</p>
