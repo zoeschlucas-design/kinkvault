@@ -68,6 +68,14 @@ def patch_server(server):
         '        hydrated = await db.users.find(page_query, proj).to_list(len(page_ids)) if page_ids else []\n'
         '        by_id = {u["_id"]: u for u in hydrated}\n'
         '        page = [by_id[i] for i in page_ids if i in by_id]\n')
+    # Avoid transferring unused user fields in member search; preserve filters.
+    start = server.index('@api_router.get("/search/users")')
+    end = server.index('\n@api_router.', start + 1)
+    block = server[start:end]
+    old = '    }).limit(limit).to_list(limit)'
+    if block.count(old) == 1:
+        block = block.replace(old, '    }, {"username": 1, "display_name": 1, "avatar_url": 1, "verified": 1, "role": 1}).limit(limit).to_list(limit)')
+        server = server[:start] + block + server[end:]
     return server
 
 
