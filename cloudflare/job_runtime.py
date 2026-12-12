@@ -783,6 +783,29 @@ def _jobs_ensure_indexes():
     sync = sync_db()
     sync.backfill_job_items.create_index([("job_id", 1), ("status", 1)])
     sync.backfill_job_items.create_index("created_at", expireAfterSeconds=30 * 86400)
+    # Opt-in additive indexes for observed processor and admin query shapes.
+    import os
+    if os.environ.get("KV_JOB_QUERY_INDEXES", "0") != "1":
+        return
+    candidates = (
+        ([("dispatch_state", 1), ("target_processor", 1), ("status", 1)], "kv_jobs_dispatch_role_status"),
+        ([("status", 1), ("execution_processor", 1)], "kv_jobs_status_executor"),
+        ([("status", 1), ("updated_at", 1)], "kv_jobs_status_heartbeat"),
+        ([("created_at", -1)], "kv_jobs_created"),
+        ([("job_id", 1)], "kv_jobs_id_lookup"),
+    )
+    try:
+        existing = list(sync.backfill_jobs.index_information().values())
+    except Exception as e:
+        logger.warning("Job index inventory unavailable: %s", type(e).__name__)
+        return
+    for keys, name in candidates:
+        if any(list(info.get("key", []))[:len(keys)] == keys and not info.get("partialFilterExpression") and not info.get("sparse") and not info.get("hidden") for info in existing):
+            continue
+        try:
+            sync.backfill_jobs.create_index(keys, name=name, background=True)
+        except Exception as e:
+            logger.warning("Job index %s skipped: %s", name, type(e).__name__)
 
 
 def _jobs_auto_resume():
