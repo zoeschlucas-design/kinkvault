@@ -82,6 +82,9 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
         return
     query = {"job_id": job_id, "execution_claim": {"$exists": False}, "status": {"$in": ["running", "retrying"]}}
     query["dispatch_state"] = {"$ne": "ready"} if executor == "web" else "ready"
+    query["cancel"] = {"$ne": True}
+    if executor != "web":
+        query["target_processor"] = executor
     claimed = sync.backfill_jobs.update_one(
         query,
         {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": executor, "dispatch_state": "executing"}})
@@ -104,6 +107,9 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
             sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "stopped", "paused_reason": "dispatch_persistence_failed"}})
             return
         return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
+    except Exception:
+        sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {"status": "stopped", "interrupted": True, "paused_reason": "executor_error", "updated_at": datetime.now(timezone.utc)}})
+        raise
     finally:
         sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
                                      {"$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})
