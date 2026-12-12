@@ -443,6 +443,24 @@ async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(r
     quiet = sorted(({"hour_utc": h, "samples": len(xs), "pressure_fraction": sum(bool(x.get("limited")) for x in xs)/len(xs)} for h,xs in hours.items() if len(xs)>=6), key=lambda x: (x["pressure_fraction"], -x["samples"]))[:3]
     return {"samples": samples, "recommendations": advice, "observed_quiet_hours": quiet, "cost_policy": "No automatic scaling or paid resource changes"}
 
+@api_router.get("/admin/kri/database")
+async def admin_kri_database(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    _no_store_jobs(response)
+    def inspect():
+        import pymongo
+        sync = sync_db()
+        try:
+            with pymongo.timeout(3):
+                status = sync.client.admin.command("serverStatus", metrics=1)
+            query = status.get("metrics", {}).get("queryExecutor", {})
+            returned = status.get("metrics", {}).get("document", {}).get("returned")
+            scanned = query.get("scanned")
+            objects = query.get("scannedObjects")
+            return {"available": isinstance(returned, (int,float)) and isinstance(scanned, (int,float)), "keys_examined": scanned, "documents_examined": objects, "documents_returned": returned, "scope": "cumulative counters on connected MongoDB server, not Atlas interval metrics"}
+        except Exception:
+            return {"available": False, "scope": "MongoDB server counters unavailable with current permissions"}
+    return await run_in_threadpool(inspect)
+
 @api_router.post("/admin/kri/analyze")
 async def admin_kri_analyze(response: StarletteResponse, admin: dict = Depends(require_admin)):
     import os, requests
