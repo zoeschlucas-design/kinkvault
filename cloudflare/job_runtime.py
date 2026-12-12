@@ -390,19 +390,26 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     metrics = {"role": "web"}
     try:
         import psutil
-        metrics.update(cpu_percent=psutil.cpu_percent(interval=None), memory_percent=psutil.virtual_memory().percent,
-                       host_cpu_percent=psutil.cpu_percent(interval=None), host_memory_percent=psutil.virtual_memory().percent,
-                       logical_cpus=psutil.cpu_count() or 1, memory_total_bytes=psutil.virtual_memory().total)
+        cpu = await run_in_threadpool(lambda: psutil.cpu_percent(interval=0.1))
+        memory = psutil.virtual_memory()
+        metrics.update(cpu_percent=cpu, memory_percent=memory.percent,
+                       host_cpu_percent=cpu, host_memory_percent=memory.percent,
+                       logical_cpus=psutil.cpu_count() or 1, memory_total_bytes=memory.total)
     except ImportError:
         pass
     remote = await db.processor_metrics.find({}, {"_id": 0}).limit(2).to_list(2)
-    counts = {}
-    for role in ("web", "ai", "media"):
-        counts[role] = {
-            "active": await db.backfill_jobs.count_documents({"execution_processor": role, "execution_claim": {"$exists": True}, "status": {"$in": ["running", "retrying"]}}),
-            "queued": await db.backfill_jobs.count_documents({"target_processor": role, "dispatch_state": "ready", "cancel": {"$ne": True}, "status": "running"}),
-            "completed": await db.backfill_jobs.count_documents({"execution_processor": role, "status": "done"}),
-        }
+    roles = ("web", "ai", "media")
+    counts = {role: {"active": 0, "queued": 0, "completed": 0} for role in roles}
+    # Group each indexed query family once instead of repeating it for every role.
+    for label, field, match in (
+        ("active", "execution_processor", {"execution_claim": {"$exists": True}, "status": {"$in": ["running", "retrying"]}}),
+        ("queued", "target_processor", {"dispatch_state": "ready", "cancel": {"$ne": True}, "status": "running"}),
+        ("completed", "execution_processor", {"status": "done"}),
+    ):
+        match[field] = {"$in": list(roles)}
+        async for group in db.backfill_jobs.aggregate([{"$match": match}, {"$group": {"_id": "$"+field, "count": {"$sum": 1}}}], maxTimeMS=3000):
+            if group["_id"] in counts:
+                counts[group["_id"]][label] = group["count"]
     ksi_state = await db.ksi_progress.find_one({"_id": "state"}, {"_id": 0, "execution_claim": 0})
     if ksi_state and ksi_state.get("running"):
         if ksi_state.get("dispatch_state") == "ready": counts["ai"]["queued"] += 1
