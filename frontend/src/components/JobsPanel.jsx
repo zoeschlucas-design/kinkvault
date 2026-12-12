@@ -169,6 +169,14 @@ export default function JobsPanel() {
 
 function ResourceIntelligence({snapshot, error}) {
   const [history, setHistory] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const analyzeAI = async () => {
+    setAnalyzing(true); setPolicyError("");
+    try {const {data} = await api.post("/admin/kri/analyze"); setAnalysis(data);}
+    catch(e) {setPolicyError(e.response?.data?.detail || "AI analysis unavailable.");}
+    finally {setAnalyzing(false);}
+  };
   const [settings, setSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [policyError, setPolicyError] = useState("");
@@ -239,6 +247,9 @@ function ResourceIntelligence({snapshot, error}) {
     </div>
     <div className="space-y-2">
       <button className="kv-button" onClick={loadHistory}>Analyze resource history</button>
+      <button className="kv-button" disabled={analyzing} onClick={analyzeAI}>{analyzing ? "Analyzing…" : "Generate AI recommendations"}</button>
+      <p className="text-xs opacity-70">Optional Workers AI inference, limited to one request per 15 minutes. Provider usage charges may apply. Recommendations only.</p>
+      {analysis && <div className="text-sm whitespace-pre-wrap">{analysis.recommendation}</div>}
       {history && <div className="text-xs space-y-2">
         <p>{history.samples.length} retained samples (up to 288).</p>
         {history.recommendations.map(x=><p key={x}>{x}</p>)}
@@ -246,7 +257,7 @@ function ResourceIntelligence({snapshot, error}) {
         <p>Observed patterns guide optional quiet-hour scheduling; not an AI forecast.</p>
       </div>}
     </div>
-    <p className="text-xs opacity-70">Adaptive rules: limit at 85% CPU, 80% memory or 500 ms database round trip; restore below 70% CPU and memory and 250 ms database round trip. AI recommendations are not enabled.</p>
+    <p className="text-xs opacity-70">Adaptive rules: limit at 85% CPU, 80% memory or 500 ms database round trip; restore below 70% CPU and memory and 250 ms database round trip. AI recommendations are available on demand.</p>
   </div>;
 }
 
