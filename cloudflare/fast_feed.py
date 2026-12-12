@@ -239,6 +239,19 @@ def ensure_indexes(sync_db):
             ("follows", [("following_id", 1)], "kv_members_following"),
             ("media", [("author_id", 1), ("is_deleted", 1), ("is_private", 1), ("hidden", 1)], "kv_members_public_posts"),
         )
+    if _flag("KV_BROWSE_QUERY_INDEXES", "0"):
+        candidates += (
+            ("media", [("featured", -1), ("created_at", -1)], "kv_gallery_recent"),
+            ("media", [("featured", -1), ("likes_count", -1)], "kv_gallery_popular"),
+            ("media", [("author_username", 1), ("featured", -1), ("created_at", -1)], "kv_gallery_author_recent"),
+            ("media", [("media_type", 1), ("featured", -1), ("created_at", -1)], "kv_gallery_type_recent"),
+            ("conversations", [("member_ids", 1), ("last_message_at", -1)], "kv_conv_member_recent"),
+            ("messages", [("conversation_id", 1), ("created_at", -1)], "kv_messages_recent"),
+            ("conv_reads", [("conversation_id", 1), ("user_id", 1)], "kv_conv_reads_pair"),
+            ("likes", [("user_id", 1), ("media_id", 1)], "kv_likes_pair"),
+            ("saved", [("user_id", 1), ("media_id", 1)], "kv_saved_pair"),
+            ("reblogs", [("user_id", 1), ("media_id", 1)], "kv_reblogs_pair"),
+        )
     for collection, keys, name in candidates:
         try:
             coll = sync_db[collection]
