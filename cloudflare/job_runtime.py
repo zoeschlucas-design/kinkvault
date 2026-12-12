@@ -883,6 +883,28 @@ def patch_ksi_dispatch(server):
 
 
 KSI_DISPATCH = r'''
+from contextlib import contextmanager as _kri_contextmanager
+_KRI_FFMPEG_CONDITION = threading.Condition()
+_KRI_FFMPEG_ACTIVE = 0
+
+@_kri_contextmanager
+def _kri_ffmpeg_slot():
+    global _KRI_FFMPEG_ACTIVE
+    import psutil
+    with _KRI_FFMPEG_CONDITION:
+        while True:
+            limit = 1 if psutil.cpu_percent(interval=None) >= 85 or psutil.virtual_memory().percent >= 80 else 2
+            if _KRI_FFMPEG_ACTIVE < limit:
+                _KRI_FFMPEG_ACTIVE += 1
+                break
+            _KRI_FFMPEG_CONDITION.wait(timeout=1)
+    try:
+        yield
+    finally:
+        with _KRI_FFMPEG_CONDITION:
+            _KRI_FFMPEG_ACTIVE -= 1
+            _KRI_FFMPEG_CONDITION.notify_all()
+
 def _kri_ksi_pace(sync):
     import time
     if _kri_pressure(sync)["limited"]:
@@ -928,7 +950,9 @@ def _ksi_take_dispatched(sync, accepted=None):
 def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
     server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
-    return patch_ksi_dispatch(server)
+    server = patch_ksi_dispatch(server)
+    server = _once(server, "    with _FFMPEG_SEMAPHORE:\n        return subprocess.run(*args, **kwargs)", "    with _kri_ffmpeg_slot():\n        with _FFMPEG_SEMAPHORE:\n            return subprocess.run(*args, **kwargs)", "KRI ffmpeg gate")
+    return server
 
 
 def patch_admin(admin_text):
