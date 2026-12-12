@@ -8,8 +8,8 @@ from contextlib import contextmanager
 
 IMAGE = {"jpg","jpeg","png","webp","gif","bmp","avif"}
 VIDEO = {"mp4","mov","mkv","webm","avi","m4v"}
-MAX_FILES = 1000
-MAX_FOLDERS = 1000
+MAX_FILES = 10000
+MAX_FOLDERS = 10000
 
 
 class ImportSelectionLimit(ValueError):
