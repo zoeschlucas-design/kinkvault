@@ -63,7 +63,7 @@ jobs:
           PY
       - name: Verify existing production health before activation
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
-      - name: Deploy KRI resource management and AI recommendations
+      - name: Deploy KRI and database performance update
         working-directory: .cloud-native
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
