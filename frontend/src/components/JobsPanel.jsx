@@ -172,6 +172,14 @@ function ResourceIntelligence({snapshot, error}) {
   const [history, setHistory] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [database, setDatabase] = useState(null);
+  const [plans, setPlans] = useState(null);
+  const [planning, setPlanning] = useState(false);
+  const inspectPlans = async () => {
+    setPlanning(true); setPolicyError("");
+    try {const {data} = await api.get("/admin/kri/index-plans"); setPlans(data);}
+    catch {setPolicyError("Query plans unavailable.");}
+    finally {setPlanning(false);}
+  };
   const inspectDatabase = async () => {
     try {const {data} = await api.get("/admin/kri/database"); setDatabase(data);}
     catch {setPolicyError("Database diagnostics unavailable.");}
@@ -254,6 +262,8 @@ function ResourceIntelligence({snapshot, error}) {
     <div className="space-y-2">
       <button className="kv-button" onClick={loadHistory}>Analyze resource history</button>
       <button className="kv-button" onClick={inspectDatabase}>Inspect database counters</button>
+      <button className="kv-button" disabled={planning} onClick={inspectPlans}>{planning ? "Inspecting…" : "Inspect MongoDB query plans"}</button>
+      {plans && <div className="text-xs space-y-1"><p>{plans.scope}</p>{plans.plans.map(p => <p key={p.query}>{p.query}: {p.available === false ? "Unavailable" : `${p.stages.join(", ") || "Unknown stage"} · ${p.indexes.join(", ") || "No index reported"}`}</p>)}</div>}
       {database && <div className="text-xs space-y-1"><p>{database.scope}</p>{database.available && <p>Keys examined: {database.keys_examined} · Documents examined: {database.documents_examined ?? "—"} · Returned: {database.documents_returned}</p>}</div>}
       <p className="text-xs opacity-70">Cost controls: no automatic scaling; idle remote processors are not polled solely for metrics; AI analysis is rate limited. Actual billing is not connected.</p>
       <button className="kv-button" disabled={analyzing} onClick={analyzeAI}>{analyzing ? "Analyzing…" : "Generate AI recommendations"}</button>
