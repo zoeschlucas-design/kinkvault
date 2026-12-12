@@ -246,9 +246,24 @@ def _https_list(config, folder=""):
             u = urlsplit(href or "")
         except ValueError:
             continue
-        if u.scheme or u.netloc or u.query or u.fragment or u.path.startswith("/"):
+        # Accept direct child links in relative, root-relative or absolute form.
+        # Never follow a different origin or a link outside the current folder.
+        if u.query or u.fragment:
             continue
-        name=unquote(u.path).rstrip("/")
+        from urllib.parse import urljoin, quote
+        current = config["host"].rstrip("/") + "/" + (quote(folder, safe="/").rstrip("/") + "/" if folder else "")
+        parent = urlsplit(current)
+        try:
+            target = urlsplit(urljoin(current, href))
+            if (target.scheme, target.hostname, target.port or 443) != (parent.scheme, parent.hostname, parent.port or 443) or target.username or target.password:
+                continue
+        except ValueError:
+            continue
+        prefix = unquote(parent.path)
+        decoded = unquote(target.path)
+        if not decoded.startswith(prefix):
+            continue
+        name=decoded[len(prefix):].rstrip("/")
         if not name or name in (".","..") or "/" in name or "\\" in name or "\x00" in name or name in seen:
             continue
         seen.add(name)
