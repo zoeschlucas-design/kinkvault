@@ -9,6 +9,11 @@ from backend import rapidseedbox
 
 
 class RemoteFolderTests(unittest.TestCase):
+    def test_wmv_recognized(self):
+        for name in ('clip.wmv', 'Clip.WMV', 'clip with spaces .wmv'):
+            self.assertEqual(rapidseedbox.media_type(name), 'video')
+        self.assertIsNone(rapidseedbox.media_type('clip.wmv.exe'))
+
     def test_recursive_scan_stops_at_limit_without_returning_partial_files(self):
         children = [{"id": "nested"}]
         listing = Mock(side_effect=[
