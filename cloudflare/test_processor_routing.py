@@ -86,6 +86,25 @@ class ResourceAdmissionTests(unittest.TestCase):
 
 
 class BackfillReviewTests(unittest.TestCase):
+    def test_ai_seeks_use_requested_times_and_stay_inside_short_clips(self):
+        import ast
+        from pathlib import Path
+        from unittest.mock import Mock, call
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_video_frames")
+        frame = object()
+        sampler = Mock(side_effect=[frame, frame, frame, frame, None, frame])
+        duration = Mock(side_effect=[40, 22, 0.6])
+        ns = {"ensure_cached": lambda _: "local.mp4", "_video_duration": duration,
+              "_frame_at": sampler}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated frames>", "exec"), ns)
+        self.assertEqual(ns["_video_frames"]("example.mp4", "mp4", n=None), [frame, frame, frame])
+        self.assertEqual(ns["_video_frames"]("medium.mp4", "mp4", n=None), [frame])
+        self.assertEqual(ns["_video_frames"]("short.mp4", "mp4", n=None), [frame])
+        self.assertEqual(sampler.call_args_list, [call("local.mp4", ts) for ts in (15, 20, 30, 15, 20, 0.3)])
+
     def test_empty_ai_result_does_not_imply_invalid_media(self):
         import ast
         from pathlib import Path

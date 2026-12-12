@@ -1271,6 +1271,54 @@ def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
     server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
     server = patch_ksi_dispatch(server)
+    server = _once(server,
+        '    if n in (None, "auto"):\n        n = _smart_frame_count(dur)\n',
+        '    if n in (None, "auto"):\n'
+        '        seeks = [ts for ts in (15, 20, 30) if not dur or ts < dur]\n'
+        '        if not seeks:\n            seeks = [dur / 2]\n'
+        '        frames = [frame for ts in seeks if (frame := _frame_at(local, ts)) is not None]\n'
+        '        if frames:\n            return frames\n'
+        '        first = _frame_at(local, 0.0)\n'
+        '        return [first] if first is not None else []\n',
+        "AI video seeks at 15, 20 and 30 seconds")
+    server = _once(server,
+        '    if not dur or dur < 2:\n        f = _frame_at(local, 1.0)\n        return [f] if f else []',
+        '    if not dur or dur < 2:\n        f = _frame_at(local, min(1.0, dur / 2) if dur else 0.0)\n'
+        '        if f is None and dur:\n            f = _frame_at(local, 0.0)\n'
+        '        return [f] if f else []', "short video frame extraction")
+    server = _once(server, '    return [f for f in frames if f is not None]\n',
+        '    usable = [f for f in frames if f is not None]\n'
+        '    if not usable:\n        first = _frame_at(local, 0.0)\n        return [first] if first is not None else []\n'
+        '    return usable\n', "video first-frame fallback")
+    server = _once(server, 'def _pil_for_media(storage_path: str, media_type: str, ext: str):\n',
+        '''def _ai_image_frame(local):
+    from PIL import UnidentifiedImageError
+    try:
+        with Image.open(local) as image:
+            return image.convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError):
+        # A local decoder may support a container Pillow cannot open. Restrict
+        # demuxers and protocols so unrecognized data cannot resolve a URL.
+        try:
+            frame = _run_ffmpeg(
+                [_ffmpeg_bin(), "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+                 "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe,gif,bmp_pipe,tiff_pipe,mov,heif,avif",
+                 "-i", str(local), "-frames:v", "1", "-vf", f"scale={THUMB_MAX}:-2",
+                 "-threads", "1", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True,
+            )
+            if frame.stdout:
+                with Image.open(io.BytesIO(frame.stdout)) as decoded:
+                    return decoded.convert("RGB")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            logger.info("Local image frame fallback did not decode the source")
+    return None
+
+
+def _pil_for_media(storage_path: str, media_type: str, ext: str):
+''', "image fallback helper")
+    server = _once(server, '    if media_type == "image":\n        return Image.open(local)\n',
+        '    if media_type == "image":\n        return _ai_image_frame(local)\n', "AI image fallback")
     # False is shared by decode failures, empty AI results and concurrent media changes.
     # Leave those items for review and never repeat a potentially billed response.
     vague = 'return _PERM + "could not read a frame (unreadable or unsupported file)"'
