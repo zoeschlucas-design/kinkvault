@@ -480,6 +480,47 @@ async def admin_kri_database(response: StarletteResponse, admin: dict = Depends(
             return {"available": False, "scope": "MongoDB server counters unavailable with current permissions"}
     return await run_in_threadpool(inspect)
 
+@api_router.get("/admin/kri/index-plans")
+async def admin_kri_index_plans(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    """Read-only, bounded planner inspection; no execution or index creation."""
+    _no_store_jobs(response)
+    def inspect():
+        import pymongo
+        sync = sync_db()
+        shapes = [
+            ("gallery_recent", "media", {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}, "is_private": {"$ne": True}}, {"featured": -1, "created_at": -1}),
+            ("gallery_popular", "media", {"is_deleted": {"$ne": True}, "hidden": {"$ne": True}, "is_private": {"$ne": True}}, {"featured": -1, "likes_count": -1}),
+            ("members_active", "users", {"banned": {"$ne": True}}, {"last_active": -1, "created_at": -1}),
+            ("jobs_recent", "backfill_jobs", {}, {"created_at": -1}),
+            ("jobs_ready", "backfill_jobs", {"dispatch_state": "ready", "target_processor": "ai", "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, None),
+        ]
+        out = []
+        def summarize(node, stages, indexes):
+            if isinstance(node, dict):
+                if isinstance(node.get("stage"), str):
+                    stages.add(node["stage"])
+                if isinstance(node.get("indexName"), str):
+                    indexes.add(node["indexName"])
+                for value in node.values():
+                    summarize(value, stages, indexes)
+            elif isinstance(node, list):
+                for value in node:
+                    summarize(value, stages, indexes)
+        for name, collection, query, sort in shapes:
+            try:
+                cmd = {"find": collection, "filter": query, "limit": 40, "maxTimeMS": 1000}
+                if sort:
+                    cmd["sort"] = sort
+                with pymongo.timeout(2):
+                    plan = sync.command("explain", cmd, verbosity="queryPlanner")
+                stages, indexes = set(), set()
+                summarize(plan.get("queryPlanner", {}).get("winningPlan", {}), stages, indexes)
+                out.append({"query": name, "stages": sorted(stages), "indexes": sorted(indexes)})
+            except Exception:
+                out.append({"query": name, "available": False})
+        return {"plans": out, "scope": "representative query shapes; planner only, not execution statistics"}
+    return await run_in_threadpool(inspect)
+
 @api_router.post("/admin/kri/analyze")
 async def admin_kri_analyze(response: StarletteResponse, admin: dict = Depends(require_admin)):
     import os, requests
