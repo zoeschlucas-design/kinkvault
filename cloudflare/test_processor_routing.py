@@ -85,6 +85,27 @@ class ResourceAdmissionTests(unittest.TestCase):
         self.assertEqual(db.command.call_count, 2)
 
 
+class BackfillReviewTests(unittest.TestCase):
+    def test_empty_ai_result_does_not_imply_invalid_media(self):
+        import ast
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_ai_backfill_review")
+        media = Mock()
+        media.find_one.side_effect = [{"ai_metadata_status": "no_metadata"},
+                                      {"ai_metadata_status": "unreadable"}, None]
+        ns = {"sync_db": lambda: SimpleNamespace(media=media), "ObjectId": str, "_PERM": "PERM:"}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated review>", "exec"), ns)
+        item = {"id": "test", "storage_path": "test.jpg"}
+        self.assertIn("media was decoded", ns["_ai_backfill_review"](item))
+        self.assertIn("Review the original", ns["_ai_backfill_review"](item))
+        self.assertIn("Media changed", ns["_ai_backfill_review"](item))
+
+
 class ExecutionClaimTests(unittest.TestCase):
     def test_competing_executors(self):
         import ast

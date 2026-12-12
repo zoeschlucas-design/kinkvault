@@ -1271,6 +1271,27 @@ def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
     server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
     server = patch_ksi_dispatch(server)
+    # False is shared by decode failures, empty AI results and concurrent media changes.
+    # Leave those items for review and never repeat a potentially billed response.
+    vague = 'return _PERM + "could not read a frame (unreadable or unsupported file)"'
+    if server.count(vague) != 3:
+        raise RuntimeError("AI backfill failure anchors changed")
+    server = server.replace(vague, 'return _ai_backfill_review(m)')
+    server = _once(server, 'def _ai_worker(m):\n', '''def _ai_backfill_review(item):
+    media = sync_db().media.find_one({"_id": ObjectId(item["id"]), "storage_path": item["storage_path"],
+                                     "is_deleted": {"$ne": True}}, {"ai_metadata_status": 1})
+    if not media:
+        return _PERM + "Media changed or was removed during analysis."
+    status = media.get("ai_metadata_status")
+    if status == "no_metadata":
+        return _PERM + "AI returned no usable metadata. The media was decoded; no automatic AI retry."
+    if status == "unreadable":
+        return _PERM + "No frame could be decoded. Review the original before removing it."
+    return _PERM + "Analysis did not finish. Review before retrying or removing the file."
+
+def _ai_worker(m):
+''', "AI backfill failure detail")
+
     server = _once(server, "    with _FFMPEG_SEMAPHORE:\n        return subprocess.run(*args, **kwargs)", "    with _kri_ffmpeg_slot():\n        with _FFMPEG_SEMAPHORE:\n            return subprocess.run(*args, **kwargs)", "KRI ffmpeg gate")
     return server
 
@@ -1300,6 +1321,16 @@ def patch_admin(admin_text):
             admin_text = _once(admin_text, '<AnnouncementEditor /><ThemeEditor /></div>}', '<AnnouncementEditor /><ThemeEditor /><ExperimentalDisplayControl /></div>}', "preserve experimental settings")
 
     admin_text = admin_text.replace('<AnnouncementEditor /><p className="text-[#ff3b5c]', '<p className="text-[#ff3b5c]').replace('<AnnouncementEditor /><div className="flex items-center gap-2', '<div className="flex items-center gap-2')
+    admin_text = _once(admin_text, '.filter((it) => it.permanent || kind === "thumbs")',
+                       '.filter(() => kind === "thumbs")', "bulk removal scope")
+    admin_text = _once(admin_text, 'Only "Broken" items can be removed.',
+                       'AI skips need review. Open the original before deciding whether to remove it.', "review copy")
+    admin_text = _once(admin_text, 'it.permanent ? "Broken" :',
+                       'it.permanent ? "Needs review" :', "review label")
+    admin_text = _once(admin_text, '<button\n                data-testid="delete-all-skipped-btn"',
+                       '{skipModal === "thumbs" && <button\n                data-testid="delete-all-skipped-btn"', "bulk remove button")
+    admin_text = _once(admin_text, 'Remove broken files\n              </button>',
+                       'Remove broken files\n              </button>}', "bulk remove button end")
     return admin_text
 
 
