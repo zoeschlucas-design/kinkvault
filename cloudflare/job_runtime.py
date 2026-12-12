@@ -597,7 +597,7 @@ def _kri_pressure(sync):
                 with pymongo.timeout(2):
                     stamp = datetime.now(timezone.utc).isoformat()
                     sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": stamp}, "$push": {"history": {"$each": [{"at": stamp, "cpu": cpu, "ram": ram, "db_ms": db_ms, "limited": limited}], "$slice": -288}}}, upsert=True)
-            elif shared and shared.get("limited") and shared.get("sampled_at", "") >= (datetime.now(timezone.utc)-timedelta(seconds=90)).isoformat():
+            elif shared and shared.get("limited") and shared.get("sampled_at", "") >= (datetime.now(timezone.utc)-timedelta(seconds=330)).isoformat():
                 limited, reason = True, "main backend pressure"
             if override.get("pause_bulk") is True:
                 limited, reason = True, "administrator pause of new bulk jobs"
