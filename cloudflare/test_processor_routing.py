@@ -45,6 +45,7 @@ class ExecutionClaimTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         import os
+        import uuid
 
         # Extract the actual generated function, avoiding application startup.
         source = Path(".cloud-native/backend/server.py").read_text()
@@ -54,7 +55,7 @@ class ExecutionClaimTests(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
         calls = []
-        row = {"job_id": "test", "kind": "ai", "status": "running", "dispatch_state": "ready"}
+        row = {"job_id": "test", "kind": "ai", "status": "running", "dispatch_state": "ready", "target_processor": "ai"}
 
         class Collection:
             def find_one(self, query, projection=None):
@@ -86,7 +87,7 @@ class ExecutionClaimTests(unittest.TestCase):
                 raise RuntimeError("Test timed out")
 
         namespace = {"sync_db": lambda: SimpleNamespace(backfill_jobs=Collection()),
-                     "job_reliability": rules, "datetime": datetime, "timezone": timezone,
+                     "job_reliability": rules, "datetime": datetime, "timezone": timezone, "uuid": uuid,
                      "_run_backfill_claimed": execute}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated claim>", "exec"), namespace)
         run = namespace["_run_backfill"]
@@ -95,6 +96,14 @@ class ExecutionClaimTests(unittest.TestCase):
             run("test", [], worker, executor="web")
             run("test", [], worker, executor="media")
             self.assertEqual(calls, [])
+            row["cancel"] = True
+            run("test", [], worker, executor="ai")
+            self.assertEqual(calls, [])
+            row.pop("cancel")
+            row["target_processor"] = "media"
+            run("test", [], worker, executor="ai")
+            self.assertEqual(calls, [])
+            row["target_processor"] = "ai"
             first = threading.Thread(target=run, args=("test", [], worker), kwargs={"executor": "ai"})
             first.start()
             try:
