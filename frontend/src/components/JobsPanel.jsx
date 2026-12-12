@@ -168,6 +168,7 @@ export default function JobsPanel() {
 }
 
 function ResourceIntelligence({snapshot, error}) {
+  const [history, setHistory] = useState(null);
   const [settings, setSettings] = useState(null);
   const [saving, setSaving] = useState(false);
   const [policyError, setPolicyError] = useState("");
@@ -176,6 +177,10 @@ function ResourceIntelligence({snapshot, error}) {
     api.get("/admin/kri/settings").then(({data}) => {if(live) setSettings(data);}).catch(() => {if(live) setPolicyError("Unable to load resource settings.");});
     return () => {live = false;};
   }, []);
+  const loadHistory = async () => {
+    try {const {data} = await api.get("/admin/kri/history"); setHistory(data);}
+    catch {setPolicyError("Unable to load resource history.");}
+  };
   const toggleBulk = async () => {
     setSaving(true); setPolicyError("");
     try { const {data} = await api.post("/admin/kri/settings", {pause_bulk: !settings.pause_bulk}); setSettings(data); }
@@ -218,6 +223,15 @@ function ResourceIntelligence({snapshot, error}) {
       <p>Database round trip: {!error && Number.isFinite(snapshot?.resource_policy?.db_ms) ? snapshot.resource_policy.db_ms.toFixed(0)+" ms" : "Unavailable"}</p>
       <p>{error || !snapshot?.resource_policy ? "Policy sample unavailable" : snapshot.resource_policy.limited ? "Main backend pressure detected" : "Main backend pressure normal"}</p>
       <p className="text-xs opacity-70">Each processor independently defers new bulk jobs under CPU, memory or database latency pressure. Existing backfills reduce concurrency. Database ping is not a query targeting measurement.</p>
+    </div>
+    <div className="space-y-2">
+      <button className="kv-button" onClick={loadHistory}>Analyze resource history</button>
+      {history && <div className="text-xs space-y-2">
+        <p>{history.samples.length} retained samples (up to 288).</p>
+        {history.recommendations.map(x=><p key={x}>{x}</p>)}
+        {history.observed_quiet_hours.map(x=><p key={x.hour_utc}>{String(x.hour_utc).padStart(2,"0")}:00 UTC — {(100*x.pressure_fraction).toFixed(0)}% samples under pressure ({x.samples} samples)</p>)}
+        <p>Observed patterns only; not an automatic schedule or AI forecast.</p>
+      </div>}
     </div>
     <p className="text-xs opacity-70">Adaptive rules: limit at 85% CPU, 80% memory or 500 ms database round trip; restore below 70% CPU and memory and 250 ms database round trip. AI recommendations are not enabled.</p>
   </div>;
