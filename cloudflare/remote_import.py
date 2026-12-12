@@ -24,6 +24,7 @@ def install(root,out):
         '    except rapidseedbox_mod.ImportSelectionLimit as e:\n'
         '        raise HTTPException(status_code=400, detail=str(e))\n'
         '    except Exception as e:\n        raise HTTPException(status_code=502, detail=_remote_error(e))')
+    route = route.replace('    res = await db.import_jobs.insert_one(job)', '    from bson import BSON\n    if len(BSON.encode(job)) > 8 * 1024 * 1024:\n        raise HTTPException(status_code=400, detail="Import manifest exceeds safe storage size. Nothing was queued.")\n    res = await db.import_jobs.insert_one(job)')
     block = block[:import_start] + route + block[job_start:]
     block=block.replace('size = os.path.getsize(local_path)', '''size = os.path.getsize(local_path)
             digest = dl["file_hash"]
@@ -42,9 +43,9 @@ def install(root,out):
                 _job_item(i,"done",media_id=str(existing["_id"]),pct=100,inc={"done":1})
                 return''')
     block=block.replace('"storage_path": result["path"],','"storage_path": result["path"],\n                "file_hash": digest,')
-    block=block.replace('    for i, it in enumerate(items):','    def transfer(i,it):\n        claim = None\n        prior = sync.import_jobs.find_one({"_id":job_oid},{"items":1})\n        if prior and prior["items"][i]["status"] == "done":\n            return')
+    block=block.replace('    for i, it in enumerate(items):','    def transfer(i,it):\n        claim = None\n        prior = sync.import_jobs.find_one({"_id":job_oid},{"items":{"$slice":[i,1]}})\n        if prior and prior.get("items") and prior["items"][0]["status"] == "done":\n            return')
     block=block.replace('            shutil.rmtree(tmpdir, ignore_errors=True)','            if claim:\n                sync.remote_hash_claims.delete_one({"_id":claim,"job":job_id,"item":i})\n            shutil.rmtree(tmpdir, ignore_errors=True)')
-    block=block.replace('    _job_set({"status": "cancelled" if _cancelled() else "completed"})','    from concurrent.futures import ThreadPoolExecutor\n    with ThreadPoolExecutor(max_workers=10) as pool:\n        list(pool.map(lambda pair: transfer(*pair), enumerate(items)))\n    _job_set({"status": "cancelled" if _cancelled() else "completed"})')
+    block=block.replace('    _job_set({"status": "cancelled" if _cancelled() else "completed"})','    from concurrent.futures import ThreadPoolExecutor\n    with ThreadPoolExecutor(max_workers=10) as pool:\n        for start in range(0, len(items), 100):\n            if _cancelled():\n                break\n            for _ in pool.map(lambda pair: transfer(*pair), enumerate(items[start:start+100], start)):\n                pass\n    _job_set({"status": "cancelled" if _cancelled() else "completed"})')
     block=block.replace('"source": "rapidseedbox_import",\n        "playlist_title"', '"source": "rapidseedbox_import",\n        "remote_items": items,\n        "remote_tags": req.tags or "",\n        "remote_username": staff["username"],\n        "playlist_title"')
     old_processing = "            try:\n                if mtype == \"video\":\n                    process_video_media(mid, user_id, result[\"path\"], ext)\n                else:\n                    process_image_media(mid, user_id, result[\"path\"], ext)\n            except Exception as e:\n                logger.error(f\"RapidSeedbox import processing failed for {mid}: {e}\")"
     if old_processing not in block:
