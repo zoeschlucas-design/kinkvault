@@ -53,6 +53,8 @@ jobs:
           assert "def _kri_local_signals" in backend
           assert "for ts in (15, 20, 30)" in backend
           assert "def _ai_image_frame" in backend
+          assert "def _video_frame_source" in backend
+          assert '"-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"' in backend
           assert "_kri_ffmpeg_slot()" in backend
           assert '_notify_processor(role)' in open('.cloud-native/backend/server.py').read()
           assert 'run_in_threadpool(_notify_processor, "ai")' in open('.cloud-native/backend/server.py').read()

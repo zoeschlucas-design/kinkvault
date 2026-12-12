@@ -97,13 +97,69 @@ class BackfillReviewTests(unittest.TestCase):
         frame = object()
         sampler = Mock(side_effect=[frame, frame, frame, frame, None, frame])
         duration = Mock(side_effect=[40, 22, 0.6])
-        ns = {"ensure_cached": lambda _: "local.mp4", "_video_duration": duration,
+        ns = {"_video_frame_source": lambda _: "local.mp4", "_video_duration": duration,
               "_frame_at": sampler}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated frames>", "exec"), ns)
         self.assertEqual(ns["_video_frames"]("example.mp4", "mp4", n=None), [frame, frame, frame])
         self.assertEqual(ns["_video_frames"]("medium.mp4", "mp4", n=None), [frame])
         self.assertEqual(ns["_video_frames"]("short.mp4", "mp4", n=None), [frame])
         self.assertEqual(sampler.call_args_list, [call("local.mp4", ts) for ts in (15, 20, 30, 15, 20, 0.3)])
+
+    def test_video_larger_than_cache_uses_trusted_signed_range_source(self):
+        import ast
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_video_frame_source")
+        client = Mock()
+        client.head_object.return_value = {"ContentLength": 1_572_323_629}
+        client.generate_presigned_url.return_value = "https://r2.example.test/archive/video.mp4?test"
+        cache = Mock(return_value="local-video.mp4")
+        ns = {"os": SimpleNamespace(environ={"R2_BUCKET_NAME": "archive",
+                                              "R2_ENDPOINT_URL": "https://r2.example.test"}),
+              "init_storage": lambda: client, "_norm_key": str, "ensure_cached": cache,
+              "_cache_budget": lambda: 500 * 1024**2}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated source>", "exec"), ns)
+        self.assertEqual(ns["_video_frame_source"]("video.mp4"), client.generate_presigned_url.return_value)
+        cache.assert_not_called()
+        client.generate_presigned_url.assert_called_once_with(
+            "get_object", Params={"Bucket": "archive", "Key": "video.mp4"}, ExpiresIn=300)
+        client.generate_presigned_url.return_value = "https://untrusted.example.test/video.mp4"
+        with self.assertRaises(ValueError):
+            ns["_video_frame_source"]("video.mp4")
+        client.head_object.return_value = {"ContentLength": 1024}
+        self.assertEqual(ns["_video_frame_source"]("video.mp4"), "local-video.mp4")
+        cache.assert_called_once_with("video.mp4")
+
+    def test_frame_decoder_pipes_output_and_limits_threads(self):
+        import ast
+        import io
+        import logging
+        import subprocess
+        from pathlib import Path
+        from types import SimpleNamespace
+        from typing import Optional
+        from unittest.mock import MagicMock, Mock
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_frame_at")
+        result = Mock(return_value=SimpleNamespace(returncode=0, stdout=b"frame"))
+        image = MagicMock()
+        ns = {"_run_ffmpeg": result, "_ffmpeg_bin": lambda: "bundled",
+              "THUMB_MAX": 640, "Image": image, "Optional": Optional,
+              "subprocess": subprocess, "io": io, "logger": logging.getLogger()}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated decoder>", "exec"), ns)
+        self.assertIsNotNone(ns["_frame_at"]("shared-cache.mp4", 20, binary="ffmpeg"))
+        command = result.call_args.args[0]
+        self.assertEqual(command[0], "ffmpeg")
+        self.assertEqual(command[-1], "pipe:1")
+        self.assertEqual(command[command.index("-threads") + 1], "1")
+        self.assertEqual(command[command.index("-ss") + 1], "20.00")
+        self.assertEqual(result.call_args.kwargs["timeout"], 25)
 
     def test_empty_ai_result_does_not_imply_invalid_media(self):
         import ast

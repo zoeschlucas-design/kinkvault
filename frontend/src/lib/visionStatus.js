@@ -1,5 +1,5 @@
 const errors = {
-  unreadable: "Couldn’t read a photo or video frame.",
+  unreadable: "The server couldn’t extract a frame for AI. The original may still play normally.",
   no_metadata: "The AI model returned no usable metadata.",
   failed: "Couldn’t complete AI analysis.",
   inference_failed: "Couldn’t complete AI analysis.",

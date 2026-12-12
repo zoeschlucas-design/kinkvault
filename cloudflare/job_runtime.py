@@ -1271,6 +1271,93 @@ def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
     server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
     server = patch_ksi_dispatch(server)
+    server = _replace_between(server, "def _frame_at(", "def _frame_score(", '''def _video_frame_source(storage_path):
+    from urllib.parse import urlsplit
+
+    bucket = os.environ["R2_BUCKET_NAME"]
+    client = init_storage()
+    key = _norm_key(storage_path)
+    info = client.head_object(Bucket=bucket, Key=key)
+    if info["ContentLength"] <= _cache_budget():
+        return str(ensure_cached(storage_path))
+    # An oversized file cannot survive the cache eviction that follows a download.
+    # Let FFmpeg seek directly on R2 with a short-lived, server-only credential.
+    signed = client.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=300)
+    origin = urlsplit(os.environ["R2_ENDPOINT_URL"]).hostname
+    target = urlsplit(signed)
+    if not origin or target.scheme != "https" or target.hostname not in (origin, bucket + "." + origin) or target.username is not None:
+        raise ValueError("Invalid storage endpoint for a video frame")
+    return signed
+
+
+def _frame_at(path: str, ts: float, *, binary=None) -> Optional[Image.Image]:
+    # Keep the single decoded frame in a pipe. A shared cache filename would
+    # let simultaneous thumbnail and AI requests overwrite each other's frame.
+    remote = path.startswith("https://")
+    input_args = (
+        ["-protocol_whitelist", "https,tls,tcp,httpproxy", "-tls_verify", "1",
+         "-ca_file", "/etc/ssl/certs/ca-certificates.crt", "-rw_timeout", "5000000",
+         "-seekable", "1", "-probesize", "1048576", "-analyzeduration", "2000000",
+         "-format_whitelist", "mov,matroska,webm,avi,mpegts,flv,asf,mpeg,ogg"]
+        if remote else ["-protocol_whitelist", "file,pipe"]
+    )
+    try:
+        result = _run_ffmpeg(
+            [binary or ("ffmpeg" if remote else _ffmpeg_bin()), "-nostdin", "-v", "error",
+             "-threads", "1", "-filter_threads", "1", *input_args,
+             "-ss", f"{ts:.2f}", "-i", path, "-map", "0:V:0", "-frames:v", "1",
+             "-vf", f"scale={THUMB_MAX}:-2", "-q:v", "4", "-threads", "1",
+             "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=25,
+        )
+        if result.returncode == 0 and result.stdout:
+            with Image.open(io.BytesIO(result.stdout)) as frame:
+                return frame.convert("RGB")
+        logger.info("Video frame decode yielded no frame at %.2fs (exit %d)", ts, result.returncode)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning("Video frame decoder failed at %.2fs (%s)", ts, type(exc).__name__)
+    return None
+
+''', "isolated video still decoder")
+    start = server.index("def _video_frames(")
+    end = server.index("def _pil_for_media(", start)
+    frames = server[start:end]
+    frames = _once(frames,
+        '    local = str(ensure_cached(storage_path))\n    dur = _video_duration(local)\n',
+        '    local = _video_frame_source(storage_path)\n'
+        '    remote = local.startswith("https://")\n'
+        '    dur = None if remote else _video_duration(local)\n'
+        '    if remote and n not in (None, "auto"):\n'
+        '        seeks = (15, 20, 30, 0)[:max(1, n)]\n'
+        '        frames = [frame for ts in seeks if (frame := _frame_at(local, ts)) is not None]\n'
+        '        if not frames and 0 not in seeks:\n'
+        '            first = _frame_at(local, 0.0)\n'
+        '            return [first] if first is not None else []\n'
+        '        return frames\n', "large-video source")
+    server = server[:start] + frames + server[end:]
+    start = server.index("def pick_video_poster_bytes(")
+    end = server.index("def _smart_frame_count(", start)
+    poster = server[start:end]
+    poster = _once(poster, '        local = str(ensure_cached(storage_path))\n',
+        '        local = _video_frame_source(storage_path)\n', "large-video poster source")
+    poster = _once(poster, '    dur = _video_duration(local)\n    if not dur or dur < 2:\n',
+        '    remote = local.startswith("https://")\n'
+        '    dur = None if remote else _video_duration(local)\n'
+        '    if remote:\n'
+        '        frames = [frame for ts in (15, 20, 30) if (frame := _frame_at(local, ts)) is not None]\n'
+        '        best = max(frames, key=_frame_score) if frames else _frame_at(local, 0.0)\n'
+        '    elif not dur or dur < 2:\n', "large-video poster seeks")
+    poster = _once(poster, '    if best is None:\n        return None\n',
+        '    if best is None and not remote:\n        best = _frame_at(local, 0.0)\n'
+        '    if best is None:\n        return None\n', "local poster fallback")
+    server = server[:start] + poster + server[end:]
+    server = _once(server,
+        '        local = ensure_cached(storage_path)\n        with open(local, "rb") as f:\n'
+        '            raw = f.read()\n        if media_type == "image":\n            src = raw\n'
+        '        else:\n            src = pick_video_poster_bytes(storage_path, ext) or make_video_poster(raw, ext)\n',
+        '        if media_type == "image":\n            src = ensure_cached(storage_path).read_bytes()\n'
+        '        else:\n            src = pick_video_poster_bytes(storage_path, ext)\n',
+        "thumbnail avoids full-video cache")
     server = _once(server,
         '    if n in (None, "auto"):\n        n = _smart_frame_count(dur)\n',
         '    if n in (None, "auto"):\n'
@@ -1279,6 +1366,8 @@ def patch_server(server):
         '        frames = [frame for ts in seeks if (frame := _frame_at(local, ts)) is not None]\n'
         '        if frames:\n            return frames\n'
         '        first = _frame_at(local, 0.0)\n'
+        '        if first is None and not remote and _ffmpeg_bin() != "ffmpeg":\n'
+        '            first = _frame_at(local, 0.0, binary="ffmpeg")\n'
         '        return [first] if first is not None else []\n',
         "AI video seeks at 15, 20 and 30 seconds")
     server = _once(server,
