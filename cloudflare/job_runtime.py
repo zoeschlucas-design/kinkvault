@@ -421,6 +421,12 @@ async def admin_kri_settings(response: StarletteResponse, admin: dict = Depends(
     settings = await db.kri_policy.find_one({"_id": "settings"}) or {}
     return {"pause_bulk": settings.get("pause_bulk") is True}
 
+@api_router.get("/admin/kri/history")
+async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    _no_store_jobs(response)
+    row = await db.kri_policy.find_one({"_id": "web"}, {"history": 1}) or {}
+    return {"samples": row.get("history", [])}
+
 @api_router.post("/admin/kri/settings")
 async def admin_kri_update(request: Request, admin: dict = Depends(require_admin)):
     data = await request.json()
@@ -484,6 +490,7 @@ async def internal_processor_pending(request: Request):
         raise HTTPException(status_code=403, detail="Forbidden")
     if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
         raise HTTPException(status_code=403, detail="Forbidden")
+    await run_in_threadpool(_kri_pressure, sync_db())
     roles = []
     active_roles = []
     for role in ("ai", "media"):
@@ -565,14 +572,15 @@ def _kri_pressure(sync):
             role = os.environ.get("KV_PROCESSOR_ROLE", "web")
             with pymongo.timeout(2):
                 sync.command("ping")
+                db_ms = (time.monotonic() - started) * 1000
                 shared = sync.kri_policy.find_one({"_id": "web"}) if role != "web" else None
                 override = sync.kri_policy.find_one({"_id": "settings"}) or {}
-            db_ms = (time.monotonic() - started) * 1000
             limited = (cpu >= 70 or ram >= 70 or db_ms >= 250) if _KRI_STATE["limited"] else (cpu >= 85 or ram >= 80 or db_ms >= 500)
             reason = "resource pressure" if limited else "normal"
             if role == "web":
                 with pymongo.timeout(2):
-                    sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+                    stamp = datetime.now(timezone.utc).isoformat()
+                    sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": stamp}, "$push": {"history": {"$each": [{"at": stamp, "cpu": cpu, "ram": ram, "db_ms": db_ms, "limited": limited}], "$slice": -288}}}, upsert=True)
             elif shared and shared.get("limited") and shared.get("sampled_at", "") >= (datetime.now(timezone.utc)-timedelta(seconds=90)).isoformat():
                 limited, reason = True, "main backend pressure"
             if override.get("pause_bulk") is True:
