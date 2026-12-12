@@ -196,7 +196,13 @@ function ResourceIntelligence({snapshot, error}) {
     </div>)}
     <p className="text-xs opacity-70">Each segment represents its own host utilization, not an equal share of total capacity. Missing or sleeping processors are not counted as zero. Host readings may differ from container limits.</p>
     <p className="text-sm">{pressure.length ? "High resource pressure: "+pressure.map(r=>r.label).join(", ")+". Background backfills use local concurrency throttling." : roles.every(r=>r.fresh && metrics.every(m=>Number.isFinite(r.m[m.key]))) ? "No high pressure detected in recent samples." : "Partial telemetry; resource pressure cannot be fully assessed."}</p>
-    <p className="text-xs opacity-70">Adaptive rules: limit backfill concurrency to one at 85% CPU or 80% memory; restore below 70% on both. AI analysis and database pressure controls are not enabled.</p>
+    <div className="rounded-lg border border-white/10 p-3 text-sm space-y-1">
+      <strong>Resource admission policy</strong>
+      <p>Database round trip: {!error && Number.isFinite(snapshot?.resource_policy?.db_ms) ? snapshot.resource_policy.db_ms.toFixed(0)+" ms" : "Unavailable"}</p>
+      <p>{error || !snapshot?.resource_policy ? "Policy sample unavailable" : snapshot.resource_policy.limited ? "Main backend pressure detected" : "Main backend pressure normal"}</p>
+      <p className="text-xs opacity-70">Each processor independently defers new bulk jobs under CPU, memory or database latency pressure. Existing backfills reduce concurrency. Database ping is not a query targeting measurement.</p>
+    </div>
+    <p className="text-xs opacity-70">Adaptive rules: limit at 85% CPU, 80% memory or 500 ms database round trip; restore below 70% CPU and memory and 250 ms database round trip. AI recommendations are not enabled.</p>
   </div>;
 }
 
