@@ -230,10 +230,19 @@ def ensure_indexes(sync_db):
     """Create the feed indexes if missing. Additive only; failures are logged and ignored."""
     if not _flag("KV_FAST_FEED_INDEXES"):
         return
-    for collection, keys, name in INDEXES:
+    candidates = INDEXES
+    if _flag("KV_MEMBER_QUERY_INDEXES", "0"):
+        candidates += (
+            ("users", [("created_at", -1)], "kv_members_newest"),
+            ("users", [("last_active", -1), ("created_at", -1)], "kv_members_active"),
+            ("follows", [("follower_id", 1), ("following_id", 1)], "kv_members_follow_pair"),
+            ("follows", [("following_id", 1)], "kv_members_following"),
+            ("media", [("author_id", 1), ("is_deleted", 1), ("is_private", 1), ("hidden", 1)], "kv_members_public_posts"),
+        )
+    for collection, keys, name in candidates:
         try:
             coll = sync_db[collection]
-            existing = [list(info.get("key", [])) for info in coll.index_information().values()]
+            existing = [list(info.get("key", [])) for info in coll.index_information().values() if not info.get("partialFilterExpression") and not info.get("sparse") and not info.get("hidden")]
             if any([tuple(k) for k in e] == [tuple(k) for k in keys] for e in existing):
                 continue
             coll.create_index(keys, name=name, background=True)
