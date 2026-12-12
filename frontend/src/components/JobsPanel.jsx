@@ -257,7 +257,7 @@ function ResourceIntelligence({snapshot, error}) {
       {policyError && <p role="status">{policyError}</p>}
       <p className="text-xs opacity-70">Applies to new distributed claims; active jobs continue at reduced concurrency. Allow up to 15 seconds for policy refresh.</p>
       <p>Database round trip: {!error && Number.isFinite(snapshot?.resource_policy?.db_ms) ? snapshot.resource_policy.db_ms.toFixed(0)+" ms" : "Unavailable"}</p>
-      <p>{error || !snapshot?.resource_policy ? "Policy sample unavailable" : snapshot.resource_policy.limited ? "Main backend pressure detected" : "Main backend pressure normal"}</p>
+      <p>{error || !snapshot?.resource_policy ? "Policy sample unavailable" : snapshot.resource_policy.limited ? snapshot.resource_policy.reason || "Main backend pressure detected" : "Main backend pressure normal"}</p>
       <p className="text-xs opacity-70">Each processor independently defers new bulk jobs under CPU, memory or database latency pressure. Existing backfills reduce concurrency. Database ping is not a query targeting measurement.</p>
     </div>
     <div className="space-y-2">

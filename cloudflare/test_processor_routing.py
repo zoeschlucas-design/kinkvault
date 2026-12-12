@@ -37,6 +37,54 @@ class ProcessorRoutingTests(unittest.TestCase):
         self.assertFalse(rules.is_stale(dict(job, status="done"), now))
 
 
+class ResourceAdmissionTests(unittest.TestCase):
+    def test_pressure_hysteresis_does_not_spread_between_signals(self):
+        import ast
+        from pathlib import Path
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                  and node.name == "_kri_local_signals")
+        namespace = {}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated pressure>", "exec"), namespace)
+        signals = namespace["_kri_local_signals"]
+        self.assertEqual(signals([], 5, 8, 375), [])
+        self.assertEqual(signals(["cpu"], 5, 8, 375), [])
+        self.assertEqual(signals([], 20, 45, 520), ["database"])
+        self.assertEqual(signals(["database"], 20, 45, 375), ["database"])
+        self.assertEqual(signals(["database"], 20, 45, 249), [])
+        self.assertEqual(signals([], 90, 83, 100), ["cpu", "memory"])
+        self.assertEqual(signals(["cpu", "memory"], 69, 73, 100), ["memory"])
+
+
+    def test_slow_first_ping_is_confirmed_on_warm_connection(self):
+        import ast
+        from contextlib import nullcontext
+        import sys
+        import threading
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        selected = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                    and node.name in {"_kri_pressure", "_kri_local_signals"}]
+        ns = {"_KRI_LOCK": threading.Lock(), "_KRI_STATE": {"expires": 0, "signals": []}}
+        exec(compile(ast.Module(body=selected, type_ignores=[]), "<generated pressure>", "exec"), ns)
+        db = Mock()
+        db.kri_policy.find_one.return_value = None
+        clock = Mock(side_effect=[1.0, 1.1, 1.8, 1.9, 2.0, 2.1])
+        modules = {
+            "psutil": SimpleNamespace(cpu_percent=lambda **_: 5, virtual_memory=lambda: SimpleNamespace(percent=8)),
+            "pymongo": SimpleNamespace(timeout=lambda _: nullcontext(), errors=SimpleNamespace(PyMongoError=RuntimeError)),
+        }
+        with patch.dict(sys.modules, modules), patch.dict("os.environ", {"KV_PROCESSOR_ROLE": "ai"}), patch("time.monotonic", clock):
+            outcome = ns["_kri_pressure"](db)
+        self.assertFalse(outcome["limited"])
+        self.assertAlmostEqual(outcome["db_ms"], 100)
+        self.assertEqual(db.command.call_count, 2)
+
+
 class ExecutionClaimTests(unittest.TestCase):
     def test_competing_executors(self):
         import ast

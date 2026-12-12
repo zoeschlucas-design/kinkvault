@@ -743,41 +743,69 @@ def _processor_accept(role):
 
 
 _KRI_LOCK = threading.Lock()
-_KRI_STATE = {"expires": 0, "limited": False, "db_ms": None, "reason": "not sampled"}
+_KRI_STATE = {"expires": 0, "limited": False, "db_ms": None, "reason": "not sampled", "signals": []}
+
+
+def _kri_local_signals(previous, cpu, ram, db_ms):
+    # Hysteresis belongs to the signal that tripped. A CPU spike or an
+    # administrator pause must not lower the database admission threshold.
+    signals = []
+    for name, value, enter, exit_at in (
+        ("cpu", cpu, 85, 70), ("memory", ram, 80, 70), ("database", db_ms, 500, 250),
+    ):
+        if value >= (exit_at if name in previous else enter):
+            signals.append(name)
+    return signals
+
 
 def _kri_pressure(sync):
     import time
+    import pymongo
     with _KRI_LOCK:
         now = time.monotonic()
         if now < _KRI_STATE["expires"]:
             return dict(_KRI_STATE)
+        signals = _KRI_STATE["signals"]
         try:
+            import os
             import psutil
+
             cpu = psutil.cpu_percent(interval=0.1)
             ram = psutil.virtual_memory().percent
-            started = time.monotonic()
-            # Bounded by the driver's operation timeout; no collection scan.
-            import pymongo
-            import os
             role = os.environ.get("KV_PROCESSOR_ROLE", "web")
             with pymongo.timeout(2):
+                started = time.monotonic()
                 sync.command("ping")
                 db_ms = (time.monotonic() - started) * 1000
+                if db_ms >= (250 if "database" in signals else 500):
+                    # The first ping can include selection, TLS and pool setup.
+                    # Confirm a slow result on a warm connection in the same budget.
+                    started = time.monotonic()
+                    sync.command("ping")
+                    db_ms = (time.monotonic() - started) * 1000
                 shared = sync.kri_policy.find_one({"_id": "web"}) if role != "web" else None
                 override = sync.kri_policy.find_one({"_id": "settings"}) or {}
-            limited = (cpu >= 70 or ram >= 70 or db_ms >= 250) if _KRI_STATE["limited"] else (cpu >= 85 or ram >= 80 or db_ms >= 500)
-            reason = "resource pressure" if limited else "normal"
+            signals = _kri_local_signals(signals, cpu, ram, db_ms)
+            limited = bool(signals)
+            readings = {"cpu": f"Host CPU {cpu:.0f}%", "memory": f"Host memory {ram:.0f}%",
+                        "database": f"MongoDB ping {db_ms:.0f} ms"}
+            reason = ", ".join(readings[name] for name in signals) if limited else "normal"
             if role == "web":
                 with pymongo.timeout(2):
                     stamp = datetime.now(timezone.utc).isoformat()
-                    sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": stamp}, "$push": {"history": {"$each": [{"at": stamp, "cpu": cpu, "ram": ram, "db_ms": db_ms, "limited": limited}], "$slice": -288}}}, upsert=True)
+                    sync.kri_policy.update_one({"_id": "web"}, {"$set": {"limited": limited, "sampled_at": stamp, "reason": reason}, "$push": {"history": {"$each": [{"at": stamp, "cpu": cpu, "ram": ram, "db_ms": db_ms, "limited": limited}], "$slice": -288}}}, upsert=True)
             elif shared and shared.get("limited") and shared.get("sampled_at", "") >= (datetime.now(timezone.utc)-timedelta(seconds=330)).isoformat():
-                limited, reason = True, "main backend pressure"
+                limited = True
+                reason = "Main backend pressure"
+                if shared.get("reason"):
+                    reason += ": " + shared["reason"]
             if override.get("pause_bulk") is True:
                 limited, reason = True, "administrator pause of new bulk jobs"
+        except pymongo.errors.PyMongoError as exc:
+            limited, db_ms, reason = True, None, f"MongoDB pressure probe unavailable ({type(exc).__name__})"
         except Exception:
-            limited, db_ms, reason = True, None, "telemetry or database unavailable"
-        _KRI_STATE.update(expires=time.monotonic()+15, limited=limited, db_ms=db_ms, reason=reason)
+            limited, db_ms, reason = True, None, "Processor resource telemetry unavailable"
+        _KRI_STATE.update(expires=time.monotonic()+15, limited=limited, db_ms=db_ms, reason=reason, signals=signals)
         return dict(_KRI_STATE)
 
 def _processor_take(role, accepted=None):
