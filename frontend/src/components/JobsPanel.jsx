@@ -181,6 +181,12 @@ function ResourceIntelligence({snapshot, error}) {
     try {const {data} = await api.get("/admin/kri/history"); setHistory(data);}
     catch {setPolicyError("Unable to load resource history.");}
   };
+  const toggleQuiet = async () => {
+    setSaving(true); setPolicyError("");
+    try {const {data} = await api.post("/admin/kri/settings", {pause_bulk: settings.pause_bulk, quiet_hours_only: !settings.quiet_hours_only}); setSettings(data);}
+    catch {setPolicyError("Unable to save scheduling settings.");}
+    finally {setSaving(false);}
+  };
   const toggleBulk = async () => {
     setSaving(true); setPolicyError("");
     try { const {data} = await api.post("/admin/kri/settings", {pause_bulk: !settings.pause_bulk}); setSettings(data); }
@@ -218,6 +224,8 @@ function ResourceIntelligence({snapshot, error}) {
     <div className="rounded-lg border border-white/10 p-3 text-sm space-y-1">
       <strong>Resource admission policy</strong>
       <div><button className="kv-button" disabled={!settings || saving} onClick={toggleBulk}>{settings?.pause_bulk ? "Resume new bulk jobs" : "Pause new bulk jobs"}</button></div>
+      <div><button className="kv-button" disabled={!settings || saving} onClick={toggleQuiet}>{settings?.quiet_hours_only ? "Disable quiet-hour scheduling" : "Enable quiet-hour scheduling"}</button></div>
+      <p className="text-xs opacity-70">Optional: admit new distributed jobs during the three lowest-pressure observed UTC hours when enough history exists. May delay bulk work.</p>
       {policyError && <p role="status">{policyError}</p>}
       <p className="text-xs opacity-70">Applies to new distributed claims; active jobs continue at reduced concurrency. Allow up to 15 seconds for policy refresh.</p>
       <p>Database round trip: {!error && Number.isFinite(snapshot?.resource_policy?.db_ms) ? snapshot.resource_policy.db_ms.toFixed(0)+" ms" : "Unavailable"}</p>
@@ -230,7 +238,7 @@ function ResourceIntelligence({snapshot, error}) {
         <p>{history.samples.length} retained samples (up to 288).</p>
         {history.recommendations.map(x=><p key={x}>{x}</p>)}
         {history.observed_quiet_hours.map(x=><p key={x.hour_utc}>{String(x.hour_utc).padStart(2,"0")}:00 UTC — {(100*x.pressure_fraction).toFixed(0)}% samples under pressure ({x.samples} samples)</p>)}
-        <p>Observed patterns only; not an automatic schedule or AI forecast.</p>
+        <p>Observed patterns guide optional quiet-hour scheduling; not an AI forecast.</p>
       </div>}
     </div>
     <p className="text-xs opacity-70">Adaptive rules: limit at 85% CPU, 80% memory or 500 ms database round trip; restore below 70% CPU and memory and 250 ms database round trip. AI recommendations are not enabled.</p>
