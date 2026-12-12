@@ -870,10 +870,24 @@ def patch_ksi_dispatch(server):
     server = "".join(lines)
     server = _once(server, "def _ksi_reindex_job(limit: int, only_unindexed: bool):",
         "def _ksi_reindex_job(limit: int, only_unindexed: bool):\n    import os\n    if os.environ.get('KV_PROCESSOR_ROLE') != 'ai':\n        raise RuntimeError('KSI indexing requires AI processor')", "KSI role guard")
+    tree = ast.parse(server)
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_ksi_reindex_job")
+    loops = [n for n in ast.walk(node) if isinstance(n, ast.For) and isinstance(n.iter, ast.Name) and n.iter.id == "cursor"]
+    if len(loops) != 1:
+        raise RuntimeError("KRI: expected one KSI cursor loop")
+    lines = server.splitlines(keepends=True)
+    loop = loops[0]
+    lines.insert(loop.body[0].lineno-1, " " * loop.body[0].col_offset + "_kri_ksi_pace(sync)\n")
+    server = "".join(lines)
     return server + "\n" + KSI_DISPATCH
 
 
 KSI_DISPATCH = r'''
+def _kri_ksi_pace(sync):
+    import time
+    if _kri_pressure(sync)["limited"]:
+        time.sleep(2)
+
 def _notify_processor(role):
     import os, requests
     if role not in ('ai', 'media') or os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':
