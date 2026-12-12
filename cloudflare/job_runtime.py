@@ -168,6 +168,9 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
                 hint["wait"] = max(hint["wait"], min(int(secs) + 15, 3 * 3600))
             return False, _ai_reason(e)
 
+    resource_lock = threading.Lock()
+    resource_state = {"until": 0, "limited": False}
+
     def one(m, rnd):
         if halted():
             return
@@ -175,8 +178,15 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             configured = _job_settings(sync)["max_concurrent_items"]
             try:
                 import psutil
-                if psutil.virtual_memory().percent >= 80 or psutil.cpu_percent(interval=None) >= 85:
-                    return 1
+                with resource_lock:
+                    now = _t.monotonic()
+                    if now >= resource_state["until"]:
+                        cpu = psutil.cpu_percent(interval=0.1)
+                        ram = psutil.virtual_memory().percent
+                        resource_state["limited"] = (cpu >= 70 or ram >= 70) if resource_state["limited"] else (cpu >= 85 or ram >= 80)
+                        resource_state["until"] = now + 10
+                    if resource_state["limited"]:
+                        return 1
             except Exception:
                 pass
             return configured
@@ -378,7 +388,9 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     metrics = {"role": "web"}
     try:
         import psutil
-        metrics.update(cpu_percent=psutil.cpu_percent(interval=None), memory_percent=psutil.virtual_memory().percent)
+        metrics.update(cpu_percent=psutil.cpu_percent(interval=None), memory_percent=psutil.virtual_memory().percent,
+                       host_cpu_percent=psutil.cpu_percent(interval=None), host_memory_percent=psutil.virtual_memory().percent,
+                       logical_cpus=psutil.cpu_count() or 1, memory_total_bytes=psutil.virtual_memory().total)
     except ImportError:
         pass
     remote = await db.processor_metrics.find({}, {"_id": 0}).limit(2).to_list(2)
@@ -412,7 +424,7 @@ async def internal_processor_metrics_report(request: Request):
         raise HTTPException(status_code=400, detail="Invalid processor role")
     sample = {"role": data["role"], "available": data.get("available") is True,
               "received_at": datetime.now(timezone.utc).isoformat()}
-    for key in ("cpu_percent", "memory_rss_bytes", "system_memory_percent"):
+    for key in ("cpu_percent", "memory_rss_bytes", "system_memory_percent", "host_cpu_percent", "host_memory_percent", "logical_cpus", "memory_total_bytes"):
         value = data.get(key)
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             sample[key] = value
@@ -435,7 +447,10 @@ async def internal_processor_metrics(request: Request):
         process = psutil.Process()
         metrics.update(cpu_percent=await run_in_threadpool(lambda: process.cpu_percent(interval=0.1)),
                        memory_rss_bytes=process.memory_info().rss,
-                       system_memory_percent=psutil.virtual_memory().percent)
+                       system_memory_percent=psutil.virtual_memory().percent,
+                       host_cpu_percent=await run_in_threadpool(lambda: psutil.cpu_percent(interval=0.1)),
+                       host_memory_percent=psutil.virtual_memory().percent,
+                       logical_cpus=psutil.cpu_count() or 1, memory_total_bytes=psutil.virtual_memory().total)
     except (ImportError, OSError):
         metrics["available"] = False
     else:
