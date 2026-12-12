@@ -42,6 +42,12 @@ jobs:
           assert '/api/internal/processor/pending' in warm
           assert 'consumeProcessor' in warm
           assert '/__internal/processor-notify' in warm
+          assert '/__internal/kri-analysis' in warm
+          backend=open('.cloud-native/backend/server.py').read()
+          for route in ("/admin/kri/analyze","/admin/kri/database","/admin/kri/history","/admin/kri/settings"):
+              assert route in backend
+          assert "_kri_ksi_pace(sync)" in backend
+          assert "_kri_ffmpeg_slot()" in backend
           assert '_notify_processor(role)' in open('.cloud-native/backend/server.py').read()
           assert 'run_in_threadpool(_notify_processor, "ai")' in open('.cloud-native/backend/server.py').read()
           assert 'def _ksi_take_dispatched' in open('.cloud-native/backend/server.py').read()
@@ -57,7 +63,7 @@ jobs:
           PY
       - name: Verify existing production health before activation
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
-      - name: Deploy resource intelligence foundation
+      - name: Deploy KRI resource management and AI recommendations
         working-directory: .cloud-native
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
