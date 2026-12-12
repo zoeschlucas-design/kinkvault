@@ -443,6 +443,32 @@ async def admin_kri_history(response: StarletteResponse, admin: dict = Depends(r
     quiet = sorted(({"hour_utc": h, "samples": len(xs), "pressure_fraction": sum(bool(x.get("limited")) for x in xs)/len(xs)} for h,xs in hours.items() if len(xs)>=6), key=lambda x: (x["pressure_fraction"], -x["samples"]))[:3]
     return {"samples": samples, "recommendations": advice, "observed_quiet_hours": quiet, "cost_policy": "No automatic scaling or paid resource changes"}
 
+@api_router.post("/admin/kri/analyze")
+async def admin_kri_analyze(response: StarletteResponse, admin: dict = Depends(require_admin)):
+    import os, requests
+    from pymongo.errors import DuplicateKeyError
+    _no_store_jobs(response)
+    now = datetime.now(timezone.utc).isoformat()
+    cutoff = (datetime.now(timezone.utc)-timedelta(minutes=15)).isoformat()
+    row = await db.kri_policy.find_one({"_id": "web"}, {"history": 1}) or {}
+    samples = [{k: x[k] for k in ("cpu", "ram", "db_ms", "limited")} for x in row.get("history", [])[-48:] if all(k in x for k in ("cpu", "ram", "db_ms", "limited"))]
+    if len(samples) < 6:
+        raise HTTPException(status_code=409, detail="At least six resource samples required")
+    try:
+        await db.kri_policy.update_one({"_id": "analysis", "$or": [{"requested_at": {"$lt": cutoff}}, {"requested_at": {"$exists": False}}]}, {"$set": {"requested_at": now}}, upsert=True)
+    except DuplicateKeyError:
+        raise HTTPException(status_code=429, detail="AI analysis limited to once every 15 minutes")
+    def analyze():
+        r = requests.post(os.environ["KV_BRIDGE_URL"].rstrip("/") + "/__internal/kri-analysis", json=samples, headers={"Authorization": "Bearer " + os.environ["KV_BRIDGE_TOKEN"]}, timeout=(3, 45), allow_redirects=False)
+        r.raise_for_status()
+        return r.json()["recommendation"]
+    try:
+        recommendation = await run_in_threadpool(analyze)
+    except Exception:
+        raise HTTPException(status_code=503, detail="AI analysis unavailable")
+    await db.kri_policy.update_one({"_id": "analysis"}, {"$set": {"recommendation": recommendation, "analyzed_at": now}})
+    return {"recommendation": recommendation, "analyzed_at": now}
+
 @api_router.post("/admin/kri/settings")
 async def admin_kri_update(request: Request, admin: dict = Depends(require_admin)):
     data = await request.json()
