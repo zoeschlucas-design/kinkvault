@@ -170,6 +170,11 @@ export default function JobsPanel() {
 function ResourceIntelligence({snapshot, error}) {
   const [history, setHistory] = useState(null);
   const [analysis, setAnalysis] = useState(null);
+  const [database, setDatabase] = useState(null);
+  const inspectDatabase = async () => {
+    try {const {data} = await api.get("/admin/kri/database"); setDatabase(data);}
+    catch {setPolicyError("Database diagnostics unavailable.");}
+  };
   const [analyzing, setAnalyzing] = useState(false);
   const analyzeAI = async () => {
     setAnalyzing(true); setPolicyError("");
@@ -247,6 +252,9 @@ function ResourceIntelligence({snapshot, error}) {
     </div>
     <div className="space-y-2">
       <button className="kv-button" onClick={loadHistory}>Analyze resource history</button>
+      <button className="kv-button" onClick={inspectDatabase}>Inspect database counters</button>
+      {database && <div className="text-xs space-y-1"><p>{database.scope}</p>{database.available && <p>Keys examined: {database.keys_examined} · Documents examined: {database.documents_examined ?? "—"} · Returned: {database.documents_returned}</p>}</div>}
+      <p className="text-xs opacity-70">Cost controls: no automatic scaling; idle remote processors are not polled solely for metrics; AI analysis is rate limited. Actual billing is not connected.</p>
       <button className="kv-button" disabled={analyzing} onClick={analyzeAI}>{analyzing ? "Analyzing…" : "Generate AI recommendations"}</button>
       <p className="text-xs opacity-70">Optional Workers AI inference, limited to one request per 15 minutes. Provider usage charges may apply. Recommendations only.</p>
       {analysis && <div className="text-sm whitespace-pre-wrap">{analysis.recommendation}</div>}
