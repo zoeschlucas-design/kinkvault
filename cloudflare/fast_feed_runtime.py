@@ -96,6 +96,15 @@ def patch_server(server):
     return {"unread": total}
 '''
     server = _once(server, old, new)
+    # Project search scoring inputs and hydrate only the final page.
+    start = server.index("async def _semantic_or_text_search(")
+    end = server.index("\n# ---", start)
+    block = server[start:end]
+    block = _once(block, "    pool = await _candidate_pool(base_query)\n",
+        '    pool = await db.media.find(base_query, {"title": 1, "description": 1, "ai_caption": 1, "tags": 1, "category": 1, "featured": 1, "likes_count": 1, "created_at": 1}).sort([("created_at", -1)]).limit(2000).to_list(2000)\n')
+    block = _once(block, "    return ranked[skip: skip + limit]",
+        "    return await fast_feed.hydrate(db, ranked[skip: skip + limit], base_query)")
+    server = server[:start] + block + server[end:]
     return server
 
 
