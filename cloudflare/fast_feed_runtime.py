@@ -55,6 +55,19 @@ def patch_server(server):
         "    threading.Thread(target=lambda: fast_feed.ensure_indexes(sync_db()), daemon=True).start()\n\n"
         "@api_router.get(\"/feed\")")
     server = _once(server, LIKE, LIKE + "    fast_feed.forget(user[\"_id\"])\n")
+    # Preserve the existing candidate cap and stable popularity order, but
+    # only hydrate the selected page. Reapply the full privacy query.
+    server = _once(server,
+        '        users = await db.users.find(query, proj).to_list(20000)\n'
+        '        users.sort(key=lambda u: fcount.get(str(u["_id"]), 0), reverse=True)\n'
+        '        page = users[skip:skip + limit]\n',
+        '        users = await db.users.find(query, {"_id": 1}).to_list(20000)\n'
+        '        users.sort(key=lambda u: fcount.get(str(u["_id"]), 0), reverse=True)\n'
+        '        page_ids = [u["_id"] for u in users[skip:skip + limit]]\n'
+        '        page_query = {"$and": [query, {"_id": {"$in": page_ids}}]}\n'
+        '        hydrated = await db.users.find(page_query, proj).to_list(len(page_ids)) if page_ids else []\n'
+        '        by_id = {u["_id"]: u for u in hydrated}\n'
+        '        page = [by_id[i] for i in page_ids if i in by_id]\n')
     return server
 
 
