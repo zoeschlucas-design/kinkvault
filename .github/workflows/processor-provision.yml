@@ -74,3 +74,17 @@ jobs:
           npx wrangler deploy --keep-vars --message "Deploy resource intelligence foundation"
       - name: Check public health
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
+      - name: Bounded public health concurrency smoke test
+        run: |
+          python - <<'PY'
+          import concurrent.futures, time, urllib.request, statistics
+          def check(_):
+              start=time.monotonic()
+              with urllib.request.urlopen("https://kinkvault.online/api/health", timeout=10) as response:
+                  assert response.status == 200
+                  response.read(65536)
+              return time.monotonic()-start
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              timings=list(pool.map(check, range(20)))
+          print("20 successful health requests; median seconds:", round(statistics.median(timings),3), "max:", round(max(timings),3))
+          PY
