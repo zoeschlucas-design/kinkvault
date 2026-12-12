@@ -7,7 +7,7 @@ import posixpath
 from contextlib import contextmanager
 
 IMAGE = {"jpg","jpeg","png","webp","gif","bmp","avif"}
-VIDEO = {"mp4","mov","mkv","webm","avi","m4v"}
+VIDEO = {"mp4","mov","mkv","webm","avi","m4v","wmv"}
 MAX_FILES = 10000
 MAX_FOLDERS = 10000
 
