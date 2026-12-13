@@ -64,6 +64,9 @@ jobs:
           assert 'host_cpu_percent' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          assert 'install_studio_routes' in backend
+          assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          assert 'MAX_FILES = 10000' in open('.cloud-native/backend/rapidseedbox.py').read()
           assert [m['tag'] for m in c['migrations']] == ['v1','v2-processors']
           assert {x['class_name'] for x in c['containers']} == {'Backend','AIBackend','MediaBackend'}
           assert {'AI_BACKEND','MEDIA_BACKEND'} <= {x['name'] for x in c['durable_objects']['bindings']}
@@ -71,7 +74,7 @@ jobs:
           PY
       - name: Verify existing production health before activation
         run: curl --fail --silent --show-error --retry 5 --retry-delay 10 https://kinkvault.online/api/health
-      - name: Deploy processor dispatch and recovery repair
+      - name: Deploy KinkVault and processor containers
         working-directory: .cloud-native
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

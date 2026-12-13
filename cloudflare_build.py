@@ -1616,6 +1616,23 @@ exec npx wrangler deploy --keep-vars --message "$message"
         install_job_reliability(ROOT, OUT)
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
+        shutil.copy(ROOT / "cloudflare" / "studio_admin.py", OUT / "backend" / "studio_admin.py")
+        shutil.copy(ROOT / "frontend" / "src" / "components" / "StudioManager.jsx",
+                    OUT / "frontend" / "src" / "components" / "StudioManager.jsx")
+        replace_once(OUT / "backend" / "server.py", "app.include_router(api_router)",
+                     "from studio_admin import install_routes as install_studio_routes\n"
+                     "install_studio_routes(api_router, db, require_admin, media_url)\n"
+                     "app.include_router(api_router)")
+        admin = OUT / "frontend" / "src" / "pages" / "Admin.jsx"
+        replace_once(admin, 'import { AdminNav } from "../components/AdminNav";',
+                     'import { AdminNav } from "../components/AdminNav";\n'
+                     'import StudioManager from "../components/StudioManager";')
+        replace_once(admin, '    { id: "duplicates", label: "Duplicates", icon: Files },',
+                     '    { id: "studios", label: "Studios", icon: Files, adminOnly: true },\n'
+                     '    { id: "duplicates", label: "Duplicates", icon: Files },')
+        replace_once(admin, '{tab === "duplicates" && <Duplicates />}',
+                     '{tab === "studios" && isAdmin && <StudioManager />}\n'
+                     '      {tab === "duplicates" && <Duplicates />}')
 
         from cloudflare.fast_feed_runtime import install_fast_feed
 

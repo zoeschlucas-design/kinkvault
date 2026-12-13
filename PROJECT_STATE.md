@@ -876,3 +876,7 @@ Implemented in cloudflare/remote_import.py (build-time patch of the generated Ra
 - While ON, non-admin /api/* requests get 503 {"detail":"KinkVault is Currently Unavailable as we Untangle some ropes","private_mode":true}. Always allowed: /api/health, /api/site-mode, /api/auth/*, /api/cron/*, /api/internal/*, /api/internal-native/*, requests with the cron/bridge secret, and signed-in admins (cookie or Bearer JWT, role admin). Media /api/files/* goes through the backend and is gated too.
 - Frontend: frontend/src/components/PrivateModeGate.jsx. Non-admins see the private screen with a Log in link; admins see an orange "Private mode is ON" banner. Admin toggle lives in Admin > Settings (top of the tab), with confirm and ON/OFF state.
 - Tests: tests.test_private_mode (12) plus studios/metadata_locks/seedbox_import/ai_metadata = 91 OK. Needs fastapi, httpx, pyjwt on the test path (installed in /workspace/kv-private-testdeps).
+
+## Admin studio bulk assignment (Dec 13)
+
+Admin → Studios uses the existing studio directory names and aliases. Browse unassigned media or posts already in that studio, filter photos/videos, and select up to 200 across pages. Assignment writes and locks the canonical studio metadata, preserves visibility, and skips deleted, previously assigned or studio-locked posts. The release retains upstream RapidSeedbox changes including the 10,000-file and folder caps, deduplication and cancellation. Production verification pending.
