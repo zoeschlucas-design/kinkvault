@@ -300,8 +300,8 @@ function Content() {
 
   const backfillDataConfig = () => startJob("/admin/backfill-data-config", "data", setAiBackfilling, "AI Data Config", "Everything's already filled in ✓");
   const backfillDataConfigAll = () => {
-    if (!window.confirm(`Refresh titles and AI tags for all ${aiTotal || ""} posts, including previously processed media, and rebuild video covers? Locked titles and manually added tags are kept. This uses AI credits.`)) return;
-    startJob("/admin/backfill-retag?refresh_metadata=true", "data", setAiBackfilling, "Batch Backfill (titles, tags and covers)", "No media to process");
+    if (!window.confirm(`Re-tag ALL ${aiTotal || ""} files with the current AI model AND rebuild every video cover from a real content frame (skipping title slides)? Runs one file at a time and keeps going until done — safe to leave running.`)) return;
+    startJob("/admin/backfill-retag", "data", setAiBackfilling, "Batch Backfill (re-tag + covers)", "No media to process");
   };
 
   const act = async (id, fn) => {
@@ -370,7 +370,7 @@ function Content() {
           data-testid="ai-data-config-all-btn"
           onClick={backfillDataConfigAll}
           disabled={aiBackfilling}
-          title="Refresh titles, AI tags and video covers for the entire library, including already processed media."
+          title="BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running."
           className="flex items-center gap-2 px-3 py-2 font-heading uppercase tracking-widest text-[10px] border border-[#c026d3] text-[#e879f9] hover:bg-[#c026d3] hover:text-white transition-colors disabled:opacity-50 rounded-lg"
         >
           {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}

@@ -64,6 +64,7 @@ jobs:
           assert 'host_cpu_percent' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          assert 'refresh_metadata=true' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'def _ai_refresh_worker' in backend
           assert '_ai_refresh_worker if refresh_metadata else _ai_retag_worker' in backend
           assert 'install_studio_routes' in backend

@@ -1614,6 +1614,32 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.job_runtime import install_job_reliability
 
         install_job_reliability(ROOT, OUT)
+        backend = OUT / "backend/server.py"
+        replace_once(backend,
+            "ext: str, raise_errors: bool = False):",
+            "ext: str, raise_errors: bool = False, refresh_metadata: bool = False):")
+        replace_once(backend, "def _ai_retag_worker(m):", "def _ai_retag_worker(m, refresh_metadata=False):")
+        replace_once(backend,
+            "    res = analyze_media_ai(m[\"id\"], m[\"storage_path\"], m.get(\"media_type\", \"image\"), ext, raise_errors=True)\n"
+            "    if res is False:\n        return _ai_backfill_review(m)\n    return True\n\ndef _ai_data_worker(m):",
+            "    res = analyze_media_ai(m[\"id\"], m[\"storage_path\"], m.get(\"media_type\", \"image\"), ext, "
+            "raise_errors=True, refresh_metadata=refresh_metadata)\n"
+            "    if res is False:\n        return _ai_backfill_review(m)\n    return True\n\n"
+            "def _ai_refresh_worker(m):\n    return _ai_retag_worker(m, refresh_metadata=True)\n\ndef _ai_data_worker(m):")
+        replace_once(backend,
+            "async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000):",
+            "async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000, refresh_metadata: bool = False):")
+        replace_once(backend, "args=(job_id, q, _ai_retag_worker, limit, 1, 2.0, True)",
+            "args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 1, 2.0, True)")
+        admin = OUT / "frontend/src/pages/Admin.jsx"
+        replace_once(admin,
+            'Re-tag ALL ${aiTotal || ""} files with the current AI model AND rebuild every video cover from a real content frame (skipping title slides)? Runs one file at a time and keeps going until done — safe to leave running.',
+            'Refresh titles and AI tags for all ${aiTotal || ""} posts, including previously processed media, and rebuild video covers? Locked titles and manually added tags are kept. This uses AI credits.')
+        replace_once(admin, '"/admin/backfill-retag", "data", setAiBackfilling, "Batch Backfill (re-tag + covers)"',
+            '"/admin/backfill-retag?refresh_metadata=true", "data", setAiBackfilling, "Batch Backfill (titles, tags and covers)"')
+        replace_once(admin,
+            'BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running.',
+            'Refresh titles, AI tags and video covers for the entire library, including already processed media.')
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
         shutil.copy(ROOT / "cloudflare" / "studio_admin.py", OUT / "backend" / "studio_admin.py")

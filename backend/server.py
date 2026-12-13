@@ -684,7 +684,7 @@ def record_ai_usage(calls: int):
     except Exception as e:
         logger.warning(f"record_ai_usage failed: {e}")
 
-def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str, raise_errors: bool = False, refresh_metadata: bool = False):
+def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str, raise_errors: bool = False):
     """Blocking: cloud vision auto-tagging + category + caption + AI title for generic names.
     Returns False when no frame could be read; raises on errors when raise_errors=True."""
     """Blocking: cloud vision auto-tagging + category + caption + AI title for generic names.
@@ -7076,7 +7076,7 @@ def _ai_worker(m):
         return _PERM + "could not read a frame (unreadable or unsupported file)"
     return True
 
-def _ai_retag_worker(m, refresh_metadata=False):
+def _ai_retag_worker(m):
     """Batch Backfill: for videos always rebuild the thumbnail with the content-frame
     picker (so title-slide covers are replaced), then re-run AI tagging for every file."""
     if not object_exists(m["storage_path"]):
@@ -7089,13 +7089,10 @@ def _ai_retag_worker(m, refresh_metadata=False):
             logger.warning(f"retag thumb rebuild failed for {m['id']}: {e}")
     if not _ai_ready():
         return "No AI key set (OPENAI_API_KEY / GEMINI_API_KEY)"
-    res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True, refresh_metadata=refresh_metadata)
+    res = analyze_media_ai(m["id"], m["storage_path"], m.get("media_type", "image"), ext, raise_errors=True)
     if res is False:
         return _PERM + "could not read a frame (unreadable or unsupported file)"
     return True
-
-def _ai_refresh_worker(m):
-    return _ai_retag_worker(m, refresh_metadata=True)
 
 def _ai_data_worker(m):
     """One file, everything: thumbnail (if missing) + AI tags/title/description/category
@@ -7185,7 +7182,7 @@ async def admin_backfill_data_config(staff: dict = Depends(require_staff), limit
     return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.post("/admin/backfill-retag")
-async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000, refresh_metadata: bool = False):
+async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000):
     """Batch Backfill: re-run AI tagging on the ENTIRE library AND rebuild every video
     cover from a real content frame. One file at a time, auto-retries, safe to leave running."""
     q = {"is_deleted": {"$ne": True}}
@@ -7193,7 +7190,7 @@ async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int 
     job_id = _create_backfill_job("ai-retag", total, "sequential")
     if total:
         threading.Thread(target=_fetch_and_backfill,
-                         args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 1, 2.0, True), daemon=True).start()
+                         args=(job_id, q, _ai_retag_worker, limit, 1, 2.0, True), daemon=True).start()
     return {"ok": True, "queued": total, "job_id": job_id}
 
 @api_router.get("/admin/ai-usage")
