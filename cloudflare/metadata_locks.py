@@ -85,13 +85,17 @@ def apply_metadata_update(coll, eligible, doc, update, skipped=None):
     values = dict(update["$set"])
     update = {**update, "$set": values}
     title = values.pop("title", _MISSING)
+    source_name = values.pop("original_filename", _MISSING)
     description = values.pop("description", _MISSING)
     studio = {f: values.pop(f) for f in STUDIO_FIELDS if f in values}
     studio_was_locked = is_locked(doc, "studio_locked")
     if title is not _MISSING:
+        title_update = {"title": title}
+        if source_name is not _MISSING:
+            title_update["original_filename"] = source_name
         if is_locked(doc, "title_locked") or not coll.update_one(
                 {**eligible, "title": doc.get("title"), "title_locked": {"$ne": True}},
-                {"$set": {"title": title}}).matched_count:
+                {"$set": title_update}).matched_count:
             skipped.append("title")
     if description is not _MISSING:
         # The description carries the studio watermark line, so it follows the studio lock.

@@ -925,3 +925,7 @@ Generated backend compilation, 33 Python and six Worker regression checks passed
 ## Studio watermark detection (Dec 13)
 
 AI frame merge previously discarded all studio readings if their text differed across frames, including an equivalent domain and display name, and the validator rejected complete studio URLs. The model prompt now requests the watermark first and points to frame corners and edges. The merger normalizes equivalent studio names and known domain suffixes, ignores absent/placeholder readings, and leaves conflicting names unresolved. Existing studio locks and frame counts still apply. Sixteen metadata tests and a generated merger smoke test passed. No paid calls or production record changes were made during validation. Deployment pending.
+
+## Studio-prefixed filename titles (Dec 13)
+
+The owner’s example showed a correctly detected studio with a caption-derived title and clarified the desired title is Studio Name: Cleaned File Name. Studio titles now prefer a readable saved original filename. New direct/chunked uploads and RapidSeedbox imports preserve the source filename separately from the display title. Legacy titles that still resemble filenames are captured when replaced, including filenames with spaces. Existing title locks are enforced by the guarded write. If the source name is unavailable or generic, the existing title fallback remains. Generated backend compilation and 37 Python checks passed. No paid reanalysis was started. Deployment pending.

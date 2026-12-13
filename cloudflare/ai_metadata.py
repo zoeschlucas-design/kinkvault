@@ -217,9 +217,11 @@ def is_raw_filename_title(title):
     """True for a title that is still a coded filename (no spaces, underscores, an extension, a
     trailing (309) index or a 6-8 digit date) and so is safe to replace automatically."""
     t = title.strip() if isinstance(title, str) else ""
+    if clean_display_title(t) != t:
+        return True
     if len(t) < 5 or re.search(r"\s", t):
         return False
-    return bool(clean_display_title(t) != t or "_" in t or re.search(r"\(\d+\)$", t)
+    return bool("_" in t or re.search(r"\(\d+\)$", t)
                 or re.search(r"(?:^|[-.])\d{6,8}(?:$|[-.])", t))
 
 
@@ -227,7 +229,8 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
     result = ground_result(result)
     previous = previous or {}
     raw_title = previous.get("title_locked") is not True and is_raw_filename_title(previous.get("title"))
-    hint = extract_title_hint_from_filename(previous.get("title"), previous.get("original_filename")) if raw_title else None
+    filename_hint = extract_title_hint_from_filename(previous.get("original_filename"))
+    hint = (filename_hint or extract_title_hint_from_filename(previous.get("title"))) if raw_title else None
     if raw_title:
         replace_title = True
     if hint:
@@ -248,7 +251,9 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
         values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
         tags = list(dict.fromkeys([*tags, studio.lower()]))
         base = str(previous.get("title") or values.get("ai_title") or "").strip()
-        if raw_title or refresh_metadata:
+        if filename_hint:
+            base = filename_hint
+        elif raw_title or refresh_metadata:
             base = hint or values.get("ai_title") or base
         base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
@@ -257,7 +262,7 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
         if base.lower().startswith(studio.lower() + ":"):
             base = base[len(studio)+1:].strip()
         base = normalize_filename_title(base)
-        if base and replace_title and previous.get("title_locked") is not True:
+        if base and (replace_title or filename_hint) and previous.get("title_locked") is not True:
             values["title"] = (studio + ": " + base)[:120]
             values["ai_title"] = values["title"][:80]
         desc = str(previous.get("description") or "").strip()
@@ -286,6 +291,8 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
     if replace_title and previous.get("title_locked") is not True and "ai_title" in values and not studio and "title" not in values:
         values["title"] = values["ai_title"]
     if "title" in values:
+        if raw_title and not previous.get("original_filename"):
+            values["original_filename"] = previous["title"][:255]
         values["title"] = clean_display_title(values["title"]) or values["title"]
     values.update(ai_analyzed=True, ai_metadata_status="complete")
     update = {"$set": values}

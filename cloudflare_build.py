@@ -1671,6 +1671,16 @@ exec npx wrangler deploy --keep-vars --message "$message"
         install_media_dispatch(OUT, replace_once)
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
+        replace_once(backend,
+            '        "title": title.strip(),\n        "description": description.strip(),\n        "media_type": media_type,',
+            '        "title": title.strip(),\n        "original_filename": (file.filename or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],\n'
+            '        "description": description.strip(),\n        "media_type": media_type,')
+        replace_once(backend, '        "title": session["title"].strip(),',
+            '        "title": session["title"].strip(),\n'
+            '        "original_filename": (session.get("filename") or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],')
+        replace_once(backend, '                "title": (dl.get("title") or it.get("name") or "RapidSeedbox file").strip()[:200],',
+            '                "title": (dl.get("title") or it.get("name") or "RapidSeedbox file").strip()[:200],\n'
+            '                "original_filename": (it.get("name") or dl.get("title") or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],')
         shutil.copy(ROOT / "cloudflare" / "studio_admin.py", OUT / "backend" / "studio_admin.py")
         shutil.copy(ROOT / "frontend" / "src" / "components" / "StudioManager.jsx",
                     OUT / "frontend" / "src" / "components" / "StudioManager.jsx")

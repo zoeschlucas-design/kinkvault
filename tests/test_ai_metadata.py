@@ -97,6 +97,19 @@ class StudioMetadataTests(unittest.TestCase):
         self.assertEqual(values["$set"]["title"], "Straight Men In Trouble: Training Session")
         self.assertIn("straight men in trouble", values["$addToSet"]["tags"]["$each"])
 
+    def test_studio_title_uses_saved_filename_instead_of_caption_title(self):
+        previous = {"title": "Old AI-generated title", "original_filename": "wkv_120_cntryclub_120913_pt1.mp4"}
+        result = {"watermark": "Example Studio", "title": "A Shirtless Man", "caption": "A shirtless man."}
+        update = metadata_update(result, False, previous)
+        self.assertEqual(update["$set"]["title"], "Example Studio: Country Club")
+        self.assertIn("example studio", update["$addToSet"]["tags"]["$each"])
+        self.assertNotIn("title", metadata_update(result, True, {**previous, "title_locked": True})["$set"])
+
+    def test_legacy_filename_with_spaces_is_preserved_when_replaced(self):
+        update = metadata_update({"watermark": "Example Studio"}, False, {"title": "Country Club 1080p.mp4"})
+        self.assertEqual(update["$set"]["title"], "Example Studio: Country Club")
+        self.assertEqual(update["$set"]["original_filename"], "Country Club 1080p.mp4")
+
     def test_manual_title_preserved(self):
         values = metadata_update({"watermark": "FratX"}, False, {"title": "My custom title"})
         self.assertNotIn("title", values["$set"])
