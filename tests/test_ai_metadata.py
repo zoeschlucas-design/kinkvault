@@ -58,6 +58,26 @@ class GroundingTests(unittest.TestCase):
         self.assertNotIn("title", update["$set"])
 
 
+    def test_full_refresh_replaces_analyzed_title_and_only_owned_tags(self):
+        previous = {"title": "Old title", "tags": ["old-ai", "manual", "shirtless"],
+                    "ai_added_tags": ["old-ai"], "ai_analyzed": True,
+                    "studio_watermark": "Example", "studio_locked": True}
+        result = {"caption": "A shirtless man outdoors.", "title": "Shirtless Man Outdoors",
+                  "tags": ["shirtless", "outdoors"]}
+        values = metadata_update(result, True, previous, refresh_metadata=True)["$set"]
+        self.assertEqual(values["title"], "Example: Shirtless Man Outdoors")
+        self.assertEqual(values["tags"], ["manual", "shirtless", "outdoors", "example"])
+        self.assertEqual(values["ai_added_tags"], ["outdoors", "example"])
+        locked = metadata_update(result, True, {**previous, "title_locked": True}, refresh_metadata=True)
+        self.assertNotIn("title", locked["$set"])
+
+    def test_full_refresh_keeps_tags_when_model_has_no_replacement(self):
+        previous = {"title": "Old title", "tags": ["old-ai", "manual"], "ai_added_tags": ["old-ai"]}
+        update = metadata_update({"caption": "A hat.", "title": "A Hat"}, True, previous, refresh_metadata=True)
+        self.assertNotIn("tags", update["$set"])
+        self.assertEqual(update["$set"]["ai_added_tags"], ["old-ai"])
+
+
 class StudioMetadataTests(unittest.TestCase):
     def test_studio_tag_and_clean_title(self):
         values = metadata_update({"watermark": "straightmenintrouble.com", "tags": ["gear"]}, True,

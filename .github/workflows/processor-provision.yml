@@ -29,7 +29,7 @@ jobs:
       - name: Build and validate
         run: |
           python cloudflare_build.py
-          python -m unittest cloudflare.test_processor_routing cloudflare.test_remote_import -v
+          python -m unittest cloudflare.test_processor_routing cloudflare.test_remote_import tests.test_ai_metadata -v
           node --test cloudflare/test_processor_queue.mjs
           python - <<'PY'
           import json
@@ -64,6 +64,8 @@ jobs:
           assert 'host_cpu_percent' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          assert 'def _ai_refresh_worker' in backend
+          assert '_ai_refresh_worker if refresh_metadata else _ai_retag_worker' in backend
           assert 'install_studio_routes' in backend
           assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'MAX_FILES = 10000' in open('.cloud-native/backend/rapidseedbox.py').read()

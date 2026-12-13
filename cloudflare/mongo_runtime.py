@@ -415,7 +415,8 @@ async def health(response: StarletteResponse):
                     raise
                 time.sleep(8 * (attempt + 1))
         record_ai_usage(len(frames))
-        update = metadata_update(result, _is_generic_title(doc.get("title", "")) or is_raw_filename_title(doc.get("title", "")), doc)
+        replace_title = refresh_metadata or _is_generic_title(doc.get("title", "")) or is_raw_filename_title(doc.get("title", ""))
+        update = metadata_update(result, replace_title, doc, refresh_metadata=refresh_metadata)
         if update is None:
             sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
             return False

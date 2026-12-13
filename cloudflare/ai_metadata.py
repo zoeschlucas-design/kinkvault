@@ -209,7 +209,7 @@ def is_raw_filename_title(title):
                 or re.search(r"(?:^|[-.])\d{6,8}(?:$|[-.])", t))
 
 
-def metadata_update(result, replace_title, previous=None):
+def metadata_update(result, replace_title, previous=None, *, refresh_metadata=False):
     result = ground_result(result)
     previous = previous or {}
     raw_title = previous.get("title_locked") is not True and is_raw_filename_title(previous.get("title"))
@@ -221,6 +221,7 @@ def metadata_update(result, replace_title, previous=None):
     tags = result.get("tags")
     tags = list(dict.fromkeys(tag.strip().lower()[:100] for tag in tags
                               if isinstance(tag, str) and tag.strip()))[:15] if isinstance(tags, list) else []
+    refresh_tags = refresh_metadata and bool(tags)
     values = {}
     for source, destination, limit in (("caption", "ai_caption", 300), ("title", "ai_title", 80)):
         item = result.get(source)
@@ -233,7 +234,7 @@ def metadata_update(result, replace_title, previous=None):
         values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
         tags = list(dict.fromkeys([*tags, studio.lower()]))
         base = str(previous.get("title") or values.get("ai_title") or "").strip()
-        if raw_title:
+        if raw_title or refresh_metadata:
             base = hint or values.get("ai_title") or base
         base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
@@ -261,9 +262,10 @@ def metadata_update(result, replace_title, previous=None):
     existing = previous.get("title")
     cleaned_existing = clean_display_title(existing)
     if not studio and replace_title and previous.get("title_locked") is not True and cleaned_existing and cleaned_existing != existing \
-            and (not raw_title or not values.get("ai_title")):
+            and (not (raw_title or refresh_metadata) or not values.get("ai_title")):
         values["title"] = cleaned_existing
-    values["ai_tags"] = tags
+    if tags or not refresh_metadata:
+        values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
@@ -277,7 +279,7 @@ def metadata_update(result, replace_title, previous=None):
     current = [t for t in previous.get("tags") or [] if isinstance(t, str)]
     # ai_added_tags records only tags the AI introduced, never ones a member typed.
     old_added = {t for t in previous.get("ai_added_tags") or [] if isinstance(t, str)}
-    stale = [t for t in current if t in old_added and t not in tags and _needs_evidence(t)]
+    stale = [t for t in current if t in old_added and t not in tags and (refresh_tags or _needs_evidence(t))]
     kept = [t for t in current if t not in stale]
     values["ai_added_tags"] = [t for t in dict.fromkeys([*old_added, *tags])
                                if t not in stale and (t in old_added or t not in kept)]

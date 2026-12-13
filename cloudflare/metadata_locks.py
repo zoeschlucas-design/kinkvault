@@ -104,6 +104,14 @@ def apply_metadata_update(coll, eligible, doc, update, skipped=None):
         if studio_was_locked or not coll.update_one(
                 {**eligible, "studio_locked": {"$ne": True}}, {"$set": studio}).matched_count:
             skipped.append("studio")
+    if "tags" in values:
+        guard = {**eligible, "tags": doc.get("tags"), "ai_added_tags": doc.get("ai_added_tags")}
+        if coll.update_one(guard, update).matched_count:
+            return True
+        # A newer edit owns the public tags and their provenance.
+        values.pop("tags")
+        values.pop("ai_added_tags", None)
+        skipped.append("tags")
     return bool(coll.update_one(eligible, update).matched_count)
 
 
