@@ -156,7 +156,7 @@ def metadata_update(result, replace_title, previous=None):
         if isinstance(item, str) and item.strip():
             values[destination] = item.strip()[:limit]
     previous = previous or {}
-    studio = previous.get("studio_watermark") if previous.get("studio_locked") else watermark_studio(result)
+    studio = previous.get("studio_watermark") if previous.get("studio_locked") is True else watermark_studio(result)
     if studio:
         values["studio_watermark"] = studio
         values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
@@ -169,7 +169,7 @@ def metadata_update(result, replace_title, previous=None):
         if base.lower().startswith(studio.lower() + ":"):
             base = base[len(studio)+1:].strip()
         base = normalize_filename_title(base)
-        if base and replace_title and not previous.get("title_locked"):
+        if base and replace_title and previous.get("title_locked") is not True:
             values["title"] = (studio + ": " + base)[:120]
             values["ai_title"] = values["title"][:80]
         desc = str(previous.get("description") or "").strip()
@@ -187,13 +187,13 @@ def metadata_update(result, replace_title, previous=None):
             values["ai_title"] = cleaned
     existing = previous.get("title")
     cleaned_existing = clean_display_title(existing)
-    if not studio and replace_title and not previous.get("title_locked") and cleaned_existing and cleaned_existing != existing:
+    if not studio and replace_title and previous.get("title_locked") is not True and cleaned_existing and cleaned_existing != existing:
         values["title"] = cleaned_existing
     values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
-    if replace_title and not previous.get("title_locked") and "ai_title" in values and not studio and "title" not in values:
+    if replace_title and previous.get("title_locked") is not True and "ai_title" in values and not studio and "title" not in values:
         values["title"] = values["ai_title"]
     if "title" in values:
         values["title"] = clean_display_title(values["title"]) or values["title"]

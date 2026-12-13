@@ -1625,6 +1625,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.media_cache import install_media_cache
 
         install_media_cache(ROOT, OUT)
+        from cloudflare.metadata_locks import install as install_metadata_locks
+
+        install_metadata_locks(ROOT, OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.

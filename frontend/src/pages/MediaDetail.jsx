@@ -11,7 +11,7 @@ import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
 import MediaCard from "../components/MediaCard";
 import MediaCarousel from "../components/MediaCarousel";
-import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
+import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Unlock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -38,6 +38,10 @@ function MediaDetailView({ id, user }) {
   const [eDesc, setEDesc] = useState("");
   const [eTags, setETags] = useState("");
   const [ePeople, setEPeople] = useState([]);
+  const [eStudio, setEStudio] = useState("");
+  const [eTitleLock, setETitleLock] = useState(false);
+  const [eStudioLock, setEStudioLock] = useState(false);
+  const [lockTouched, setLockTouched] = useState({});
   const [saving, setSaving] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
@@ -102,6 +106,10 @@ function MediaDetailView({ id, user }) {
     setEDesc(media.description || "");
     setETags((media.tags || []).join(", "));
     setEPeople(media.tagged_users || []);
+    setEStudio(media.studio || "");
+    setETitleLock(!!media.title_locked);
+    setEStudioLock(!!media.studio_locked);
+    setLockTouched({});
     setEditing(true);
   };
 
@@ -109,8 +117,13 @@ function MediaDetailView({ id, user }) {
     setSaving(true);
     try {
       const { data: ppl } = await api.put(`/media/${id}/people`, { usernames: ePeople.map((p) => p.username) });
-      const { data } = await api.put(`/media/${id}`, { title: eTitle, description: eDesc, tags: eTags });
-      setMedia((m) => ({ ...m, title: data.title, description: data.description, tags: data.tags, tagged_users: ppl.tagged_users }));
+      const body = { title: eTitle, description: eDesc, tags: eTags };
+      if ((eStudio || "").trim() !== (media.studio || "")) body.studio = eStudio;
+      // Only a lock the member actually toggled is sent; an edited title or studio locks itself.
+      if (lockTouched.title) body.title_locked = eTitleLock;
+      if (lockTouched.studio) body.studio_locked = eStudioLock;
+      const { data } = await api.put(`/media/${id}`, body);
+      setMedia((m) => ({ ...m, title: data.title, description: data.description, tags: data.tags, studio: data.studio, title_locked: data.title_locked, studio_locked: data.studio_locked, tagged_users: ppl.tagged_users }));
       setEditing(false);
       toast.success("Updated");
     } catch (err) {
@@ -278,6 +291,15 @@ function MediaDetailView({ id, user }) {
             <div className="space-y-3 mb-4" data-testid="edit-media-form">
               <input data-testid="edit-title-input" value={eTitle} onChange={(e) => setETitle(e.target.value)} placeholder="Title" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-heading uppercase text-xl px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
               <MentionInput as="textarea" data-testid="edit-desc-input" value={eDesc} onChange={setEDesc} placeholder="Description" rows={3} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
+              <input data-testid="edit-studio-input" value={eStudio} onChange={(e) => setEStudio(e.target.value)} placeholder="Studio (optional)" maxLength={60} className="w-full bg-[#141414] border border-[#1C1C1F] text-white text-base sm:text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
+              <div className="grid grid-cols-2 gap-2" data-testid="edit-locks">
+                {[["title", "Title", eTitleLock, setETitleLock], ["studio", "Studio", eStudioLock, setEStudioLock]].map(([key, label, on, set]) => (
+                  <button key={key} type="button" aria-pressed={on} data-testid={`edit-lock-${key}`} onClick={() => { set(!on); setLockTouched((t) => ({ ...t, [key]: true })); }} className={`flex items-center justify-center gap-2 min-h-[44px] border rounded-xl font-heading uppercase tracking-widest text-xs px-3 transition-colors ${on ? "border-[#0066FF] text-white bg-[#0066FF]/15" : "border-[#1C1C1F] text-[#A1A1AA]"}`}>
+                    {on ? <Lock size={14} /> : <Unlock size={14} />} {label} {on ? "locked" : "unlocked"}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[#52525B] text-xs">Editing the title or studio locks it automatically, so AI tagging never overwrites it. Unlock it to let AI update it again.</p>
               <PeoplePicker value={ePeople} onChange={setEPeople} testid="edit-people" />
               <input data-testid="edit-tags-input" value={eTags} onChange={(e) => setETags(e.target.value)} placeholder="Tags, comma separated" className="w-full bg-[#141414] border border-[#1C1C1F] text-white font-mono text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
               <div className="flex gap-2">
@@ -293,6 +315,8 @@ function MediaDetailView({ id, user }) {
               )}
             </div>
           )}
+
+          {!editing && media.studio && <p data-testid="detail-studio" className="flex items-center gap-1.5 text-[#A1A1AA] text-xs font-mono uppercase tracking-wider mb-3">{media.studio}{media.studio_locked && <Lock size={11} aria-label="Studio locked" />}</p>}
 
           <Link to={`/u/${media.author_username}`} className="flex items-center gap-3 mb-4 group bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-3">
             <span className="relative shrink-0">
