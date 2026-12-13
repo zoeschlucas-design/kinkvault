@@ -128,9 +128,6 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
     conf = _job_settings(sync)
     job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1, "est_cost_usd": 1, "cost_cap_override": 1}) or {}
     kind = job.get("kind", "")
-    if kind == "ai-retag":
-        # Apply the conservative pace to previously queued jobs as well.
-        max_workers, pace_seconds = 1, max(2.0, pace_seconds)
     max_workers = max(1, min(int(max_workers or 1), conf["max_concurrent_items"]))
     limit = job_reliability.attempt_limit(conf["max_attempts"], auto_retry)
     lock = threading.Lock()

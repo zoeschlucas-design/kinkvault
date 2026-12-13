@@ -905,3 +905,9 @@ New Batch Backfill runs request four workers with zero fixed delay on the first 
 Owner reported freezes after 65fa861. A bounded public probe returned HTTP 200 for health and homepage in 0.35 s and 0.14 s. The symptom was not reproduced from the unsigned public probes. The Cloudflare repository build overlapped GitHub provisioning and reported APPLICATION_NOT_FOUND during its AI container rollout, but the GitHub rollout updated all three applications and a later independent health check served the correct revision. Causality for the freezes is unverified.
 
 Mitigation restores the previous sequential two-second pacing for ai-retag jobs, including queued jobs when claimed or resumed by the new image. Cover reuse, uncapped admin opt-in and durable paid-item safeguards remain. No job submitted or reset. Generated backend compilation and 33 tests passed. Deployment pending.
+
+- Mitigation 62cc0a1 deployed in workflow 49161403127. Startup audit 49161403108 and production health checks passed. Independent public health served 62cc0a1 with ok=true. A generated runner smoke test verified that saved four-worker jobs restore one worker and a two-second pace on execution. Signed-in freeze recovery and the underlying cause remain unverified.
+
+## Faster Batch Backfill restored (Dec 13)
+
+The owner requested restoring the previous behavior after the site recovered. Restored the exact application and workflow files from 65fa861, including four workers on the first pass with zero fixed delay, existing cover reuse, resource checks, retry backoff and the admin spending-cap opt-out. Existing jobs use saved parameters. No paid batch was submitted. Deployment verification pending.

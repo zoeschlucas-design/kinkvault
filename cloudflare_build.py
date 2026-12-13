@@ -1651,11 +1651,11 @@ exec npx wrangler deploy --keep-vars --message "$message"
             '        raise HTTPException(status_code=403, detail="Admin access required for uncapped backfill")')
         replace_once(backend,
             '    job_id = _create_backfill_job("ai-retag", total, "sequential")',
-            '    job_id = _create_backfill_job("ai-retag", total, "sequential")\n'
+            '    job_id = _create_backfill_job("ai-retag", total, "fast")\n'
             '    if uncapped:\n'
             '        await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cost_cap_override": 0}})')
         replace_once(backend, "args=(job_id, q, _ai_retag_worker, limit, 1, 2.0, True)",
-            "args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 1, 2.0, True)")
+            "args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 4, 0.0, True)")
         admin = OUT / "frontend/src/pages/Admin.jsx"
         replace_once(admin, "<Content />", "<Content isAdmin={isAdmin} />")
         replace_once(admin, "function Content()", "function Content({ isAdmin })")
