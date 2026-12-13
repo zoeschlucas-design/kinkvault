@@ -6,10 +6,12 @@ import { Loader2, Film, ArrowLeft } from "lucide-react";
 
 const PAGE = 60;
 const SORTS = [["recent", "Newest"], ["popular", "Popular"], ["oldest", "Oldest"]];
+const KINDS = [["all", "All"], ["photo", "Photos"], ["video", "Videos"]];
 
 export default function StudioPage() {
   const { slug } = useParams();
   const [sort, setSort] = useState("recent");
+  const [kind, setKind] = useState("all");
   const [studio, setStudio] = useState(null);
   const [items, setItems] = useState([]);
   const [state, setState] = useState("loading");
@@ -20,7 +22,7 @@ export default function StudioPage() {
     let live = true;
     setState("loading");
     setItems([]);
-    api.get("/studios/" + encodeURIComponent(slug), { params: { sort, limit: PAGE, skip: 0 } })
+    api.get("/studios/" + encodeURIComponent(slug), { params: { sort, media_type: kind, limit: PAGE, skip: 0 } })
       .then(({ data }) => {
         if (!live) return;
         setStudio(data.studio); setItems(data.items || []); setHasMore(!!data.has_more); setState("ready");
@@ -28,11 +30,11 @@ export default function StudioPage() {
       })
       .catch((e) => { if (live) setState(e?.response?.status === 404 ? "missing" : "error"); });
     return () => { live = false; };
-  }, [slug, sort]);
+  }, [slug, sort, kind]);
 
   const loadMore = () => {
     setMore(true);
-    api.get("/studios/" + encodeURIComponent(slug), { params: { sort, limit: PAGE, skip: items.length } })
+    api.get("/studios/" + encodeURIComponent(slug), { params: { sort, media_type: kind, skip: items.length, limit: PAGE } })
       .then(({ data }) => {
         const seen = new Set(items.map((i) => i.id));
         setItems((cur) => cur.concat((data.items || []).filter((i) => !seen.has(i.id))));
@@ -67,18 +69,27 @@ export default function StudioPage() {
           <p className="text-[#D4D4D8] text-sm mt-1">{studio.count} public post{studio.count === 1 ? "" : "s"}</p>
         </div>
       </div>
-      <div className="flex gap-1.5 mb-4" role="group" aria-label="Sort posts">
+      <div className="flex flex-wrap items-center gap-1.5 mb-4">
+      <div className="flex gap-1.5" role="group" aria-label="Show photos or videos">
+        {KINDS.map(([key, label]) => (
+          <button key={key} type="button" onClick={() => setKind(key)} aria-pressed={kind === key} data-testid={"studio-kind-" + key}
+            className={"h-11 px-3.5 rounded-xl text-xs font-mono uppercase tracking-wider border transition-colors " + (kind === key ? "bg-white border-white text-black" : "bg-[#141414]/80 border-[#1C1C1F] text-[#A1A1AA] hover:text-white")}>{label}</button>
+        ))}
+      </div>
+      <span className="hidden sm:block w-px h-6 bg-[#27272A] mx-1" aria-hidden="true" />
+      <div className="flex gap-1.5" role="group" aria-label="Sort posts">
         {SORTS.map(([key, label]) => (
           <button key={key} type="button" onClick={() => setSort(key)} aria-pressed={sort === key}
             className={"h-11 px-3.5 rounded-xl text-xs font-mono uppercase tracking-wider border transition-colors " + (sort === key ? "bg-[#0066FF] border-[#0066FF] text-white" : "bg-[#141414]/80 border-[#1C1C1F] text-[#A1A1AA] hover:text-white")}>{label}</button>
         ))}
+      </div>
       </div>
       {items.length ? (
         <div className="columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3" data-testid="studio-grid">
           {items.map((it, i) => <MediaCard key={it.id} item={it} index={i} />)}
         </div>
       ) : (
-        <div className="border border-dashed border-[#1C1C1F] rounded-2xl py-20 text-center text-[#52525B] font-mono text-xs uppercase tracking-widest">No public posts yet</div>
+        <div className="border border-dashed border-[#1C1C1F] rounded-2xl py-20 text-center text-[#52525B] font-mono text-xs uppercase tracking-widest">{kind === "photo" ? "No public photos in this studio" : kind === "video" ? "No public videos in this studio" : "No public posts yet"}</div>
       )}
       {hasMore && (
         <div className="flex justify-center mt-6">

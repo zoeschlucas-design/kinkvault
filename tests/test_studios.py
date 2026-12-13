@@ -48,6 +48,24 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(sd.studio_key(None), "")
         self.assertEqual(sd.studio_key(5), "")
 
+    def test_domain_decoration_is_stripped(self):
+        for raw, want in [("StraightUpGuys.com", "StraightUpGuys"), ("www.ruscapturedboys.com", "ruscapturedboys"),
+                          ("https://www.Boyztube.net/", "Boyztube"), ("Studio.TV", "Studio"), ("Studio.xxx", "Studio"),
+                          ("STRAIGHTMENTROUBLE.COM", "STRAIGHTMENTROUBLE"), ("BoundGuys . com", "BoundGuys"),
+                          ("Straight Men In Trouble", "Straight Men In Trouble"), (".com", ".com")]:
+            self.assertEqual(sd.clean_studio_name(raw), want, raw)
+        for raw in ("StraightUpGuys.com", "StraightUpGuys", "straightupguys-com", "straightupguyscom", "WWW.StraightUpGuys.com"):
+            self.assertEqual(sd.studio_key(raw), "straightupguys", raw)
+        self.assertEqual(sd.studio_key("www.ruscapturedboys.com"), "ruscapturedboys")
+        self.assertEqual(sd.studio_key("KE"), "ke")
+
+    def test_straightupguys_spellings_merge_into_one_studio(self):
+        rows = [{"_id": "StraightUpGuys.com", "n": 2642, "latest": "2026-02", "cover": 1},
+                {"_id": "StraightUpGuys", "n": 25, "latest": "2026-03", "cover": 2}]
+        out = sd.merge_groups(rows)
+        self.assertEqual(len(out), 1)
+        self.assertEqual((out[0]["slug"], out[0]["name"], out[0]["count"]), ("straightupguys", "StraightUpGuys", 2667))
+
     def test_merge_names_by_most_used_spelling_and_sums(self):
         rows = [{"_id": "FratX", "n": 1, "latest": "2026-01-01", "cover": 1},
                 {"_id": "Frat X", "n": 3, "latest": "2026-03-01", "cover": 2},
@@ -145,6 +163,9 @@ class AsyncColl:
     async def distinct(self, key, q=None):
         return self.coll.distinct(key, q or {})
 
+    async def count_documents(self, q, *a, **k):
+        return self.coll.count_documents(q)
+
 
 class Privacy:
     blocked = set()
@@ -238,6 +259,19 @@ class BuiltRouteTests(unittest.TestCase):
             self.assertEqual(ids, [str(self.rows[i]["_id"]) for i in (3, 2, 1, 0)])
             self.assertFalse(out["has_more"])
 
+    def test_domain_suffix_spellings_merge_and_old_slugs_resolve(self):
+        self.coll.insert_many([doc("StraightUpGuys.com", 20), doc("StraightUpGuys.com", 21, is_private=True),
+                               doc("StraightUpGuys", 22), doc("www.ruscapturedboys.com", 23)])
+        by = {s["slug"]: s for s in self.call("list_studios", None)["studios"]}
+        self.assertEqual((by["straightupguys"]["name"], by["straightupguys"]["count"]), ("StraightUpGuys", 2))
+        self.assertIn("ruscapturedboys", by)
+        self.assertNotIn("straightupguyscom", by)
+        self.assertFalse(any("." in s["name"] or s["name"].lower().startswith("www") for s in by.values()))
+        for slug in ("straightupguys", "straightupguys-com", "straightupguyscom", "StraightUpGuys.com"):
+            out = self.call("get_studio", slug, None)
+            self.assertEqual(out["studio"]["slug"], "straightupguys", slug)
+            self.assertEqual(len(out["items"]), 2)
+
     def test_detail_paging_and_sort(self):
         out = self.call("get_studio", "fratx", None, limit=2)
         self.assertEqual(len(out["items"]), 2)
@@ -245,6 +279,22 @@ class BuiltRouteTests(unittest.TestCase):
         out = self.call("get_studio", "fratx", None, sort="oldest", limit=2, skip=2)
         self.assertEqual([i["id"] for i in out["items"]], [str(self.rows[i]["_id"]) for i in (2, 3)])
         self.assertFalse(out["has_more"])
+
+    def test_media_type_filter_photos_videos_all(self):
+        self.coll.insert_many([doc("FratX", 30, media_type="video"), doc("Frat X", 31, media_type="video"),
+                               doc("FratX", 32, media_type="video", is_private=True)])
+        every = self.call("get_studio", "fratx", None)
+        self.assertEqual((every["media_type"], every["filtered_total"], every["total"]), ("all", 6, 6))
+        photos = self.call("get_studio", "fratx", None, media_type="photo")
+        self.assertEqual((photos["media_type"], photos["filtered_total"], photos["total"]), ("image", 4, 6))
+        self.assertEqual(len(photos["items"]), 4)
+        videos = self.call("get_studio", "fratx", None, media_type="video")
+        self.assertEqual((videos["media_type"], videos["filtered_total"]), ("video", 2))
+        self.assertEqual(len(videos["items"]), 2)
+        self.assertEqual(self.call("get_studio", "fratx", None, type="videos")["filtered_total"], 2)
+        self.assertTrue(self.call("get_studio", "fratx", None, media_type="video", limit=1)["has_more"])
+        self.assertFalse(self.call("get_studio", "fratx", None, media_type="video", limit=1, skip=1)["has_more"])
+        self.assertFalse(videos["has_more"])
 
     def test_private_only_and_unknown_studios_are_404(self):
         for slug in ("secretco", "goneco", "hidco", "nope", "!!!", ""):

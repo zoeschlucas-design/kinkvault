@@ -16,8 +16,29 @@ PUBLIC = {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"
 MAX_GROUPS = 5000
 
 
+# Domain decoration on studio watermarks (owner request Dec 13: "remove the .com and stuff").
+TLD = r"(?:com|net|org|tv|xxx|club|live|info|biz|online|site)"
+_SCHEME_RX = re.compile(r"^\s*(?:https?://)?\s*(?:www\s*\.\s*)+", re.I)
+_TLD_RX = re.compile(r"(?:\s*\.\s*" + TLD + r")+(?:\s*/.*)?\s*$", re.I)
+
+
+def clean_studio_name(name):
+    """Drop a leading http(s):// or www. and trailing domain suffixes such as .com or .tv."""
+    if not isinstance(name, str):
+        return ""
+    out = _TLD_RX.sub("", _SCHEME_RX.sub("", name.strip())).strip(" .-_/")
+    return out or name.strip()
+
+
 def studio_key(name):
-    return re.sub(r"[^a-z0-9]", "", name.lower()) if isinstance(name, str) else ""
+    """Canonical slug. Accepts stored names and URL slugs alike ("StraightUpGuys.com",
+    "straightupguys-com", "www-ruscapturedboys-com"), so old links keep working."""
+    if not isinstance(name, str):
+        return ""
+    key = re.sub(r"[^a-z0-9]", "", clean_studio_name(name).lower())
+    key = re.sub(r"^(?:www)+(?=[a-z0-9]{2})", "", key)
+    stripped = re.sub(TLD + r"$", "", key)
+    return stripped if len(stripped) >= 3 else key
 
 
 def public_match():
@@ -39,7 +60,7 @@ def merge_groups(rows):
     """Fold per-spelling groups into one studio per slug. The most used spelling names it."""
     out = {}
     for r in rows:
-        name = r.get("_id")
+        name = clean_studio_name(r.get("_id"))
         key = studio_key(name)
         if not key or not (name or "").strip():
             continue
@@ -81,6 +102,12 @@ def clamp(limit, skip, top):
     except (TypeError, ValueError):
         limit, skip = top, 0
     return max(1, min(limit, top)), max(0, skip)
+
+
+def media_kind(value):
+    """'photo(s)'/'image(s)' -> 'image', 'video(s)' -> 'video', anything else -> None (all)."""
+    v = value.strip().lower() if isinstance(value, str) else ""
+    return "image" if v in ("photo", "photos", "image", "images") else "video" if v in ("video", "videos") else None
 
 
 ITEM_SORTS = {"popular": [("likes_count", -1), ("created_at", -1), ("_id", -1)],
@@ -125,7 +152,7 @@ async def list_studios(request: Request, q: Optional[str] = None, sort: str = "p
 
 
 @api_router.get("/studios/{slug}")
-async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0):
+async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0, media_type: Optional[str] = None, type: Optional[str] = None):
     """One studio and its public posts, newest first by default."""
     key = studio_directory.studio_key(slug)
     if not key:
@@ -136,10 +163,16 @@ async def get_studio(slug: str, request: Request, sort: str = "recent", limit: i
         raise HTTPException(status_code=404, detail="Studio not found")
     variants = await db.media.distinct("studio_watermark", match)
     query = {**match, "studio_watermark": {"$in": [v for v in variants if studio_directory.studio_key(v) == key]}}
+    # Photos/videos filter (owner request Dec 13). Documents store media_type "image" or "video".
+    kind = studio_directory.media_kind(media_type if media_type is not None else type)
+    if kind:
+        query["media_type"] = kind
+    total = await db.media.count_documents(query) if kind else studio["count"]
     limit, skip = studio_directory.clamp(limit, skip, 100)
     items = await db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT)).skip(skip).limit(limit).to_list(limit)
     return {"studio": studio_directory.card(studio), "items": await _attach_liked(items, cu),
-            "has_more": skip + len(items) < studio["count"]}
+            "media_type": kind or "all", "total": studio["count"], "filtered_total": total,
+            "has_more": skip + len(items) < total}
 # studios routes end
 '''
 

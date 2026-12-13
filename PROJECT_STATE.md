@@ -1,5 +1,14 @@
 # KinkVault — project state
 
+## Studio name cleanup and photo/video filter (Dec 13)
+
+Owner requests: "It should remove the .com and stuff from the studio collection names" and "should be able to sort via photos and videos in each studio collection".
+
+- cloudflare/studio_directory.py: clean_studio_name drops a leading http(s):// or www. and trailing .com/.net/.org/.tv/.xxx/.club/.live/.info/.biz/.online/.site; studio_key applies the same to slugs, so /api/studios/straightupguys, straightupguys-com and straightupguyscom all open one studio. Short endings (.io, .co, .me, .us, .uk, .to, .gg) are not stripped because names like "Bound Studio" end in them and production data only had .com and www. Spellings are merged before naming, so StraightUpGuys.com (2,642) + StraightUpGuys (25) become StraightUpGuys, 2,667. Stored MongoDB values are unchanged; ai_metadata.py untouched.
+- MediaDetail.jsx shows the cleaned studio name and links with the cleaned slug.
+- GET /api/studios/{slug}?media_type=all|photo|image|video (also ?type=) filters a studio's public posts; response adds media_type, total and filtered_total, and has_more uses the filtered count. StudioPage.jsx adds All / Photos / Videos pills next to the sort buttons.
+- Tests: tests/test_studios.py gained suffix stripping, the StraightUpGuys merge, old-slug lookups and the photos/videos/all filter. With test_metadata_locks and test_ai_metadata: 57/57 passed. python3 cloudflare_build.py passed.
+
 ## Studios directory and studio pages (Dec 13)
 
 Owner request (the reason studio metadata and locks were built): a Studios page. Studios come from studio_watermark on MongoDB media documents (AI watermark reading or a manual edit); D1 untouched, no new infrastructure.
