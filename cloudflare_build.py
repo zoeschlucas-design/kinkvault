@@ -1667,6 +1667,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
         replace_once(admin,
             'BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running.',
             'Refresh titles and AI tags across the library and fill missing video covers.')
+        from cloudflare.media_dispatch import install as install_media_dispatch
+        install_media_dispatch(OUT, replace_once)
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
         shutil.copy(ROOT / "cloudflare" / "studio_admin.py", OUT / "backend" / "studio_admin.py")

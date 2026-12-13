@@ -5,12 +5,12 @@ from cloudflare import job_reliability as rules
 
 class ProcessorRoutingTests(unittest.TestCase):
     def test_ai_routes(self):
-        for kind in ("data-config", "ai", "ai-retag", "titles", "untitled", "scenes"):
+        for kind in ("data-config", "ai", "ai-retag", "titles", "untitled", "scenes", "media-analysis"):
             with self.subTest(kind=kind):
                 self.assertEqual(rules.processor_role(kind), "ai")
 
     def test_media_routes(self):
-        for kind in ("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan"):
+        for kind in ("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan", "upload-media"):
             with self.subTest(kind=kind):
                 self.assertEqual(rules.processor_role(kind), "media")
 

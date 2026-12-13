@@ -76,7 +76,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     import uuid
     sync = sync_db()
     token = uuid.uuid4().hex
-    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1}) or {}
+    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1, "prepare_media": 1}) or {}
     role = job_reliability.processor_role(job.get("kind"))
     if executor != "web" and executor != role:
         return
@@ -106,9 +106,15 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
             # Incomplete persistence must not be dispatched or silently duplicated.
             sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"status": "stopped", "paused_reason": "dispatch_persistence_failed"}})
             return
+        if job.get("prepare_media") is not None:
+            if executor != role or role not in ("ai", "media"):
+                raise RuntimeError("Work-list preparation requires the assigned processor")
+            payload = _prepare_media_items(sync, job_id, token, job["prepare_media"])
+            if not payload:
+                return
         return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
     except Exception:
-        sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {"status": "stopped", "interrupted": True, "paused_reason": "executor_error", "updated_at": datetime.now(timezone.utc)}})
+        sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {"status": "stopped", "interrupted": True, "paused_reason": "media_selection_failed" if job.get("prepare_media") is not None else "executor_error", "updated_at": datetime.now(timezone.utc)}})
         raise
     finally:
         sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
@@ -336,6 +342,12 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
 
 @api_router.post("/admin/backfill-stop/{job_id}")
 async def admin_backfill_stop(job_id: str, staff: dict = Depends(require_staff)):
+    ready = await db.backfill_jobs.update_one({"job_id": job_id, "dispatch_state": "ready",
+        "execution_claim": {"$exists": False}}, {"$set": {
+        "cancel": True, "status": "stopped", "updated_at": datetime.now(timezone.utc)},
+        "$unset": {"dispatch_state": ""}})
+    if ready.matched_count:
+        return {"ok": True, "status": "stopped", "interrupted": False}
     res = await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cancel": True}})
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -369,7 +381,10 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
             j["progress_state"] = diagnostic["stage"]
             j["dispatch_reason"] = diagnostic.get("reason")
     elif j.get("execution_claim") and j.get("status") in ("running", "retrying"):
-        j["progress_state"] = "processing"
+        j["progress_state"] = "preparing" if j.get("prepare_media") is not None else "processing"
+    if j.get("paused_reason") == "media_selection_failed":
+        j["dispatch_reason"] = "AI or Media could not prepare the work list. Resume the same job to retry."
+    j.pop("prepare_media", None)
     for k in ("created_at", "updated_at", "interrupted_at"):
         if isinstance(j.get(k), datetime):
             j[k] = j[k].isoformat()
@@ -842,10 +857,12 @@ def _processor_take(role, accepted=None):
         worker = _job_worker(job.get("worker"))
         if not worker or job_reliability.processor_role(job.get("kind")) != role:
             return {"stage": "failed", "reason": "Queued job worker or processor mapping is invalid."}
-        items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
-        carry = [{**r["item"], "_attempts": r.get("attempts", 0)} for r in sync.backfill_job_items.find(
-            {"job_id": job["job_id"], "status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}})]
-    if not items and not carry:
+        items, carry = [], []
+        if job.get("prepare_media") is None:
+            items = [r["item"] for r in sync.backfill_job_items.find({"job_id": job["job_id"], "status": "pending"})]
+            carry = [{**r["item"], "_attempts": r.get("attempts", 0)} for r in sync.backfill_job_items.find(
+                {"job_id": job["job_id"], "status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}})]
+    if not items and not carry and job.get("prepare_media") is None:
         return {"stage": "failed", "reason": "Queued job has no pending durable items. Inspect its job records."}
     params = job.get("params") or {}
     _run_backfill(job["job_id"], items, worker, params.get("workers", 1),
@@ -911,6 +928,16 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
             return 409, "This job is still winding down."
     if not job.get("resumable") or not _job_worker(job.get("worker")):
         return 409, "This job cannot be resumed. Start it again from its own button; finished items are skipped."
+    if job.get("prepare_media") is not None:
+        changed = sync.backfill_jobs.update_one({"job_id": job_id, "status": "stopped",
+            "execution_claim": {"$exists": False}, "prepare_media": {"$exists": True}}, {
+            "$set": {"status": "running", "dispatch_state": "ready", "target_processor": job["target_processor"],
+                     "updated_at": datetime.now(timezone.utc)},
+            "$unset": {"cancel": "", "interrupted": "", "paused_reason": ""}})
+        if not changed.modified_count:
+            return 409, "Job state changed; refresh before resuming."
+        _notify_processor(job["target_processor"])
+        return 200, None
     pending = [r["item"] for r in sync.backfill_job_items.find({"job_id": job_id, "status": "pending"})]
     carry = []
     for r in sync.backfill_job_items.find({"job_id": job_id, "status": "failed", "dead": {"$ne": True}, "permanent": {"$ne": True}}):
@@ -1222,7 +1249,8 @@ def _kri_ksi_pace(sync):
 
 def _notify_processor(role):
     import os, requests
-    if role not in ('ai', 'media') or os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':
+    executor = os.environ.get('KV_PROCESSOR_ROLE', 'web')
+    if role not in ('ai', 'media') or executor not in ('web', 'ai', 'media') or executor == role:
         return
     status = None
     try:

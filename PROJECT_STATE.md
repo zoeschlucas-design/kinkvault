@@ -911,3 +911,11 @@ Mitigation restores the previous sequential two-second pacing for ai-retag jobs,
 ## Faster Batch Backfill restored (Dec 13)
 
 The owner requested restoring the previous behavior after the site recovered. Restored the exact application and workflow files from 65fa861, including four workers on the first pass with zero fixed delay, existing cover reuse, resource checks, retry backoff and the admin spending-cap opt-out. Existing jobs use saved parameters. No paid batch was submitted. Deployment verification pending.
+
+- Restored release 7bce798 passed deployment workflow 49165476556 and startup audit 49165476699, including the exact live revision and health checks. Only documentation differs from 65fa861. Live paid throughput was not tested.
+
+## AI and Media workload split (Dec 13)
+
+The owner’s CPU sample showed FFmpeg at 95.9% of a logical core on Main and Uvicorn at 4%. The sample lacked a task identifier. Main now authorizes AI Data Config and Batch Backfill and persists a small dispatch record. The AI processor claims the same job ID before querying MongoDB and persisting its work list. Interrupted selection can retry under the existing claim rules without replaying paid items. The Media processor receives a separate missing-cover job, plus upload and import postprocessing for compression, transcoding and covers. Finished Media upload work hands analysis to AI with a stable dispatch ID. Single-post AI Data Config queues cover generation and inference on their respective processors. The Main replica change remains on hold. Legacy queued manifests and separate admin tools such as manual compression and video upscaling retain their existing paths.
+
+Generated backend compilation, 33 Python and six Worker regression checks passed. Disposable MongoDB verified queue persistence, duplicate claim handling, cover selection, and upload-to-analysis handoff with stub workers. No paid job, production upload or capacity change was initiated. Deployment verification pending.

@@ -19,7 +19,7 @@ NON_RETRY_ATTEMPTS = 3       # jobs that never asked for auto-retry give up soon
 
 # Estimated Workers AI spend per item. Everything not listed costs nothing (CPU only).
 ITEM_COST_USD = {"data-config": 0.0004, "ai": 0.0004, "ai-retag": 0.0004, "titles": 0.0004, "untitled": 0.0004,
-                 "scenes": 0.0006}
+                 "scenes": 0.0006, "media-analysis": 0.0004}
 VIDEO_COST_FACTOR = 3
 # One call per item whatever the media type (the scene backfill sends one 4-frame sheet per video).
 FLAT_COST_KINDS = ("scenes",)
@@ -103,7 +103,7 @@ def label(job):
 
 # Explicit allowlists: unknown and self-managed jobs stay on the website.
 AI_PROCESSOR_KINDS = frozenset(ITEM_COST_USD)
-MEDIA_PROCESSOR_KINDS = frozenset(("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan"))
+MEDIA_PROCESSOR_KINDS = frozenset(("upload-media", "thumb", "thumbs", "thumbnails", "dupehash", "pixelscan"))
 
 
 def processor_role(kind):
