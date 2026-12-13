@@ -814,3 +814,5 @@ RapidSeedbox follow-up: c8334e7c raises file/folder caps to 10,000; 769868b0 add
 WMV discovery: owner screenshot confirmed .wmv files excluded by RapidSeedbox VIDEO allowlist. 5787d9e6 adds WMV; existing backend MIME and NEEDS_TRANSCODE_EXTS already cover WMV. Added case-insensitive extension regression test. Actual private listing, conversion and deployment unverified.
 
 Nested import follow-up: 732226cb accepts direct-child HTTPS links in relative, root-relative and same-origin absolute forms, preserves decoded paths and rejects outside-folder/origin links. a826e5ea adds three-level mixed-link regression including encoded spaces and WMV. Existing traversal and 10k caps retained; private tree not inspected, CI/deployment unverified. Large synchronous scans may still time out.
+
+Studio Intelligence foundation 2f1ded7b: metadata_update adds studio_key and normalized studio tag, cleans filename markers when title replacement allowed, respects optional title_locked/studio_locked. Added regression tests; not run yet. Lock UI/write integration, bulk migration, studio directory/detail/follow/admin and deployment remain outstanding.
