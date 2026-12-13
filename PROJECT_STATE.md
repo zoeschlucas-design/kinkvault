@@ -897,3 +897,11 @@ The earlier source-only commit 3d783c2 appended timestamps to explicit frame-cou
 ## Faster Batch Backfill (Dec 13)
 
 New Batch Backfill runs request four workers with zero fixed delay on the first pass. The existing Items at once setting and resource admission still bound concurrency, and retries retain sequential pacing and backoff. Existing video covers are reused. For items that lacked a cover when queued, a fresh lookup prevents rebuilding a cover that appeared before a retry. Admin starts from Content explicitly opt out of the per-job spending cap, while cost telemetry and moderator defaults remain in effect. Already queued jobs retain their saved pacing. Generated backend compilation, 33 Python tests, six queue checks and a generated route/worker smoke test passed. No paid backfill was started. Deployment verification pending.
+
+- Faster Batch Backfill 65fa861 deployed successfully in workflow 49159135405. Startup audit 49159135421, the exact production revision check, and all 20 HTTP health probes passed. A generated runner smoke test confirmed four concurrent items, the three-item setting, and a one-item limit under simulated resource pressure. No production backfill was submitted and live throughput remains unmeasured.
+
+## Intermittent freeze after faster Batch Backfill (Dec 13)
+
+Owner reported freezes after 65fa861. A bounded public probe returned HTTP 200 for health and homepage in 0.35 s and 0.14 s. The symptom was not reproduced from the unsigned public probes. The Cloudflare repository build overlapped GitHub provisioning and reported APPLICATION_NOT_FOUND during its AI container rollout, but the GitHub rollout updated all three applications and a later independent health check served the correct revision. Causality for the freezes is unverified.
+
+Mitigation restores the previous sequential two-second pacing for ai-retag jobs, including queued jobs when claimed or resumed by the new image. Cover reuse, uncapped admin opt-in and durable paid-item safeguards remain. No job submitted or reset. Generated backend compilation and 33 tests passed. Deployment pending.
