@@ -12,7 +12,7 @@ import InstallPrompt from "./InstallPrompt";
 import "./community.css";
 import {
   Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck,
+  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck, Film,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -94,6 +94,7 @@ function LeftSidebar({ onNavigate }) {
       <NavSection label="Library" />
       <SidebarItem to="/archive" icon={ArchiveIcon} label="Browse media" testid="sidebar-archive" onClick={onNavigate} />
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" onClick={onNavigate} />
+      <SidebarItem to="/studios" icon={Film} label="Studios" testid="sidebar-studios" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" onClick={onNavigate} />
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" onClick={onNavigate} />}

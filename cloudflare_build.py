@@ -1079,6 +1079,9 @@ def prepare(mongo_only=False):
         "frontend/src/pages/ForYou.jsx",
         "frontend/src/pages/AiSearch.jsx",
         "frontend/src/pages/ConceptPage.jsx",
+        # Studios directory and studio pages; routes are added by cloudflare/studio_directory.py.
+        "frontend/src/pages/Studios.jsx",
+        "frontend/src/pages/StudioPage.jsx",
         # Blue Vault phase 2: older pages whose archive copy matched the repo.
         "frontend/src/components/AnnouncementBar.jsx",
         "frontend/src/components/ConnectionGuard.jsx",
@@ -1628,6 +1631,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.metadata_locks import install as install_metadata_locks
 
         install_metadata_locks(ROOT, OUT)
+        from cloudflare.studio_directory import install as install_studio_directory
+
+        install_studio_directory(ROOT, OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.

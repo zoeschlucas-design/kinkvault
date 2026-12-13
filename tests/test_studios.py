@@ -1,0 +1,263 @@
+"""Studios directory and studio pages: aggregation, slug lookup, privacy and built routes."""
+import asyncio
+import pathlib
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from bson import ObjectId
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from cloudflare import studio_directory as sd  # noqa: E402
+
+try:
+    import mongomock
+except ImportError:  # pragma: no cover
+    mongomock = None
+
+BUILT = ROOT / ".cloud-native" / "backend" / "server.py"
+APP = ROOT / ".cloud-native" / "frontend" / "src" / "App.js"
+T0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def doc(studio=None, n=0, **kw):
+    d = {"_id": ObjectId(), "title": "t", "author_id": "a1", "media_type": "image", "thumb_path": "x.jpg",
+         "created_at": (T0 + timedelta(hours=n)).isoformat(), "likes_count": n}
+    if studio is not None:
+        d["studio_watermark"] = studio
+    d.update(kw)
+    return d
+
+
+def seed(coll):
+    rows = [doc("FratX", 1), doc("Frat X", 2), doc("fratx", 3), doc("Frat X", 4),
+            doc("Bound Studio", 5), doc("Bound Studio", 6, author_id="blocked"),
+            doc("FratX", 7, is_private=True), doc("FratX", 8, hidden=True), doc("FratX", 9, is_deleted=True),
+            doc("Secret Co", 10, is_private=True), doc("Gone Co", 11, is_deleted=True), doc("Hid Co", 12, hidden=True),
+            doc(None, 13), doc("", 14), doc(None, 15, studio_watermark=None), doc("  ", 16), doc("!!!", 17)]
+    coll.insert_many(rows)
+    return rows
+
+
+class HelperTests(unittest.TestCase):
+    def test_slug_normalizes_case_space_and_punctuation(self):
+        self.assertEqual(sd.studio_key("Frat X"), "fratx")
+        self.assertEqual(sd.studio_key("  FRAT-x! "), "fratx")
+        self.assertEqual(sd.studio_key(None), "")
+        self.assertEqual(sd.studio_key(5), "")
+
+    def test_merge_names_by_most_used_spelling_and_sums(self):
+        rows = [{"_id": "FratX", "n": 1, "latest": "2026-01-01", "cover": 1},
+                {"_id": "Frat X", "n": 3, "latest": "2026-03-01", "cover": 2},
+                {"_id": None, "n": 4}, {"_id": "", "n": 2}, {"_id": "***", "n": 2}]
+        out = sd.merge_groups(rows)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["name"], "Frat X")
+        self.assertEqual(out[0]["count"], 4)
+        self.assertEqual(out[0]["cover_id"], 2)
+
+    def test_search_and_sorts(self):
+        s = [{"slug": "a", "name": "Alpha", "count": 1, "latest": "2026-02"},
+             {"slug": "bravo", "name": "Bravo", "count": 5, "latest": "2026-01"}]
+        self.assertEqual([x["slug"] for x in sd.search_and_sort(s)], ["bravo", "a"])
+        self.assertEqual([x["slug"] for x in sd.search_and_sort(s, sort="name")], ["a", "bravo"])
+        self.assertEqual([x["slug"] for x in sd.search_and_sort(s, sort="recent")], ["a", "bravo"])
+        self.assertEqual([x["slug"] for x in sd.search_and_sort(s, q="BRA")], ["bravo"])
+        self.assertEqual(sd.search_and_sort(s, q="zzz"), [])
+
+    def test_clamp(self):
+        self.assertEqual(sd.clamp(9999, -5, 500), (500, 0))
+        self.assertEqual(sd.clamp("x", 1, 100), (100, 0))
+        self.assertEqual(sd.clamp(0, 3, 100), (1, 3))
+
+    def test_public_match_excludes_private_hidden_deleted(self):
+        m = sd.public_match()
+        for f in ("is_private", "hidden", "is_deleted"):
+            self.assertEqual(m[f], {"$ne": True})
+
+
+@unittest.skipIf(mongomock is None, "mongomock not installed")
+class AggregationTests(unittest.TestCase):
+    def setUp(self):
+        self.coll = mongomock.MongoClient().db.media
+        self.rows = seed(self.coll)
+
+    def studios(self):
+        return {s["slug"]: s for s in sd.merge_groups(list(self.coll.aggregate(sd.directory_pipeline(sd.public_match()))))}
+
+    def test_counts_only_public_posts_and_merges_spellings(self):
+        s = self.studios()
+        self.assertEqual(set(s), {"fratx", "boundstudio"})
+        self.assertEqual(s["fratx"]["count"], 4)
+        self.assertEqual(s["boundstudio"]["count"], 2)
+
+    def test_private_hidden_deleted_never_cover_or_count(self):
+        s = self.studios()
+        private_ids = {r["_id"] for r in self.rows if r.get("is_private") or r.get("hidden") or r.get("is_deleted")}
+        for st in s.values():
+            self.assertNotIn(st["cover_id"], private_ids)
+        self.assertEqual(s["fratx"]["cover_id"], self.rows[3]["_id"])  # newest public FratX post
+
+    def test_legacy_records_without_studio_are_omitted(self):
+        names = [r["_id"] for r in self.coll.aggregate(sd.directory_pipeline(sd.public_match()))]
+        self.assertNotIn(None, names)
+        self.assertNotIn("", names)
+
+
+class FakeHTTPException(Exception):
+    def __init__(self, status_code, detail=None):
+        super().__init__(detail)
+        self.status_code = status_code
+
+
+class Cursor:
+    def __init__(self, cur):
+        self.cur = cur
+
+    def sort(self, spec):
+        self.cur = self.cur.sort(spec)
+        return self
+
+    def skip(self, n):
+        self.cur = self.cur.skip(n)
+        return self
+
+    def limit(self, n):
+        self.cur = self.cur.limit(n)
+        return self
+
+    async def to_list(self, length=None):
+        return list(self.cur)
+
+
+class AsyncColl:
+    def __init__(self, coll):
+        self.coll = coll
+
+    def find(self, q=None, *a, **k):
+        return Cursor(self.coll.find(q or {}))
+
+    def aggregate(self, pipeline, **k):
+        return Cursor(iter(list(self.coll.aggregate(pipeline))))
+
+    async def distinct(self, key, q=None):
+        return self.coll.distinct(key, q or {})
+
+
+class Privacy:
+    blocked = set()
+
+    @staticmethod
+    async def hidden_authors(db, cu):
+        return set(Privacy.blocked)
+
+    @staticmethod
+    async def undiscoverable_authors(db, cu):
+        return set()
+
+    @staticmethod
+    def exclude_authors(query, ids):
+        if ids:
+            query["author_id"] = {"$nin": sorted(ids)}
+        return query
+
+
+@unittest.skipUnless(mongomock is not None, "mongomock missing")
+class BuiltRouteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not BUILT.exists() or "import studio_directory" not in BUILT.read_text(encoding="utf-8"):
+            subprocess.run([sys.executable, "cloudflare_build.py", "--prepare-mongo-only"], cwd=ROOT, check=True,
+                           stdout=subprocess.DEVNULL)
+        src = BUILT.read_text(encoding="utf-8")
+        routes = src[src.index("# studios routes begin"):src.index("# studios routes end")]
+        from typing import Optional
+        cls.ns = {"Optional": Optional, "Request": object, "HTTPException": FakeHTTPException,
+                  "studio_directory": sd, "member_privacy": Privacy,
+                  "api_router": type("R", (), {"get": lambda self, path: (lambda fn: fn)})()}
+
+        async def optional_user(request):
+            return None
+
+        async def attach(items, cu):
+            return [{"id": str(m["_id"]), "studio": m.get("studio_watermark")} for m in items]
+        cls.ns.update(optional_user=optional_user, _attach_liked=attach,
+                      serialize_media=lambda m: {"id": str(m["_id"]), "thumb_url": m.get("thumb_path"), "url": "u",
+                                                 "media_type": m.get("media_type")})
+        exec(routes, cls.ns)
+
+    def setUp(self):
+        self.coll = mongomock.MongoClient().db.media
+        self.rows = seed(self.coll)
+        self.ns["db"] = type("DB", (), {"media": AsyncColl(self.coll)})()
+        Privacy.blocked = set()
+
+    def call(self, name, *a, **k):
+        return asyncio.run(self.ns[name](*a, **k))
+
+    def test_routes_are_registered_in_built_server_and_app(self):
+        src = BUILT.read_text(encoding="utf-8")
+        self.assertIn('@api_router.get("/studios")', src)
+        self.assertIn('@api_router.get("/studios/{slug}")', src)
+        app = APP.read_text(encoding="utf-8")
+        self.assertIn('path="/studios"', app)
+        self.assertIn('path="/studios/:slug"', app)
+        for page in sd.PAGES:
+            self.assertTrue((ROOT / ".cloud-native" / page).is_file(), page)
+
+    def test_directory_counts_covers_and_privacy(self):
+        out = self.call("list_studios", None)
+        self.assertEqual(out["total"], 2)
+        by = {s["slug"]: s for s in out["studios"]}
+        self.assertEqual(by["fratx"]["count"], 4)
+        self.assertEqual(by["fratx"]["cover"]["id"], str(self.rows[3]["_id"]))
+        flat = repr(out)
+        for name in ("Secret Co", "Gone Co", "Hid Co"):
+            self.assertNotIn(name, flat)
+
+    def test_directory_respects_hidden_authors(self):
+        Privacy.blocked = {"blocked"}
+        by = {s["slug"]: s for s in self.call("list_studios", None)["studios"]}
+        self.assertEqual(by["boundstudio"]["count"], 1)
+
+    def test_directory_search_sort_and_paging(self):
+        self.assertEqual([s["slug"] for s in self.call("list_studios", None, q="bound")["studios"]], ["boundstudio"])
+        self.assertEqual([s["slug"] for s in self.call("list_studios", None, sort="name")["studios"]], ["boundstudio", "fratx"])
+        page = self.call("list_studios", None, limit=1, skip=1)
+        self.assertEqual(page["total"], 2)
+        self.assertEqual(len(page["studios"]), 1)
+
+    def test_detail_lookup_by_any_spelling_lists_only_public_posts(self):
+        for slug in ("fratx", "FratX", "Frat X", "frat-x"):
+            out = self.call("get_studio", slug, None)
+            self.assertEqual(out["studio"]["slug"], "fratx")
+            self.assertEqual(out["studio"]["count"], 4)
+            ids = [i["id"] for i in out["items"]]
+            self.assertEqual(ids, [str(self.rows[i]["_id"]) for i in (3, 2, 1, 0)])
+            self.assertFalse(out["has_more"])
+
+    def test_detail_paging_and_sort(self):
+        out = self.call("get_studio", "fratx", None, limit=2)
+        self.assertEqual(len(out["items"]), 2)
+        self.assertTrue(out["has_more"])
+        out = self.call("get_studio", "fratx", None, sort="oldest", limit=2, skip=2)
+        self.assertEqual([i["id"] for i in out["items"]], [str(self.rows[i]["_id"]) for i in (2, 3)])
+        self.assertFalse(out["has_more"])
+
+    def test_private_only_and_unknown_studios_are_404(self):
+        for slug in ("secretco", "goneco", "hidco", "nope", "!!!", ""):
+            with self.assertRaises(FakeHTTPException) as e:
+                self.call("get_studio", slug, None)
+            self.assertEqual(e.exception.status_code, 404)
+
+    def test_hidden_author_posts_drop_out_of_detail(self):
+        Privacy.blocked = {"blocked"}
+        out = self.call("get_studio", "boundstudio", None)
+        self.assertEqual(out["studio"]["count"], 1)
+        self.assertEqual(len(out["items"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

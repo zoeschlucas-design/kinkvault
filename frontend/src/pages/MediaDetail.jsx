@@ -316,7 +316,7 @@ function MediaDetailView({ id, user }) {
             </div>
           )}
 
-          {!editing && media.studio && <p data-testid="detail-studio" className="flex items-center gap-1.5 text-[#A1A1AA] text-xs font-mono uppercase tracking-wider mb-3">{media.studio}{media.studio_locked && <Lock size={11} aria-label="Studio locked" />}</p>}
+          {!editing && media.studio && <p data-testid="detail-studio" className="flex items-center gap-1.5 text-[#A1A1AA] text-xs font-mono uppercase tracking-wider mb-3"><Link to={"/studios/" + media.studio.toLowerCase().replace(/[^a-z0-9]/g, "")} data-testid="detail-studio-link" className="inline-flex items-center min-h-[32px] text-[var(--kv-link)] hover:underline underline-offset-2">{media.studio}</Link>{media.studio_locked && <Lock size={11} aria-label="Studio locked" />}</p>}
 
           <Link to={`/u/${media.author_username}`} className="flex items-center gap-3 mb-4 group bg-[#0A0A0A] border border-white/[0.06] rounded-2xl p-3">
             <span className="relative shrink-0">
