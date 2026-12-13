@@ -121,13 +121,28 @@ def watermark_studio(result):
     if raw.lower() in {"none", "unknown", "unclear", "null", "watermark", "no watermark"}:
         return None
     key = re.sub(r"[^a-z0-9]", "", raw.lower())
-    return "FratX" if key in {"fratx", "fratlx", "fratix"} else raw
+    key = re.sub(r"(?:com|net|org)$", "", key) if "." in raw else key
+    aliases = {"fratx": "FratX", "fratlx": "FratX", "fratix": "FratX",
+               "straightmenin trouble".replace(" ", ""): "Straight Men In Trouble",
+               "wwwstraightmenintrouble": "Straight Men In Trouble"}
+    return aliases.get(key, re.sub(r"[ _-]+", " ", raw).strip())
 
 
 def clean_display_title(title):
     if not isinstance(title, str):
         return ""
     return re.sub(r"(?:\.(?:mp4|mov|mkv|avi|webm|wmv|m4v|mpeg|mpg|3gp|flv|ts|mts|m2ts|jpg|jpeg|png|webp|gif|heic|heif|avif|bmp|tiff?|jxl|jfif|svg|apng))+$", "", title.strip(), flags=re.I).rstrip()
+
+
+def normalize_filename_title(title):
+    title = clean_display_title(title)
+    title = re.sub(r"[_]+", " ", title)
+    title = re.sub(r"\b(?:1080p|720p|2160p|480p|fullhd|x264|x265|hevc)\b", "", title, flags=re.I)
+    title = re.sub(r"\s+\d{6,}(?=\s|$)", "", title)
+    title = re.sub(r"\s+(?:final|export|render)$", "", title, flags=re.I)
+    title = re.sub(r"\bpt\s*(\d+)\b", r"Part \1", title, flags=re.I)
+    title = " ".join(title.split()).strip(" -")
+    return title.title() if title.islower() or title.isupper() else title
 
 
 def metadata_update(result, replace_title, previous=None):
@@ -141,9 +156,11 @@ def metadata_update(result, replace_title, previous=None):
         if isinstance(item, str) and item.strip():
             values[destination] = item.strip()[:limit]
     previous = previous or {}
-    studio = watermark_studio(result)
+    studio = previous.get("studio_watermark") if previous.get("studio_locked") else watermark_studio(result)
     if studio:
         values["studio_watermark"] = studio
+        values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
+        tags = list(dict.fromkeys([*tags, studio.lower()]))
         base = str(previous.get("title") or values.get("ai_title") or "").strip()
         base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
@@ -151,7 +168,8 @@ def metadata_update(result, replace_title, previous=None):
             base = base[len(old_studio)+1:].strip()
         if base.lower().startswith(studio.lower() + ":"):
             base = base[len(studio)+1:].strip()
-        if base:
+        base = normalize_filename_title(base)
+        if base and replace_title and not previous.get("title_locked"):
             values["title"] = (studio + ": " + base)[:120]
             values["ai_title"] = values["title"][:80]
         desc = str(previous.get("description") or "").strip()
@@ -169,13 +187,13 @@ def metadata_update(result, replace_title, previous=None):
             values["ai_title"] = cleaned
     existing = previous.get("title")
     cleaned_existing = clean_display_title(existing)
-    if not studio and cleaned_existing and cleaned_existing != existing:
+    if not studio and replace_title and not previous.get("title_locked") and cleaned_existing and cleaned_existing != existing:
         values["title"] = cleaned_existing
     values["ai_tags"] = tags
     category = result.get("category")
     if isinstance(category, str) and category.strip():
         values["category"] = category.strip()[:80]
-    if replace_title and "ai_title" in values and not studio and "title" not in values:
+    if replace_title and not previous.get("title_locked") and "ai_title" in values and not studio and "title" not in values:
         values["title"] = values["ai_title"]
     if "title" in values:
         values["title"] = clean_display_title(values["title"]) or values["title"]
