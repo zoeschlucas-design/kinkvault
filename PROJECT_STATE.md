@@ -941,3 +941,9 @@ Added a studio-only AI processor job to Admin → Content. It checks unassigned 
 ## Filename-only studio titles and admin title unlock (Dec 13)
 
 Detect Studio restores clean filenames as display titles, keeps studio names as separate metadata and tags, and removes a matching old studio prefix from unlocked titles. Explicit filename part markers such as pt1, part2 and (Part3) survive cleanup; unmarked filenames get no part number. Known studios with a saved original filename can restore titles without inference. Active post title locks can be cleared in Admin → Content with an administrator confirmation. The operation only updates title_locked and reports the changed count. It was not executed on production because this session has no authenticated admin access. Generated backend compilation, Python regressions and an admin authorization smoke test passed. Deployment pending.
+
+- Filename-only title release 7cc2843 deployed successfully in workflow 49170398282. Startup audit 49170398120 and exact production revision and health gates passed. The bulk title unlock and paid Detect Studio scan were not started in production.
+
+## Content job progress labels (Dec 13)
+
+Owner screenshot showed Detect Studio queued while the floating panel used the shared AI Data Config label and displayed 0/0. Content now tracks the label of the job it starts or restores, hides item totals until a work list exists, and avoids overlapping status requests. Existing jobs are not modified. Generated frontend wiring verified locally. Deployment pending.

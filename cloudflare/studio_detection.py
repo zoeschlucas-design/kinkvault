@@ -105,8 +105,47 @@ def install(out, replace_once):
                  RUNTIME + '\n@api_router.post("/admin/backfill-retag")\n')
     admin = out / "frontend/src/pages/Admin.jsx"
     replace_once(admin, '"data-config": "data", ai: "data"', '"data-config": "data", "studio-detection": "data", ai: "data"')
-    replace_once(admin, 'pollJob(j.job_id, k, SETTERS[k], RESUME_LABELS[k]);',
-                 'pollJob(j.job_id, k, SETTERS[k], j.kind === "studio-detection" ? "Detect Studio" : RESUME_LABELS[k]);')
+    replace_once(admin, '  const [aiBackfilling, setAiBackfilling] = useState(false);',
+                 '  const [aiBackfilling, setAiBackfilling] = useState(false);\n'
+                 '  const [aiJobLabel, setAiJobLabel] = useState("AI Data Config");')
+    replace_once(admin, '  const RESUME_LABELS = { data: "AI Data Config" };',
+                 '  const RESUME_LABELS = { "data-config": "AI Data Config", "ai-retag": "Batch Backfill", '
+                 '"studio-detection": "Detect Studio", ai: "AI tagging", titles: "Titles", '
+                 'thumbnails: "Thumbnails", untitled: "Name untitled posts", enhance: "Super-resolution" };')
+    replace_once(admin, """      data.forEach((j) => {
+        const k = KIND_MAP[j.kind];
+        if (!k) return;
+        SETTERS[k](true);
+        setJobProgress((p) => ({ ...p, [k]: { jobId: j.job_id, total: 0, processed: 0, failed: 0 } }));
+        pollJob(j.job_id, k, SETTERS[k], RESUME_LABELS[k]);
+      });""",
+                 """      const job = data.find((entry) => KIND_MAP[entry.kind]);
+      if (!job) return;
+      const kind = KIND_MAP[job.kind];
+      const label = RESUME_LABELS[job.kind];
+      setAiJobLabel(label);
+      SETTERS[kind](true);
+      setJobProgress((p) => ({ ...p, [kind]: { jobId: job.job_id, progressState: "queued" } }));
+      pollJob(job.job_id, kind, SETTERS[kind], label);""")
+    replace_once(admin, '    setActive(true);\n    setSkippedItems(',
+                 '    setAiJobLabel(label);\n    setActive(true);\n    setSkippedItems(')
+    replace_once(admin, '    let fails = 0;\n    const iv = setInterval(async () => {\n      try {',
+                 '    let fails = 0;\n    let pending = false;\n    const iv = setInterval(async () => {\n'
+                 '      if (pending) return;\n      pending = true;\n      try {')
+    replace_once(admin, '        if (fails >= 8) { clearInterval(iv); setActive(false); }\n      }',
+                 '        if (fails >= 8) { clearInterval(iv); setActive(false); }\n      } finally {\n'
+                 '        pending = false;\n      }')
+    replace_once(admin, 'prog: jobProgress.data, label: "AI Data Config"', 'prog: jobProgress.data, label: aiJobLabel')
+    replace_once(admin, '  const KIND_LABELS = { data: "AI Data Config" };',
+                 '  const KIND_LABELS = { data: aiJobLabel };')
+    replace_once(admin, '          {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}',
+                 '          {aiBackfilling && aiJobLabel === "AI Data Config" ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}')
+    replace_once(admin, '          {aiBackfilling ? `Processing…${jobProgress.data ? ` (${jobProgress.data.processed}/${jobProgress.data.total})` : ""}` :',
+                 '          {aiBackfilling && aiJobLabel === "AI Data Config" ? "Processing…" :')
+    replace_once(admin, '          {aiBackfilling ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}',
+                 '          {aiBackfilling && aiJobLabel === "Batch Backfill" ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}')
+    replace_once(admin, '                  {p.processed || 0}/{p.total || 0} · {pct}%',
+                 '                  {p.total > 0 ? `${p.processed || 0}/${p.total} · ${pct}%` : null}')
     replace_once(admin, "function Content({ isAdmin }) {",
                  """function Content({ isAdmin }) {
   const [unlockingTitles, setUnlockingTitles] = useState(false);
@@ -130,7 +169,7 @@ def install(out, replace_once):
             if (window.confirm("Check unassigned media for visible studio watermarks and clean filename titles for known studios? Watermark checks use AI credits.")) {
               startJob("/admin/backfill-detect-studios", "data", setAiBackfilling, "Detect Studio", "No eligible media to check");
             }
-          }}>Detect Studio</button>
+          }}>{aiBackfilling && aiJobLabel === "Detect Studio" ? "Detect Studio…" : "Detect Studio"}</button>
         {isAdmin && <button type="button" className="kv-button" disabled={unlockingTitles}
           onClick={unlockAllTitles}>Unlock all titles</button>}
         <AiCostReadout />''')

@@ -76,7 +76,10 @@ jobs:
           assert 'original_filename' in backend
           assert '/admin/backfill-detect-studios' in backend
           assert '/admin/titles/unlock-all' in backend
-          assert 'data-testid="detect-studio-btn"' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          admin_source = open('.cloud-native/frontend/src/pages/Admin.jsx').read()
+          assert 'data-testid="detect-studio-btn"' in admin_source
+          assert 'prog: jobProgress.data, label: aiJobLabel' in admin_source
+          assert 'p.total > 0 ?' in admin_source
           assert 'merge_watermarks(watermarks)' in open('.cloud-native/backend/ai_engine.py').read()
           assert 'install_studio_routes' in backend
           assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()

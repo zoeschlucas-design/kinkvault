@@ -1663,7 +1663,7 @@ exec npx wrangler deploy --keep-vars --message "$message"
             'Re-tag ALL ${aiTotal || ""} files with the current AI model AND rebuild every video cover from a real content frame (skipping title slides)? Runs one file at a time and keeps going until done — safe to leave running.',
             'Refresh titles and AI tags for all ${aiTotal || ""} posts, including previously processed media, and fill missing video covers? Locked titles and manually added tags are kept. This run uses AI credits.${isAdmin ? " No per-job spending cap applies." : ""}')
         replace_once(admin, '"/admin/backfill-retag", "data", setAiBackfilling, "Batch Backfill (re-tag + covers)"',
-            '`/admin/backfill-retag?refresh_metadata=true${isAdmin ? "&uncapped=true" : ""}`, "data", setAiBackfilling, "Batch Backfill (titles, tags and covers)"')
+            '`/admin/backfill-retag?refresh_metadata=true${isAdmin ? "&uncapped=true" : ""}`, "data", setAiBackfilling, "Batch Backfill"')
         replace_once(admin,
             'BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running.',
             'Refresh titles and AI tags across the library and fill missing video covers.')
