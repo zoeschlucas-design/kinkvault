@@ -73,6 +73,7 @@ jobs:
           assert 'def _uploaded_media_worker' in backend
           assert '_queue_media_selection("media-analysis", _ai_worker' in backend
           assert 'run_in_threadpool(_queue_media_selection, "data-config"' in backend
+          assert 'merge_watermarks(watermarks)' in open('.cloud-native/backend/ai_engine.py').read()
           assert 'install_studio_routes' in backend
           assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'MAX_FILES = 10000' in open('.cloud-native/backend/rapidseedbox.py').read()

@@ -116,6 +116,11 @@ def watermark_studio(result):
     if not isinstance(raw, str):
         return None
     raw = raw.strip()
+    # Accept a studio URL only when the entire reading is a recognizable domain.
+    domain = re.fullmatch(r"(?:https?://)?(?:www\.)?([A-Za-z0-9][A-Za-z0-9-]{0,59})\.(?:com|net|org|tv|xxx|club|live|info|biz|online|site)/?",
+                          raw, flags=re.I)
+    if domain:
+        raw = domain.group(1)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .&'_-]{1,59}", raw):
         return None
     if raw.lower() in {"none", "unknown", "unclear", "null", "watermark", "no watermark"}:
@@ -126,6 +131,15 @@ def watermark_studio(result):
                "straightmenin trouble".replace(" ", ""): "Straight Men In Trouble",
                "wwwstraightmenintrouble": "Straight Men In Trouble"}
     return aliases.get(key, re.sub(r"[ _-]+", " ", raw).strip())
+
+
+def merge_watermarks(readings):
+    """Keep consistent readings of a visible mark, including equivalent domains."""
+    names = [name for raw in readings if (name := watermark_studio({"watermark": raw}))]
+    keys = {re.sub(r"[^a-z0-9]", "", name.casefold()) for name in names}
+    if len(keys) != 1:
+        return None
+    return max(names, key=lambda name: (name.count(" "), any(c.islower() for c in name)))
 
 
 def clean_display_title(title):

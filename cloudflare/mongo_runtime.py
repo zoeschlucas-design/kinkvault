@@ -33,8 +33,8 @@ def _build_prompt() -> str:
     cats = ", ".join(CATEGORIES)
     return (
         "Look at the image and respond with ONLY compact minified JSON, no markdown, of the exact shape:\\n"
-        '{"visible": ["..."], "act": "...", "caption": "...", "title": "...", "tags": ["..."], "category": null, "watermark": null}\\n'
-        "- watermark: transcribe only a clearly readable studio or publisher watermark or logo exactly as shown; null if absent, ambiguous, or merely clothing branding. Never infer from the scene or filename.\\n"
+        '{"watermark": null, "visible": ["..."], "act": "...", "caption": "...", "title": "...", "tags": ["..."], "category": null}\\n'
+        "- watermark: inspect the corners and edges for a studio or publisher mark. Transcribe readable text or a visible studio domain exactly as shown. Use null for absent or unreadable marks and clothing branding. Never infer from the scene or filename.\\n"
         "- visible: every clearly visible element in plain words: each person, exposed body parts "
         "(for example bare butt, chest, genitals), clothing and underwear (say when it is pulled down, "
         "open or removed), socks and footwear, gear, props, setting, and the act or position taking place "
@@ -522,7 +522,8 @@ async def admin_ai_diagnose(admin: dict = Depends(require_admin)):
         raise RuntimeError("ai_engine frame merge anchors changed")
     engine = engine.replace(frames_old, frames_old + '        captions.extend(x for x in (r.get("caption"), r.get("visible")) if x)\n        if isinstance(r.get("watermark"), str) and r["watermark"].strip():\n            watermarks.append(r["watermark"].strip())\n')
     engine = engine.replace("    cat_counts = Counter()\n", "    cat_counts = Counter()\n    captions = []\n    watermarks = []\n", 1)
-    engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions), "watermark": watermarks[0] if watermarks and len({w.casefold() for w in watermarks}) == 1 else None}')
+    engine = engine.replace("    from collections import Counter\n", "    from collections import Counter\n    from ai_metadata import merge_watermarks\n", 1)
+    engine = engine.replace(frames_ret, frames_ret[:-1] + ', "evidence": " ".join(captions), "watermark": merge_watermarks(watermarks)}')
     engine_path.write_text(engine, encoding="utf-8")
 
     workers_ai_path = backend / "workers_ai.py"

@@ -1,6 +1,6 @@
 import unittest
 
-from cloudflare.ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, metadata_update
+from cloudflare.ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
 
 
 class AiMetadataTests(unittest.TestCase):
@@ -79,6 +79,16 @@ class GroundingTests(unittest.TestCase):
 
 
 class StudioMetadataTests(unittest.TestCase):
+    def test_watermark_frames_agree_across_text_and_domain_variants(self):
+        name = merge_watermarks(["https://www.ExampleStudio.tv/", "Example Studio", "unknown", None])
+        self.assertEqual(name, "Example Studio")
+        update = metadata_update({"watermark": name, "tags": ["gear"]}, False)
+        self.assertEqual(update["$set"]["studio_watermark"], "Example Studio")
+
+    def test_watermark_frames_reject_conflicting_names(self):
+        self.assertIsNone(merge_watermarks(["Example Studio", "Different Studio", None]))
+        self.assertIsNone(merge_watermarks(["unknown", None]))
+
     def test_studio_tag_and_clean_title(self):
         values = metadata_update({"watermark": "straightmenintrouble.com", "tags": ["gear"]}, True,
                                  {"title": "training_session_627312_1080p.mp4"})
