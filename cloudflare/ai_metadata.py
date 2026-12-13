@@ -145,8 +145,79 @@ def normalize_filename_title(title):
     return title.title() if title.islower() or title.isupper() else title
 
 
+# ---- filename-aware titles (Dec 13 2026) -------------------------------------------------------
+_ABBREV = {"cntryclub": "country club", "cntry": "country", "bldg": "building", "apt": "apartment",
+           "univ": "university", "coll": "college", "wrstlg": "wrestling", "wrestlng": "wrestling",
+           "lckrm": "locker room"}
+_HINT_NOISE = {"mobile", "hd", "fullhd", "final", "export", "render", "x264", "x265", "hevc", "mp4", "sd",
+               "web", "copy", "pt", "part", "xxx", "1080p", "720p", "480p", "2160p", "4k"}
+_HINT_GENERIC = {"video", "videos", "clip", "scene", "movie", "img", "vid", "untitled", "mobile", "photo",
+                 "image", "pic", "download", "file", "media", "imported"}
+_HINT_SKIP = re.compile(r"(?:\d+p|\d+k|pt\d*|part\d+|p\d+|vol\d+|ep\d+|\d{5,})", re.I)
+
+
+def _hint_from_name(name):
+    if not isinstance(name, str):
+        return None
+    base = clean_display_title(name.strip().rsplit("/", 1)[-1])
+    base = re.sub(r"[\s_-]*\(\d{1,5}\)\s*$", "", base)
+    tokens = [t for t in re.split(r"[\s_.\-]+", base) if t]
+    # Site/series prefix such as "wkv_120_": 3-5 letters followed by a short number.
+    if len(tokens) >= 3 and re.fullmatch(r"[A-Za-z]{3,5}", tokens[0]) and re.fullmatch(r"\d{1,4}", tokens[1]) \
+            and any(re.search(r"[A-Za-z]{3}", t) for t in tokens[2:]):
+        tokens = tokens[2:]
+    words = []
+    for token in tokens:
+        low = token.lower()
+        if low in _HINT_NOISE or _HINT_SKIP.fullmatch(low):
+            continue
+        if low in _ABBREV:
+            words.extend(_ABBREV[low].split())
+        elif low.isdigit():
+            words.append(low)
+        elif low.isalpha():
+            words.append(low)
+        # mixed letter/digit codes (scene1, a1b2) are dropped for precision
+    while words and words[-1].isdigit():
+        words.pop()
+    if not words or sum(len(w) for w in words if w.isalpha()) < 3 or all(w in _HINT_GENERIC for w in words):
+        return None
+    # An unexpanded abbreviation (letters with no vowel) would read as garbage: leave the title to the AI.
+    if any(len(w) >= 3 and w.isalpha() and not re.search(r"[aeiouy]", w) for w in words):
+        return None
+    return " ".join(w.capitalize() for w in words)[:80]
+
+
+def extract_title_hint_from_filename(*names):
+    """Readable title from a raw filename, e.g. wkv_120_cntryclub_120913_pt1 -> "Country Club".
+    Strips series prefixes, dates, part suffixes and trailing indexes and expands known
+    abbreviations. Returns None when nothing reliable is left."""
+    for name in names:
+        hint = _hint_from_name(name)
+        if hint:
+            return hint
+    return None
+
+
+def is_raw_filename_title(title):
+    """True for a title that is still a coded filename (no spaces, underscores, an extension, a
+    trailing (309) index or a 6-8 digit date) and so is safe to replace automatically."""
+    t = title.strip() if isinstance(title, str) else ""
+    if len(t) < 5 or re.search(r"\s", t):
+        return False
+    return bool(clean_display_title(t) != t or "_" in t or re.search(r"\(\d+\)$", t)
+                or re.search(r"(?:^|[-.])\d{6,8}(?:$|[-.])", t))
+
+
 def metadata_update(result, replace_title, previous=None):
     result = ground_result(result)
+    previous = previous or {}
+    raw_title = previous.get("title_locked") is not True and is_raw_filename_title(previous.get("title"))
+    hint = extract_title_hint_from_filename(previous.get("title"), previous.get("original_filename")) if raw_title else None
+    if raw_title:
+        replace_title = True
+    if hint:
+        result = {**result, "title": hint}
     tags = result.get("tags")
     tags = list(dict.fromkeys(tag.strip().lower()[:100] for tag in tags
                               if isinstance(tag, str) and tag.strip()))[:15] if isinstance(tags, list) else []
@@ -162,6 +233,8 @@ def metadata_update(result, replace_title, previous=None):
         values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
         tags = list(dict.fromkeys([*tags, studio.lower()]))
         base = str(previous.get("title") or values.get("ai_title") or "").strip()
+        if raw_title:
+            base = hint or values.get("ai_title") or base
         base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
         if isinstance(old_studio, str) and base.lower().startswith(old_studio.lower() + ":"):
@@ -187,7 +260,8 @@ def metadata_update(result, replace_title, previous=None):
             values["ai_title"] = cleaned
     existing = previous.get("title")
     cleaned_existing = clean_display_title(existing)
-    if not studio and replace_title and previous.get("title_locked") is not True and cleaned_existing and cleaned_existing != existing:
+    if not studio and replace_title and previous.get("title_locked") is not True and cleaned_existing and cleaned_existing != existing \
+            and (not raw_title or not values.get("ai_title")):
         values["title"] = cleaned_existing
     values["ai_tags"] = tags
     category = result.get("category")

@@ -64,7 +64,7 @@ def merge_groups(rows):
         key = studio_key(name)
         if not key or not (name or "").strip():
             continue
-        s = out.setdefault(key, {"slug": key, "name": name, "count": 0, "latest": None, "cover_id": None, "_best": -1})
+        s = out.setdefault(key, {"slug": key, "name": name, "count": 0, "latest": None, "cover_id": None, "_best": -1, "keys": {key}})
         n = int(r.get("n") or 0)
         s["count"] += n
         if n > s["_best"] or (n == s["_best"] and name < s["name"]):
@@ -76,13 +76,73 @@ def merge_groups(rows):
             s["cover_id"] = r.get("cover")
     for s in out.values():
         s.pop("_best", None)
-    return list(out.values())
+    return merge_typos(out)
+
+
+def edit_distance(a, b):
+    """Damerau-Levenshtein (adjacent transpositions count as one edit)."""
+    la, lb = len(a), len(b)
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
+
+
+def typo_close(a, b):
+    """OCR/typo closeness of two studio keys: distance <= 2 when the shorter key has 8+ characters,
+    <= 1 when it has 6-7, never below 6. Same first letter and same digits keep unrelated names apart."""
+    n = min(len(a), len(b))
+    limit = 2 if n >= 8 else 1 if n >= 6 else 0
+    if not limit or a[0] != b[0] or abs(len(a) - len(b)) > limit:
+        return False
+    if re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False
+    return edit_distance(a, b) <= limit
+
+
+def merge_typos(out):
+    """Fold small studios into a close spelling that has strictly more posts. Returns the survivors."""
+    canon, buckets = [], {}
+    for s in sorted(out.values(), key=lambda x: (-x["count"], x["slug"])):
+        target = None
+        if len(s["slug"]) >= 6:
+            target = next((t for t in buckets.get(s["slug"][0], ()) if t["count"] > s["count"]
+                           and typo_close(t["slug"], s["slug"])), None)
+        if target is None:
+            canon.append(s)
+            if len(s["slug"]) >= 6:
+                buckets.setdefault(s["slug"][0], []).append(s)
+            continue
+        target["count"] += s["count"]
+        target["keys"] |= s["keys"]
+        if s["latest"] is not None and (target["latest"] is None or str(s["latest"]) > str(target["latest"])):
+            target["latest"], target["cover_id"] = s["latest"], s["cover_id"]
+        elif target["cover_id"] is None:
+            target["cover_id"] = s["cover_id"]
+    return canon
+
+
+def find_studio(studios, slug):
+    """Studio for a slug, a raw name or a typo spelling that was merged into it."""
+    key = studio_key(slug)
+    return next((s for s in studios if s["slug"] == key), None) or next((s for s in studios if key in s.get("keys", ())), None)
+
+
+def storage_key(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
 def search_and_sort(studios, q=None, sort="popular"):
     if q and q.strip():
         needle, key = q.strip().lower(), studio_key(q)
-        studios = [s for s in studios if needle in s["name"].lower() or (key and key in s["slug"])]
+        studios = [s for s in studios if needle in s["name"].lower() or (key and any(key in k for k in s.get("keys", {s["slug"]})))]
     if sort == "name":
         return sorted(studios, key=lambda s: (s["name"].lower(), s["slug"]))
     if sort == "recent":
@@ -154,15 +214,14 @@ async def list_studios(request: Request, q: Optional[str] = None, sort: str = "p
 @api_router.get("/studios/{slug}")
 async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0, media_type: Optional[str] = None, type: Optional[str] = None):
     """One studio and its public posts, newest first by default."""
-    key = studio_directory.studio_key(slug)
-    if not key:
+    if not studio_directory.studio_key(slug):
         raise HTTPException(status_code=404, detail="Studio not found")
     cu, match, studios = await _studio_scope(request)
-    studio = next((s for s in studios if s["slug"] == key), None)
+    studio = studio_directory.find_studio(studios, slug)
     if not studio:
         raise HTTPException(status_code=404, detail="Studio not found")
     variants = await db.media.distinct("studio_watermark", match)
-    query = {**match, "studio_watermark": {"$in": [v for v in variants if studio_directory.studio_key(v) == key]}}
+    query = {**match, "studio_watermark": {"$in": [v for v in variants if studio_directory.studio_key(v) in studio["keys"]]}}
     # Photos/videos filter (owner request Dec 13). Documents store media_type "image" or "video".
     kind = studio_directory.media_kind(media_type if media_type is not None else type)
     if kind:
@@ -173,6 +232,35 @@ async def get_studio(slug: str, request: Request, sort: str = "recent", limit: i
     return {"studio": studio_directory.card(studio), "items": await _attach_liked(items, cu),
             "media_type": kind or "all", "total": studio["count"], "filtered_total": total,
             "has_more": skip + len(items) < total}
+
+
+class StudioMergeReq(BaseModel):
+    source_studio: Optional[str] = None
+    target_studio: Optional[str] = None
+    include_locked: bool = False
+
+
+@api_router.post("/admin/studios/merge")
+async def merge_studios(req: StudioMergeReq, admin: dict = Depends(require_admin)):
+    """Admin: rename a studio or merge it into another. Rewrites studio_watermark on MongoDB posts only.
+    Posts with studio_locked are skipped unless include_locked is true; updated posts become locked."""
+    source_key = studio_directory.studio_key(req.source_studio or "")
+    target = studio_directory.clean_studio_name(req.target_studio or "").strip()[:60]
+    target_slug = studio_directory.studio_key(target)
+    if not source_key or not target or not target_slug:
+        raise HTTPException(status_code=400, detail="Source and target studio names are required")
+    rows = await db.media.aggregate([{"$match": {"studio_watermark": {"$gt": ""}}},
+                                     {"$group": {"_id": "$studio_watermark", "n": {"$sum": 1}}}]).to_list(studio_directory.MAX_GROUPS)
+    studio = studio_directory.find_studio(studio_directory.merge_groups(rows), req.source_studio)
+    variants = [r["_id"] for r in rows if studio and isinstance(r["_id"], str) and studio_directory.studio_key(r["_id"]) in studio["keys"]]
+    if not variants:
+        raise HTTPException(status_code=404, detail="No posts found for that studio")
+    base = {"studio_watermark": {"$in": variants}}
+    skipped = 0 if req.include_locked else await db.media.count_documents({**base, "studio_locked": True})
+    flt = base if req.include_locked else {**base, "studio_locked": {"$ne": True}}
+    res = await db.media.update_many(flt, {"$set": {"studio_watermark": target, "studio_key": studio_directory.storage_key(target), "studio_locked": True}})
+    return {"ok": True, "source": studio["slug"], "target": {"name": target, "slug": target_slug},
+            "matched": res.matched_count, "modified": res.modified_count, "skipped_locked": skipped}
 # studios routes end
 '''
 
@@ -201,7 +289,6 @@ def install(root, out):
     path = out / "backend" / "server.py"
     path.write_text(patch_server(path.read_text(encoding="utf-8")), encoding="utf-8")
     for rel in PAGES:
-        if not (out / rel).is_file():
-            shutil.copyfile(root / rel, out / rel)
+        shutil.copyfile(root / rel, out / rel)
     app = out / "frontend" / "src" / "App.js"
     app.write_text(patch_app(app.read_text(encoding="utf-8")), encoding="utf-8")

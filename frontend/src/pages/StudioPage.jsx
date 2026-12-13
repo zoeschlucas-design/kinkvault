@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import api, { mediaSrc } from "../lib/api";
 import MediaCard from "../components/MediaCard";
-import { Loader2, Film, ArrowLeft } from "lucide-react";
+import { Loader2, Film, ArrowLeft, Pencil } from "lucide-react";
 
 const PAGE = 60;
 const SORTS = [["recent", "Newest"], ["popular", "Popular"], ["oldest", "Oldest"]];
@@ -17,6 +18,29 @@ export default function StudioPage() {
   const [state, setState] = useState("loading");
   const [hasMore, setHasMore] = useState(false);
   const [more, setMore] = useState(false);
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = user?.role === "admin";
+  const [panel, setPanel] = useState(false);
+  const [target, setTarget] = useState("");
+  const [includeLocked, setIncludeLocked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [reload, setReload] = useState(0);
+
+  const submitMerge = async (e) => {
+    e.preventDefault();
+    const name = target.trim();
+    if (!name || busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const { data } = await api.post("/admin/studios/merge", { source_studio: studio.name, target_studio: name, include_locked: includeLocked });
+      setPanel(false); setReload((n) => n + 1);
+      navigate("/studios/" + encodeURIComponent(data.target.slug), { replace: true });
+    } catch (err) {
+      setMsg(err?.response?.data?.detail || "Could not update this studio. Try again.");
+    } finally { setBusy(false); }
+  };
 
   useEffect(() => {
     let live = true;
@@ -30,7 +54,7 @@ export default function StudioPage() {
       })
       .catch((e) => { if (live) setState(e?.response?.status === 404 ? "missing" : "error"); });
     return () => { live = false; };
-  }, [slug, sort, kind]);
+  }, [slug, sort, kind, reload]);
 
   const loadMore = () => {
     setMore(true);
@@ -63,12 +87,33 @@ export default function StudioPage() {
       <div className="relative rounded-3xl overflow-hidden mt-2 mb-6 h-44 sm:h-64 border border-white/10 bg-[#0B0B0D] shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]" data-testid="studio-hero">
         {heroSrc && <img src={heroSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-105" />}
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/10" />
+        {isAdmin && (
+          <button type="button" onClick={() => { setTarget(studio.name); setMsg(null); setPanel((v) => !v); }} data-testid="studio-admin-toggle" aria-expanded={panel}
+            className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 h-11 px-3.5 rounded-xl bg-black/60 backdrop-blur border border-white/20 text-white text-xs font-mono uppercase tracking-wider"><Pencil size={14} /> Rename / Merge</button>
+        )}
         <div className="relative h-full flex flex-col justify-end p-5 sm:p-8">
           <span className="mb-2 w-fit inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.15)] border border-[rgb(106_168_255_/_0.30)] px-2 py-0.5 rounded-full"><Film size={11} /> Studio</span>
           <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white drop-shadow-lg break-words">{studio.name}</h1>
           <p className="text-[#D4D4D8] text-sm mt-1">{studio.count} public post{studio.count === 1 ? "" : "s"}</p>
         </div>
       </div>
+      {isAdmin && panel && (
+        <form onSubmit={submitMerge} className="mb-4 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D] space-y-3" data-testid="studio-admin-panel">
+          <label className="block text-xs font-mono uppercase tracking-wider text-[#A1A1AA]" htmlFor="studio-target">New name, or another studio to merge into</label>
+          <input id="studio-target" value={target} onChange={(e) => setTarget(e.target.value)} maxLength={60} autoComplete="off" autoCapitalize="none" enterKeyHint="done"
+            className="w-full h-12 px-3 rounded-xl bg-[#141414] border border-[#27272A] text-white text-base focus:outline-none focus:border-[#0066FF]" data-testid="studio-target-input" />
+          <p className="text-[11px] text-[#71717A]">If that name already belongs to another studio, these posts join it. Applies to every spelling of this studio, including private posts.</p>
+          <label className="flex items-center gap-3 min-h-[44px] text-sm text-[#D4D4D8]">
+            <input type="checkbox" checked={includeLocked} onChange={(e) => setIncludeLocked(e.target.checked)} className="w-5 h-5" data-testid="studio-include-locked" />
+            Include posts with a locked studio
+          </label>
+          {msg && <p className="text-sm text-red-400" role="alert" data-testid="studio-admin-error">{msg}</p>}
+          <div className="flex gap-2">
+            <button type="submit" disabled={busy || !target.trim()} className="h-11 px-5 rounded-xl bg-[#0066FF] text-white text-xs font-mono uppercase tracking-wider disabled:opacity-50" data-testid="studio-admin-apply">{busy ? "Saving…" : "Apply"}</button>
+            <button type="button" onClick={() => setPanel(false)} className="h-11 px-5 rounded-xl bg-[#141414] border border-[#1C1C1F] text-[#A1A1AA] text-xs font-mono uppercase tracking-wider">Cancel</button>
+          </div>
+        </form>
+      )}
       <div className="flex flex-wrap items-center gap-1.5 mb-4">
       <div className="flex gap-1.5" role="group" aria-label="Show photos or videos">
         {KINDS.map(([key, label]) => (

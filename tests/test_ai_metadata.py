@@ -1,6 +1,6 @@
 import unittest
 
-from cloudflare.ai_metadata import metadata_update
+from cloudflare.ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, metadata_update
 
 
 class AiMetadataTests(unittest.TestCase):
@@ -71,3 +71,42 @@ class StudioMetadataTests(unittest.TestCase):
         values = metadata_update({"watermark": "FratX"}, False, {"title": "My custom title"})
         self.assertNotIn("title", values["$set"])
         self.assertEqual(values["$set"]["studio_key"], "fratx")
+
+
+class FilenameTitleTests(unittest.TestCase):
+    def test_hint_cleans_coded_filenames(self):
+        for raw, want in [("wkv_120_cntryclub_120913_pt1", "Country Club"), ("wkv_120_cntryclub_120913_pt1.mp4", "Country Club"),
+                          ("college_jock-(309)", "College Jock"), ("wkv_125_wrstlg_match_031514_part2", "Wrestling Match"),
+                          ("coll_bldg_apt_univ", "College Building Apartment University")]:
+            self.assertEqual(extract_title_hint_from_filename(raw), want, raw)
+        for raw in ("IMG_1234", "video_001", "scene1_mobile", "wkv_120_xcvbn_120913", "", None, 5):
+            self.assertIsNone(extract_title_hint_from_filename(raw), raw)
+        self.assertEqual(extract_title_hint_from_filename("IMG_1234", "wkv_120_cntryclub_120913.mp4"), "Country Club")
+
+    def test_raw_filename_detection(self):
+        for raw in ("wkv_120_cntryclub_120913_pt1", "college_jock-(309)", "clip.mp4", "a-120913-b"):
+            self.assertTrue(is_raw_filename_title(raw), raw)
+        for ok in ("Country Club", "Shirtless Leather Outdoor", "Hello", "", None):
+            self.assertFalse(is_raw_filename_title(ok), ok)
+
+    def test_raw_title_resolves_to_clean_title_even_when_ai_does_not_replace(self):
+        prev = {"title": "wkv_120_cntryclub_120913_pt1"}
+        values = metadata_update({"caption": "Two men in a locker room.", "title": "Two Men Locker"}, False, prev)["$set"]
+        self.assertEqual(values["title"], "Country Club")
+        studio = metadata_update({"watermark": "StraightUpGuys", "caption": "Two men."}, False, prev)["$set"]
+        self.assertEqual(studio["title"], "StraightUpGuys: Country Club")
+        values = metadata_update({"caption": "A shirtless man poses outdoors.", "title": "Shirtless Man"}, False,
+                                 {"title": "college_jock-(309)", "original_filename": "college_jock-(309).mp4"})["$set"]
+        self.assertEqual(values["title"], "College Jock")
+
+    def test_ai_title_used_when_filename_has_no_hint(self):
+        values = metadata_update({"caption": "A shirtless man poses outdoors.", "title": "Shirtless Man Outdoors"}, False,
+                                 {"title": "IMG_1234_5678"})["$set"]
+        self.assertEqual(values["title"], "Shirtless Man Outdoors")
+
+    def test_title_lock_always_wins(self):
+        prev = {"title": "wkv_120_cntryclub_120913_pt1", "title_locked": True}
+        for result in ({"caption": "Two men.", "title": "Two Men"}, {"watermark": "FratX", "caption": "Two men."}):
+            update = metadata_update(result, True, prev)
+            self.assertNotIn("title", update["$set"])
+        self.assertEqual(update["$set"]["studio_key"], "fratx")

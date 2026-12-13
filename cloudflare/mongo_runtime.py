@@ -13,6 +13,22 @@ GROUNDED_PROMPT = '''_SYSTEM = (
 )
 
 
+import contextvars
+TITLE_HINT = contextvars.ContextVar("title_hint", default=None)
+
+
+def set_title_hint(hint):
+    TITLE_HINT.set(hint if isinstance(hint, str) and hint.strip() else None)
+
+
+def _hint_line() -> str:
+    hint = TITLE_HINT.get()
+    if not hint:
+        return ""
+    return ("\\nThe source filename suggests this post is titled \\"" + hint + "\\". Use that as the title when it fits "
+            "what is visible; never copy codes or numbers from filenames.")
+
+
 def _build_prompt() -> str:
     cats = ", ".join(CATEGORIES)
     return (
@@ -37,7 +53,7 @@ def _build_prompt() -> str:
         "Pick the narrowest fit: for example work gear or hi-vis is Work Gear & Hi-Vis, a firefighter is "
         "Firefighter & Turnout Gear, and a police or military uniform is Police & Security or Military & Tactical. "
         "Use Uniforms & Roleplay only when the post shows a uniform or roleplay and no more specific category fits.\\n"
-        "Return JSON only."
+        "Return JSON only." + _hint_line()
     )
 
 
@@ -54,7 +70,7 @@ async def admin_backfill_untitled(staff: dict = Depends(require_staff), dry_run:
     """Name posts that have no real title. Posts with a member-written title are skipped
     entirely, including their tags. One file at a time with the shared job controls."""
     cursor = db.media.find({"is_deleted": {"$ne": True}}, _BACKFILL_PROJ).sort("_id", -1)
-    docs = [m async for m in cursor if _is_generic_title(m.get("title") or "")][:max(0, limit)]
+    docs = [m async for m in cursor if _is_generic_title(m.get("title") or "") or is_raw_filename_title(m.get("title") or "")][:max(0, limit)]
     if dry_run:
         return {"ok": True, "matched": len(docs)}
     job_id = _create_backfill_job("untitled", len(docs), "sequential")
@@ -364,6 +380,7 @@ async def health(response: StarletteResponse):
     server = server.replace(
         "import own_cloudflare\n",
         "import own_cloudflare\nfrom ai_metadata import metadata_update\n"
+        "from ai_metadata import extract_title_hint_from_filename, is_raw_filename_title\n"
         "AI_RETRYABLE = {'timeout', 'capacity', 'provider_error', 'inference_failed'}\n", 1)
     # Every upload queues analysis in the same background job; record that so the
     # post page can follow the job instead of waiting for a manual button press.
@@ -388,6 +405,7 @@ async def health(response: StarletteResponse):
         if not frames:
             sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "unreadable"}})
             return False
+        ai_engine.set_title_hint(extract_title_hint_from_filename(doc.get("title"), doc.get("original_filename")) if is_raw_filename_title(doc.get("title")) and doc.get("title_locked") is not True else None)
         for attempt in range(3):
             try:
                 result = ai_engine.analyze_media(frames)
@@ -397,7 +415,7 @@ async def health(response: StarletteResponse):
                     raise
                 time.sleep(8 * (attempt + 1))
         record_ai_usage(len(frames))
-        update = metadata_update(result, _is_generic_title(doc.get("title", "")), doc)
+        update = metadata_update(result, _is_generic_title(doc.get("title", "")) or is_raw_filename_title(doc.get("title", "")), doc)
         if update is None:
             sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
             return False

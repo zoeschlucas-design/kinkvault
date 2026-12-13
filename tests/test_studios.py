@@ -124,6 +124,12 @@ class AggregationTests(unittest.TestCase):
         self.assertNotIn("", names)
 
 
+class _Base:
+    def __init__(self, **kw):
+        for k, v in kw.items():
+            setattr(self, k, v)
+
+
 class FakeHTTPException(Exception):
     def __init__(self, status_code, detail=None):
         super().__init__(detail)
@@ -159,6 +165,9 @@ class AsyncColl:
 
     def aggregate(self, pipeline, **k):
         return Cursor(iter(list(self.coll.aggregate(pipeline))))
+
+    async def update_many(self, q, u):
+        return self.coll.update_many(q, u)
 
     async def distinct(self, key, q=None):
         return self.coll.distinct(key, q or {})
@@ -197,7 +206,8 @@ class BuiltRouteTests(unittest.TestCase):
         from typing import Optional
         cls.ns = {"Optional": Optional, "Request": object, "HTTPException": FakeHTTPException,
                   "studio_directory": sd, "member_privacy": Privacy,
-                  "api_router": type("R", (), {"get": lambda self, path: (lambda fn: fn)})()}
+                  "api_router": type("R", (), {"get": lambda self, path: (lambda fn: fn), "post": lambda self, path: (lambda fn: fn)})(),
+                  "BaseModel": _Base, "Depends": lambda f: f, "require_admin": None}
 
         async def optional_user(request):
             return None
@@ -307,6 +317,86 @@ class BuiltRouteTests(unittest.TestCase):
         out = self.call("get_studio", "boundstudio", None)
         self.assertEqual(out["studio"]["count"], 1)
         self.assertEqual(len(out["items"]), 1)
+
+
+    # ---- typo merging and admin rename/merge (Dec 13 2026) ----
+    def seed_typos(self):
+        self.coll.insert_many([doc("StraightUpGuys.com", 100 + i) for i in range(6)] + [doc("StraightUpGuys", 110 + i) for i in range(4)]
+                              + [doc("StaightUpGuys", 120), doc("StarightUpGuys", 121), doc("StraightUpGuy", 122)]
+                              + [doc("ropetopsofbay", 130 + i) for i in range(3)] + [doc("ropetopsfbay", 140)]
+                              + [doc("StraightMenInTrouble", 150), doc("StraightMenInTrouble", 151), doc("BoundGuys", 152), doc("Frat Y", 153)])
+
+    def test_ocr_typos_merge_into_the_larger_studio_and_distinct_studios_stay_apart(self):
+        self.seed_typos()
+        by = {s["slug"]: s for s in self.call("list_studios", None)["studios"]}
+        self.assertEqual((by["straightupguys"]["name"], by["straightupguys"]["count"]), ("StraightUpGuys", 13))
+        self.assertEqual(by["ropetopsofbay"]["count"], 4)
+        for gone in ("staightupguys", "starightupguys", "straightupguy", "ropetopsfbay"):
+            self.assertNotIn(gone, by)
+        for kept in ("straightmenintrouble", "boundguys", "boundstudio", "fratx"):
+            self.assertIn(kept, by)
+        self.assertEqual(by["straightmenintrouble"]["count"], 2)
+        self.assertEqual(by["fratx"]["count"], 4)  # "Frat Y" is too short to merge into it
+        for slug in ("staightupguys", "StarightUpGuys", "straightupguy"):
+            out = self.call("get_studio", slug, None, limit=100)
+            self.assertEqual((out["studio"]["slug"], len(out["items"])), ("straightupguys", 13), slug)
+
+    def test_typo_rule_limits(self):
+        self.assertTrue(sd.typo_close("straightupguys", "staightupguys"))
+        self.assertTrue(sd.typo_close("straightupguys", "straightupguy"))
+        self.assertTrue(sd.typo_close("ropetopsofbay", "ropetopsfbay"))
+        self.assertTrue(sd.typo_close("abcdefgh", "abcdefhg"))        # transposition
+        self.assertFalse(sd.typo_close("abcdef", "abcxyf"))           # 6-7 chars allow one edit only
+        self.assertFalse(sd.typo_close("fratx", "fratz"))             # under 6 never merges
+        self.assertFalse(sd.typo_close("studio1guys", "studio2guys"))  # different numbers
+        self.assertFalse(sd.typo_close("straightupguys", "straightmenintrouble"))
+        rows = [{"_id": "Alpha Boys", "n": 3}, {"_id": "Alpha Boyz", "n": 3}]
+        self.assertEqual(len(sd.merge_groups(rows)), 2)  # equal counts: no strictly larger target
+
+    def merge(self, source, target, include_locked=False):
+        req = _Base(source_studio=source, target_studio=target, include_locked=include_locked)
+        return self.call("merge_studios", req, {"role": "admin"})
+
+    def test_admin_merge_renames_every_variant_and_respects_locks(self):
+        self.coll.update_one({"_id": self.rows[0]["_id"]}, {"$set": {"studio_locked": True}})
+        out = self.merge("Frat X", "Frat Brothers.com")
+        self.assertEqual((out["modified"], out["skipped_locked"], out["target"]["slug"]), (6, 1, "fratbrothers"))
+        self.assertEqual(self.coll.find_one({"_id": self.rows[0]["_id"]})["studio_watermark"], "FratX")
+        moved = list(self.coll.find({"studio_watermark": "Frat Brothers"}))
+        self.assertEqual(len(moved), 6)
+        self.assertTrue(all(m["studio_locked"] is True and m["studio_key"] == "fratbrothers" for m in moved))
+        out = self.merge("fratx", "Frat Brothers", include_locked=True)
+        self.assertEqual((out["modified"], out["skipped_locked"]), (1, 0))
+        self.assertEqual(self.coll.count_documents({"studio_watermark": "Frat Brothers"}), 7)
+        self.assertEqual(self.coll.find_one({"studio_watermark": "Bound Studio"})["studio_watermark"], "Bound Studio")
+
+    def test_admin_merge_resolves_typo_sources_and_validates(self):
+        self.seed_typos()
+        out = self.merge("StaightUpGuys", "StraightUpGuys")
+        self.assertEqual(out["source"], "straightupguys")
+        self.assertEqual(self.coll.count_documents({"studio_watermark": "StraightUpGuys"}), 13)
+        for source, target, code in (("", "X Studio", 400), ("Frat X", "  ", 400), ("Frat X", "...", 400), ("No Such Studio", "X Studio", 404)):
+            with self.assertRaises(FakeHTTPException) as e:
+                self.merge(source, target)
+            self.assertEqual(e.exception.status_code, code, (source, target))
+
+    def test_merge_route_is_admin_only(self):
+        src = BUILT.read_text(encoding="utf-8")
+        self.assertIn('@api_router.post("/admin/studios/merge")', src)
+        self.assertIn("admin: dict = Depends(require_admin)", src[src.index('"/admin/studios/merge"'):])
+        guard = src[src.index("async def require_admin"):src.index("async def require_staff")]
+
+        async def current_user(request):
+            if request is None:
+                raise FakeHTTPException(401, "Not authenticated")
+            return request
+        ns = {"Request": object, "HTTPException": FakeHTTPException, "get_current_user": current_user}
+        exec(guard, ns)
+        for who, code in ((None, 401), ({"role": "member"}, 403), ({"role": "moderator"}, 403)):
+            with self.assertRaises(FakeHTTPException) as e:
+                asyncio.run(ns["require_admin"](who))
+            self.assertEqual(e.exception.status_code, code)
+        self.assertEqual(asyncio.run(ns["require_admin"]({"role": "admin"}))["role"], "admin")
 
 
 if __name__ == "__main__":
