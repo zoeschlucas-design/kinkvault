@@ -1620,6 +1620,20 @@ exec npx wrangler deploy --keep-vars --message "$message"
             "ext: str, raise_errors: bool = False, refresh_metadata: bool = False):")
         replace_once(backend, "def _ai_retag_worker(m):", "def _ai_retag_worker(m, refresh_metadata=False):")
         replace_once(backend,
+            '    """Batch Backfill: for videos always rebuild the thumbnail with the content-frame\n'
+            '    picker (so title-slide covers are replaced), then re-run AI tagging for every file."""',
+            '    """Refresh AI metadata and generate missing video covers."""')
+        replace_once(backend,
+            '    if m.get("media_type") == "video":\n        try:\n'
+            '            generate_and_store_thumb(m["id"], m.get("author_id"), "video", m["storage_path"], ext)',
+            '    if m.get("media_type") == "video" and not m.get("thumb_path"):\n'
+            '        try:\n'
+            '            latest = sync_db().media.find_one({"_id": ObjectId(m["id"]), "storage_path": m["storage_path"], '
+            '"is_deleted": {"$ne": True}}, {"thumb_path": 1})\n'
+            '            if latest is None:\n                return _ai_backfill_review(m)\n'
+            '            if not latest.get("thumb_path"):\n'
+            '                generate_and_store_thumb(m["id"], m.get("author_id"), "video", m["storage_path"], ext)')
+        replace_once(backend,
             "    res = analyze_media_ai(m[\"id\"], m[\"storage_path\"], m.get(\"media_type\", \"image\"), ext, raise_errors=True)\n"
             "    if res is False:\n        return _ai_backfill_review(m)\n    return True\n\ndef _ai_data_worker(m):",
             "    res = analyze_media_ai(m[\"id\"], m[\"storage_path\"], m.get(\"media_type\", \"image\"), ext, "
@@ -1628,18 +1642,31 @@ exec npx wrangler deploy --keep-vars --message "$message"
             "def _ai_refresh_worker(m):\n    return _ai_retag_worker(m, refresh_metadata=True)\n\ndef _ai_data_worker(m):")
         replace_once(backend,
             "async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000):",
-            "async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000, refresh_metadata: bool = False):")
+            "async def admin_backfill_retag(staff: dict = Depends(require_staff), limit: int = 100000, refresh_metadata: bool = False, uncapped: bool = False):")
+        replace_once(backend,
+            '    """Batch Backfill: re-run AI tagging on the ENTIRE library AND rebuild every video\n'
+            '    cover from a real content frame. One file at a time, auto-retries, safe to leave running."""',
+            '    """Refresh library metadata with bounded concurrency and fill missing video covers."""\n'
+            '    if uncapped and staff.get("role") != "admin":\n'
+            '        raise HTTPException(status_code=403, detail="Admin access required for uncapped backfill")')
+        replace_once(backend,
+            '    job_id = _create_backfill_job("ai-retag", total, "sequential")',
+            '    job_id = _create_backfill_job("ai-retag", total, "fast")\n'
+            '    if uncapped:\n'
+            '        await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cost_cap_override": 0}})')
         replace_once(backend, "args=(job_id, q, _ai_retag_worker, limit, 1, 2.0, True)",
-            "args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 1, 2.0, True)")
+            "args=(job_id, q, _ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 4, 0.0, True)")
         admin = OUT / "frontend/src/pages/Admin.jsx"
+        replace_once(admin, "<Content />", "<Content isAdmin={isAdmin} />")
+        replace_once(admin, "function Content()", "function Content({ isAdmin })")
         replace_once(admin,
             'Re-tag ALL ${aiTotal || ""} files with the current AI model AND rebuild every video cover from a real content frame (skipping title slides)? Runs one file at a time and keeps going until done — safe to leave running.',
-            'Refresh titles and AI tags for all ${aiTotal || ""} posts, including previously processed media, and rebuild video covers? Locked titles and manually added tags are kept. This uses AI credits.')
+            'Refresh titles and AI tags for all ${aiTotal || ""} posts, including previously processed media, and fill missing video covers? Locked titles and manually added tags are kept. This run uses AI credits.${isAdmin ? " No per-job spending cap applies." : ""}')
         replace_once(admin, '"/admin/backfill-retag", "data", setAiBackfilling, "Batch Backfill (re-tag + covers)"',
-            '"/admin/backfill-retag?refresh_metadata=true", "data", setAiBackfilling, "Batch Backfill (titles, tags and covers)"')
+            '`/admin/backfill-retag?refresh_metadata=true${isAdmin ? "&uncapped=true" : ""}`, "data", setAiBackfilling, "Batch Backfill (titles, tags and covers)"')
         replace_once(admin,
             'BATCH BACKFILL: re-tag the ENTIRE library with the current AI model and rebuild every video cover from a real content frame. One file at a time; leave it running.',
-            'Refresh titles, AI tags and video covers for the entire library, including already processed media.')
+            'Refresh titles and AI tags across the library and fill missing video covers.')
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
         shutil.copy(ROOT / "cloudflare" / "studio_admin.py", OUT / "backend" / "studio_admin.py")

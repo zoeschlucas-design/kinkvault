@@ -66,7 +66,9 @@ jobs:
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'refresh_metadata=true' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'def _ai_refresh_worker' in backend
-          assert '_ai_refresh_worker if refresh_metadata else _ai_retag_worker' in backend
+          assert '_ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 4, 0.0, True' in backend
+          assert 'not m.get("thumb_path")' in backend
+          assert '&uncapped=true' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'install_studio_routes' in backend
           assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'MAX_FILES = 10000' in open('.cloud-native/backend/rapidseedbox.py').read()

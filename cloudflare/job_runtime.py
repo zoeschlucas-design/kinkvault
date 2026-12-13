@@ -202,6 +202,8 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             return configured
         _JOB_SLOTS.acquire(available_slots)
         try:
+            if halted():
+                return
             if paid:
                 # Leave this marker if the executor dies after submission but before recording
                 # a result. An interrupted paid attempt must never be replayed automatically.
