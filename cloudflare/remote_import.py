@@ -60,7 +60,8 @@ def install(root,out):
     block += "\nasync def _remote_recovery_loop():\n    import asyncio\n    while True:\n        try:\n            if rapidseedbox_mod.enabled():\n                query={\"source\":\"rapidseedbox_import\",\"status\":\"interrupted\",\"cancel_requested\":{\"$ne\":True},\"remote_items\":{\"$exists\":True}}\n                job=await db.import_jobs.find_one(query)\n                if job:\n                    owner=await db.users.find_one({\"_id\":ObjectId(job[\"user_id\"]),\"role\":\"admin\"})\n                    if not owner:\n                        await db.import_jobs.update_one({**query,\"_id\":job[\"_id\"]},{\"$set\":{\"status\":\"failed\"}})\n                    else:\n                        reset={\"status\":\"running\",\"failed\":0,\"done\":sum(x[\"status\"]==\"done\" for x in job[\"items\"]),\"updated_at\":datetime.now(timezone.utc).isoformat()}\n                        for i,item in enumerate(job[\"items\"]):\n                            if item[\"status\"]!=\"done\":\n                                reset.update({f\"items.{i}.status\":\"queued\",f\"items.{i}.pct\":0,f\"items.{i}.error\":None})\n                        result=await db.import_jobs.update_one({**query,\"_id\":job[\"_id\"]},{\"$set\":reset})\n                        if result.modified_count:\n                            await db.remote_hash_claims.delete_many({\"job\":str(job[\"_id\"])})\n                            await asyncio.to_thread(_rapidseedbox_import_job,job[\"remote_items\"],job.get(\"remote_tags\",\"\"),job[\"user_id\"],owner[\"username\"],True,str(job[\"_id\"]))\n        except Exception:\n            logger.exception(\"Remote recovery iteration failed\")\n        await asyncio.sleep(60)\n"
     block += "\ndef _remote_error(exc):\n    import requests\n    logger.exception(\"Remote import operation failed\")\n    if isinstance(exc, requests.exceptions.SSLError):\n        return \"HTTPS certificate verification failed\"\n    if isinstance(exc, requests.exceptions.Timeout):\n        return \"HTTPS request timed out\"\n    if isinstance(exc, requests.exceptions.ConnectionError):\n        return \"HTTPS network connection failed\"\n    if isinstance(exc, ValueError):\n        message = str(exc)\n        if message.startswith(\"HTTPS downloads returned HTTP \") and message.rsplit(\" \",1)[-1].isdigit():\n            return message\n        if message in (\"No recognizable directory links; verify downloads URL\",\"Directory listing too large\",\"Invalid relative path\",\"Invalid remote path\",\"Remote path outside import root\",\"Non-public endpoint\",\"Use a valid seedbox.vip HTTPS downloads URL\"):\n            return message\n    return \"Remote operation failed (\"+type(exc).__name__+\")\"\n"
     block += "\ndef _remote_publish_filter(admin):\n    return {\"source\":\"rapidseedbox_import\",\"author_id\":str(admin[\"_id\"]),\"media_type\":\"video\",\"is_private\":True,\"is_deleted\":{\"$ne\":True},\"hidden\":{\"$ne\":True}}\n\n@api_router.get(\"/rapidseedbox/publish-videos\")\nasync def remote_publish_count(admin: dict = Depends(require_admin)):\n    return {\"count\":await db.media.count_documents(_remote_publish_filter(admin))}\n\n@api_router.post(\"/rapidseedbox/publish-videos\")\nasync def remote_publish_videos(admin: dict = Depends(require_admin)):\n    result=await db.media.update_many(_remote_publish_filter(admin),{\"$set\":{\"is_private\":False}})\n    logger.info(\"Remote bulk publish admin=%s count=%s\",str(admin[\"_id\"]),result.modified_count)\n    return {\"published\":result.modified_count}\n"
-    p.write_text(s[:end]+block+s[end:]+"\n@app.on_event(\"startup\")\nasync def _start_remote_recovery():\n    import asyncio, os\n    if os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':\n        return\n    app.state.remote_recovery_task = asyncio.create_task(_remote_recovery_loop())\n    app.state.remote_media_task = asyncio.create_task(_remote_media_loop())\n")
+    block = upgrade_block(block)
+    p.write_text(upgrade_head(s[:end])+block+s[end:]+"\n@app.on_event(\"startup\")\nasync def _start_remote_recovery():\n    import asyncio, os\n    if os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':\n        return\n    app.state.remote_recovery_task = asyncio.create_task(_remote_recovery_loop())\n    app.state.remote_media_task = asyncio.create_task(_remote_media_loop())\n")
     p=out/"backend/requirements-test.txt"
     p.write_text(p.read_text()+"\nparamiko>=3.5,<5\ncryptography>=44\n")
     p=out/"frontend/src/App.js"
@@ -90,3 +91,155 @@ def install(root,out):
     if count!=2:
         raise RuntimeError("Remote import navigation anchors changed")
     p.write_text("".join(lines))
+
+
+def _sub(text, old, new, count=1):
+    found = text.count(old)
+    if found != count:
+        raise RuntimeError("RapidSeedbox upgrade anchor mismatch (%d): %s" % (found, old[:80]))
+    return text.replace(old, new)
+
+
+def upgrade_head(head):
+    """Expose duplicate/current-file/target fields on the shared job poll endpoint."""
+    return _sub(head, '        "items": j.get("items", []),\n',
+        '        "items": j.get("items", []),\n'
+        '        "skipped_duplicates": j.get("skipped_duplicates", 0),\n'
+        '        "current_file": j.get("current_file"),\n'
+        '        "target_name": j.get("target_name"),\n'
+        '        "cancel_requested": bool(j.get("cancel_requested")),\n')
+
+
+def upgrade_block(block):
+    """Cancel support, global SHA-256 duplicate skipping and file/folder visibility for RapidSeedbox jobs."""
+    # Job creation: remember what was selected so the jobs list can show the file/folder.
+    block = _sub(block, '        "items": [{"title": (it.get("name") or "RapidSeedbox file")[:200], "status": "queued",',
+        '        "target_name": _remote_target_name(raw_items, items),\n'
+        '        "source_paths": [str(r.get("folder_id") or r.get("file_id") or r.get("name") or "")[:500] for r in raw_items[:50]],\n'
+        '        "current_file": None,\n'
+        '        "skipped_duplicates": 0,\n'
+        '        "cancel_requested": False,\n'
+        '        "items": [{"title": (it.get("name") or "RapidSeedbox file")[:200], "status": "queued",')
+    block = _sub(block, 'def _rapidseedbox_import_job(items, tags, user_id, username, private, job_id):\n    import shutil\n',
+        'def _rapidseedbox_import_job(items, tags, user_id, username, private, job_id):\n    import shutil, time\n')
+    block = _sub(block, '    def _cancelled():\n        j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})\n        return bool(j and j.get("cancel_requested"))\n',
+        '    def _cancelled():\n        j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})\n        return bool(j and j.get("cancel_requested"))\n\n'
+        '    def _duplicate(i, existing):\n'
+        '        sync.import_jobs.update_one({"_id": job_oid}, {"$set": {f"items.{i}.status": "done", f"items.{i}.duplicate": True,\n'
+        '            f"items.{i}.media_id": str(existing["_id"]), f"items.{i}.pct": 100,\n'
+        '            "updated_at": datetime.now(timezone.utc).isoformat()}, "$inc": {"done": 1, "skipped_duplicates": 1}})\n')
+    # Workers no longer flip the whole job to cancelled while siblings are mid-transfer; the loop finalizes it.
+    block = _sub(block, '        if _cancelled():\n            _job_set({"status": "cancelled"})\n            return\n        tmpdir',
+        '        if _cancelled():\n            return\n        tmpdir')
+    block = _sub(block, '            _job_item(i, "downloading", pct=0)\n',
+        '            _job_item(i, "downloading", pct=0)\n'
+        '            _job_set({"current_file": str(it.get("file_id") or it.get("name") or "")[:500]})\n'
+        '            _checked = [time.monotonic()]\n')
+    block = _sub(block, '                _job_item(i, "downloading", pct=int(done * 100 / total) if total else 0)\n',
+        '                _job_item(i, "downloading", pct=int(done * 100 / total) if total else 0)\n'
+        '                if time.monotonic() - _checked[0] >= 5:\n'
+        '                    _checked[0] = time.monotonic()\n'
+        '                    if _cancelled():\n'
+        '                        raise _RemoteImportCancelled()\n')
+    block = _sub(block, '            digest = dl["file_hash"]\n            claim = user_id + ":" + digest\n',
+        '            digest = dl["file_hash"]\n'
+        '            if _cancelled():\n'
+        '                raise _RemoteImportCancelled()\n'
+        '            claim = "sha256:" + digest\n')
+    block = _sub(block, 'sync.media.find_one({"author_id":user_id,"file_hash":digest,"is_deleted":{"$ne":True}})',
+        'sync.media.find_one({"file_hash":digest,"is_deleted":{"$ne":True}},{"_id":1})', 2)
+    block = _sub(block, '_job_item(i,"done",media_id=str(existing["_id"]),pct=100,inc={"done":1})', '_duplicate(i, existing)', 2)
+    block = _sub(block, '            _job_item(i, "processing", pct=100)\n            with open(local_path, "rb") as fobj:',
+        '            if _cancelled():\n                raise _RemoteImportCancelled()\n'
+        '            _job_item(i, "processing", pct=100)\n            with open(local_path, "rb") as fobj:')
+    block = _sub(block, '        except Exception as e:\n            logger.error(f"RapidSeedbox import failed for',
+        '        except _RemoteImportCancelled:\n            _job_item(i, "cancelled", pct=0)\n'
+        '        except Exception as e:\n            logger.error(f"RapidSeedbox import failed for')
+    block = _sub(block, '    _job_set({"status": "cancelled" if _cancelled() else "completed"})',
+        '    _job_set({"status": "cancelled" if _cancelled() else "completed", "current_file": None})')
+    block = _sub(block, '"done": sum(it["status"] == "done" for it in items),',
+        '"done": sum(it["status"] == "done" for it in items), "skipped_duplicates": sum(bool(it.get("duplicate")) for it in items), "current_file": None,')
+    block = _sub(block, '"done":sum(x["status"]=="done" for x in job["items"]),',
+        '"done":sum(x["status"]=="done" for x in job["items"]),"skipped_duplicates":sum(bool(x.get("duplicate")) for x in job["items"]),"current_file":None,')
+    block = _sub(block, '{"status":1,"total":1,"done":1,"failed":1,"created_at":1}).sort("created_at",-1).limit(20).to_list(20)\n    return [{"job_id":str(row.pop("_id")), **row} for row in rows]',
+        '{"status":1,"total":1,"done":1,"failed":1,"created_at":1,"updated_at":1,"skipped_duplicates":1,"current_file":1,"target_name":1,"source_paths":1,"cancel_requested":1,"remote_items":{"$slice":1},"items":{"$slice":1}}).sort("created_at",-1).limit(20).to_list(20)\n    return [_remote_job_summary(row) for row in rows]')
+    block = _sub(block, 'async def _remote_media_loop():\n    import asyncio\n',
+        'async def _remote_media_loop():\n    import asyncio\n'
+        '    try:\n        await db.media.create_index("file_hash", name="file_hash_lookup", sparse=True)\n'
+        '    except Exception:\n        logger.exception("file_hash index creation failed")\n')
+    return block + REMOTE_JOB_HELPERS
+
+
+REMOTE_JOB_HELPERS = '''
+
+class _RemoteImportCancelled(Exception):
+    """Raised inside a RapidSeedbox transfer when the job was cancelled."""
+
+
+def _remote_target_name(raw_items, items):
+    names = [str(r.get("name") or r.get("folder_id") or r.get("file_id") or "").strip() for r in raw_items]
+    names = [n for n in names if n]
+    if len(raw_items) == 1 and names:
+        return names[0][:300]
+    parents = {str(it.get("file_id") or "").rstrip("/").rsplit("/", 1)[0] for it in items if "/" in str(it.get("file_id") or "")}
+    if len(parents) == 1:
+        return ("%d items in %s" % (len(raw_items), parents.pop()))[:300]
+    label = ", ".join(names[:3]) + (" +%d more" % (len(names) - 3) if len(names) > 3 else "")
+    return label[:300] or "RapidSeedbox import"
+
+
+def _remote_job_summary(row):
+    row = dict(row)
+    job_id = str(row.pop("_id"))
+    remote = row.pop("remote_items", None) or []
+    first = row.pop("items", None) or []
+    target = row.get("target_name")
+    if not target:
+        path = str((remote[0] or {}).get("file_id") or "") if remote else ""
+        if "/" in path.rstrip("/"):
+            target = path.rstrip("/").rsplit("/", 1)[0]
+        elif path:
+            target = path
+        elif first:
+            target = first[0].get("title")
+    status = row.get("status")
+    return {"job_id": job_id, "status": status, "total": row.get("total", 0), "done": row.get("done", 0),
+            "failed": row.get("failed", 0), "skipped_duplicates": row.get("skipped_duplicates") or 0,
+            "target_name": target or "RapidSeedbox import", "source_paths": row.get("source_paths") or [],
+            "current_file": row.get("current_file") if status in ("running", "cancelling") else None,
+            "cancel_requested": bool(row.get("cancel_requested")),
+            "created_at": row.get("created_at"), "updated_at": row.get("updated_at")}
+
+
+_REMOTE_ACTIVE = ("queued", "running", "cancelling", "interrupted")
+
+
+@api_router.post("/rapidseedbox/jobs/{job_id}/cancel")
+async def rapidseedbox_cancel(job_id: str, admin: dict = Depends(require_admin)):
+    if not ObjectId.is_valid(job_id):
+        raise HTTPException(status_code=404, detail="Job not found")
+    query = {"_id": ObjectId(job_id), "source": "rapidseedbox_import"}
+    job = await db.import_jobs.find_one(query, {"status": 1, "updated_at": 1, "created_at": 1})
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    status = job.get("status")
+    if status not in _REMOTE_ACTIVE:
+        return {"ok": True, "job_id": job_id, "status": status}
+    stale = status in ("queued", "interrupted")
+    if not stale:
+        try:
+            last = datetime.fromisoformat(job.get("updated_at") or job.get("created_at"))
+            stale = (datetime.now(timezone.utc) - last).total_seconds() > 300
+        except Exception:
+            stale = True
+    new_status = "cancelled" if stale else "cancelling"
+    fields = {"cancel_requested": True, "status": new_status, "updated_at": datetime.now(timezone.utc).isoformat()}
+    if stale:
+        fields["current_file"] = None
+    result = await db.import_jobs.update_one({**query, "status": status}, {"$set": fields})
+    if not result.modified_count:
+        latest = await db.import_jobs.find_one(query, {"status": 1})
+        return {"ok": True, "job_id": job_id, "status": (latest or {}).get("status")}
+    logger.info("RapidSeedbox job %s cancel requested by admin=%s -> %s", job_id, str(admin["_id"]), new_status)
+    return {"ok": True, "job_id": job_id, "status": new_status}
+'''

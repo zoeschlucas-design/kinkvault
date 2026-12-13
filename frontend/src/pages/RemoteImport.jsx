@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Folder, ChevronRight, Loader2, CheckCircle2, XCircle, Clock, Cloud, Film, Image as ImageIcon, Download } from "lucide-react";
+import { Folder, ChevronRight, Loader2, CheckCircle2, XCircle, Clock, Cloud, Film, Image as ImageIcon, Download, Copy, Ban } from "lucide-react";
+
+const ACTIVE_JOB = ["queued", "running", "cancelling"];
 import { toast } from "sonner";
 import api, { formatApiError } from "../lib/api";
 
@@ -57,6 +59,19 @@ export default function RemoteImport() {
   };
   const refreshJobs = () => api.get("/rapidseedbox/jobs").then(({data}) => setHistory(data)).catch(() => {});
   useEffect(() => { refreshJobs(); }, []);
+  const [cancellingId, setCancellingId] = useState(null);
+  const cancelJob = async (id) => {
+    if (!window.confirm("Cancel this import? Files already imported stay in KinkVault.")) return;
+    setCancellingId(id);
+    try {
+      const { data } = await api.post(`/rapidseedbox/jobs/${id}/cancel`);
+      toast.success(data.status === "cancelling" ? "Stopping after the files in progress…" : "Import cancelled");
+      refreshJobs();
+      if (id === jobId) api.get(`/import-jobs/${id}`).then(({ data: j }) => setJob(j)).catch(() => {});
+    } catch (err) {
+      toast.error(formatApiError(err.response?.data?.detail) || "Couldn't cancel import");
+    } finally { setCancellingId(null); }
+  };
   const resume = async (id) => { try { await api.post(`/rapidseedbox/jobs/${id}/resume`); setJob(null); setJobId(null); refreshJobs(); setTimeout(() => setJobId(id), 0); } catch { toast.error("Unable to resume job"); } };
 
   const folderId = path[path.length - 1].id;
@@ -148,18 +163,37 @@ export default function RemoteImport() {
 
       <button onClick={()=>setEditingConnection(true)} className="mb-4 text-sm text-[var(--kv-link)]">Connection settings</button>
       <button onClick={publishVideos} disabled={publishing} className="block mb-4 px-4 py-2 rounded-xl border border-white/20 text-sm text-white disabled:opacity-50">{publishing ? "Checking videos…" : "Publish All Imported Videos"}</button>
-      {history.length > 0 && <div className="kv-remote-history mb-4 space-y-2">{history.map(h => <div key={h.job_id} className="flex gap-3 text-sm items-center"><button onClick={() => setJobId(h.job_id)}>{h.status} · {h.done}/{h.total}</button>{h.status !== "running" && h.done < h.total && <button onClick={() => resume(h.job_id)} className="text-[var(--kv-link)]">Resume</button>}</div>)}</div>}
+      {history.length > 0 && <div className="kv-remote-history mb-4 space-y-2" data-testid="rapidseedbox-history">{history.map(h => {
+        const active = ACTIVE_JOB.includes(h.status);
+        return <div key={h.job_id} className="p-3 rounded-xl border border-white/10 bg-[#0B0B0D] text-sm">
+          <button onClick={() => setJobId(h.job_id)} className="w-full text-left min-w-0">
+            <span className="flex items-center gap-2 text-white min-w-0"><Folder size={14} className="shrink-0 text-[var(--kv-link)]" /><span className="truncate" title={h.target_name}>{h.target_name || "RapidSeedbox import"}</span></span>
+            <span className="block mt-1 font-mono text-xs text-[#A1A1AA]">{h.status} · {h.done}/{h.total}{h.skipped_duplicates ? ` · ${h.skipped_duplicates} duplicate${h.skipped_duplicates === 1 ? "" : "s"} skipped` : ""}{h.failed ? ` · ${h.failed} failed` : ""}</span>
+            {active && h.current_file && <span className="block mt-1 text-xs text-[#f0a020] truncate" title={h.current_file}>Uploading: {h.current_file}</span>}
+          </button>
+          <div className="flex gap-2 mt-2">
+            {active && h.status !== "cancelling" && <button onClick={() => cancelJob(h.job_id)} disabled={cancellingId === h.job_id} data-testid={`rapidseedbox-cancel-${h.job_id}`} className="min-h-[44px] px-4 rounded-xl border border-[#FF2A5F]/50 text-[#FF2A5F] disabled:opacity-50">{cancellingId === h.job_id ? "Cancelling…" : "Cancel"}</button>}
+            {!active && h.done < h.total && <button onClick={() => resume(h.job_id)} className="min-h-[44px] px-4 rounded-xl border border-white/20 text-[var(--kv-link)]">Resume</button>}
+          </div>
+        </div>;
+      })}</div>}
       {jobId && job && (
         <div className="kv-remote-job mb-6 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D]" data-testid="rapidseedbox-job">
           <div className="flex items-center justify-between mb-2">
-            <span className="font-mono text-xs text-white uppercase tracking-wider">{job.status === "completed" ? "Import complete" : job.status === "cancelled" ? "Cancelled" : "Importing from RapidSeedbox…"}</span>
+            <span className="font-mono text-xs text-white uppercase tracking-wider">{job.status === "completed" ? "Import complete" : job.status === "cancelled" ? "Cancelled" : job.status === "cancelling" ? "Cancelling…" : "Importing from RapidSeedbox…"}</span>
             <span className="font-mono text-xs text-[#A1A1AA]" data-testid="rapidseedbox-job-count">{done}/{job.total}{job.failed ? ` · ${job.failed} failed` : ""}</span>
           </div>
+          {job.target_name && <p className="text-sm text-white truncate mb-1" title={job.target_name}><Folder size={14} className="inline mr-1 text-[var(--kv-link)]" />{job.target_name}</p>}
+          {ACTIVE_JOB.includes(job.status) && job.current_file && <p className="text-xs text-[#f0a020] truncate mb-1" data-testid="rapidseedbox-current-file" title={job.current_file}>Uploading: {job.current_file}</p>}
+          {job.skipped_duplicates > 0 && <p className="text-xs text-[#A1A1AA] mb-2" data-testid="rapidseedbox-duplicates">{job.skipped_duplicates} duplicate{job.skipped_duplicates === 1 ? "" : "s"} skipped (already in KinkVault)</p>}
+          {ACTIVE_JOB.includes(job.status) && job.status !== "cancelling" && <button onClick={() => cancelJob(jobId)} disabled={cancellingId === jobId} data-testid="rapidseedbox-cancel" className="mb-3 min-h-[44px] w-full sm:w-auto px-4 rounded-xl border border-[#FF2A5F]/50 text-[#FF2A5F] text-sm disabled:opacity-50">{cancellingId === jobId ? "Cancelling…" : "Cancel import"}</button>}
           <div className="h-2 bg-[#1C1C1F] rounded-full overflow-hidden"><div className="h-full bg-[#0066FF] transition-all" style={{ width: `${pct}%` }} /></div>
           <div className="mt-3 max-h-60 overflow-auto space-y-1">
             {(job.items || []).map((it, i) => (
               <div key={i} className="flex items-center gap-2 text-xs">
-                {it.status === "done" ? <CheckCircle2 size={14} className="text-[#3fb950] shrink-0" />
+                {it.status === "done" && it.duplicate ? <Copy size={14} className="text-[#A1A1AA] shrink-0" />
+                  : it.status === "done" ? <CheckCircle2 size={14} className="text-[#3fb950] shrink-0" />
+                  : it.status === "cancelled" ? <Ban size={14} className="text-[#52525B] shrink-0" />
                   : it.status === "failed" ? <XCircle size={14} className="text-[#FF2A5F] shrink-0" />
                   : it.status === "downloading" || it.status === "processing" ? <Loader2 size={14} className="animate-spin text-[#f0a020] shrink-0" />
                   : <Clock size={14} className="text-[#52525B] shrink-0" />}
@@ -170,6 +204,8 @@ export default function RemoteImport() {
                     <span className="font-mono text-[9px] text-[#f0a020] tabular-nums">{it.pct}%</span>
                   </span>
                 )}
+                {it.duplicate && <span className="ml-auto shrink-0 font-mono text-[9px] text-[#A1A1AA]">duplicate · skipped</span>}
+                {it.status === "cancelled" && <span className="ml-auto shrink-0 font-mono text-[9px] text-[#52525B]">cancelled</span>}
                 {it.status === "processing" && <span className="ml-auto shrink-0 font-mono text-[9px] text-[#f0a020]">processing…</span>}
                 {it.status === "failed" && it.error && <span className="text-[#e57373]/60 font-mono text-[9px] truncate ml-auto shrink-0 max-w-[40%]" title={it.error}>{it.error}</span>}
               </div>
