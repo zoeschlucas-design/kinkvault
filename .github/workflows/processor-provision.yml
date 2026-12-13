@@ -75,6 +75,7 @@ jobs:
           assert 'run_in_threadpool(_queue_media_selection, "data-config"' in backend
           assert 'original_filename' in backend
           assert '/admin/backfill-detect-studios' in backend
+          assert '/admin/titles/unlock-all' in backend
           assert 'data-testid="detect-studio-btn"' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'merge_watermarks(watermarks)' in open('.cloud-native/backend/ai_engine.py').read()
           assert 'install_studio_routes' in backend

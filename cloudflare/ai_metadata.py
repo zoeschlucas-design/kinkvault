@@ -167,6 +167,7 @@ _HINT_NOISE = {"mobile", "hd", "fullhd", "final", "export", "render", "x264", "x
                "web", "copy", "pt", "part", "xxx", "1080p", "720p", "480p", "2160p", "4k"}
 _HINT_GENERIC = {"video", "videos", "clip", "scene", "movie", "img", "vid", "untitled", "mobile", "photo",
                  "image", "pic", "download", "file", "media", "imported"}
+_FILENAME_PART = re.compile(r"(?<![A-Za-z0-9])(?:part|pt)[\s._-]*(\d{1,4})(?![A-Za-z0-9])", re.I)
 _HINT_SKIP = re.compile(r"(?:\d+p|\d+k|pt\d*|part\d+|p\d+|vol\d+|ep\d+|\d{5,})", re.I)
 
 
@@ -175,6 +176,10 @@ def _hint_from_name(name):
         return None
     base = clean_display_title(name.strip().rsplit("/", 1)[-1])
     base = re.sub(r"[\s_-]*\(\d{1,5}\)\s*$", "", base)
+    part = _FILENAME_PART.search(base)
+    suffix = f" (Part {int(part.group(1))})" if part else ""
+    if part:
+        base = re.sub(r"\(\s*\)", "", _FILENAME_PART.sub("", base))
     tokens = [t for t in re.split(r"[\s_.\-]+", base) if t]
     # Site/series prefix such as "wkv_120_": 3-5 letters followed by a short number.
     if len(tokens) >= 3 and re.fullmatch(r"[A-Za-z]{3,5}", tokens[0]) and re.fullmatch(r"\d{1,4}", tokens[1]) \
@@ -199,12 +204,12 @@ def _hint_from_name(name):
     # An unexpanded abbreviation (letters with no vowel) would read as garbage: leave the title to the AI.
     if any(len(w) >= 3 and w.isalpha() and not re.search(r"[aeiouy]", w) for w in words):
         return None
-    return " ".join(w.capitalize() for w in words)[:80]
+    return " ".join(w.capitalize() for w in words)[:80 - len(suffix)].rstrip() + suffix
 
 
 def extract_title_hint_from_filename(*names):
     """Readable title from a raw filename, e.g. wkv_120_cntryclub_120913_pt1 -> "Country Club".
-    Strips series prefixes, dates, part suffixes and trailing indexes and expands known
+    Preserves part numbers, strips series prefixes, dates and trailing indexes, and expands known
     abbreviations. Returns None when nothing reliable is left."""
     for name in names:
         hint = _hint_from_name(name)
@@ -225,6 +230,12 @@ def is_raw_filename_title(title):
                 or re.search(r"(?:^|[-.])\d{6,8}(?:$|[-.])", t))
 
 
+def strip_studio_prefix(title, studio):
+    if isinstance(title, str) and isinstance(studio, str) and title.casefold().startswith(studio.casefold() + ":"):
+        return title.split(":", 1)[1].strip() or title
+    return title
+
+
 def detect_studio_updates(doc, studio):
     """Write a detected studio and its tag, and title only from a known filename."""
     values = {"studio_detection_status": "complete" if studio else "not_found"}
@@ -238,8 +249,9 @@ def detect_studio_updates(doc, studio):
     if doc.get("title_locked") is not True:
         raw = doc.get("title") if is_raw_filename_title(doc.get("title")) else None
         cleaned = extract_title_hint_from_filename(doc.get("original_filename"), raw)
-        if cleaned:
-            values["title"] = (f"{studio}: {cleaned}" if studio else cleaned)[:120]
+        without_prefix = strip_studio_prefix(doc.get("title"), studio)
+        if cleaned or without_prefix != doc.get("title"):
+            values["title"] = (cleaned or without_prefix)[:120]
             if raw and not doc.get("original_filename"):
                 values["original_filename"] = raw[:255]
     return update
@@ -277,13 +289,15 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
             base = hint or values.get("ai_title") or base
         base = clean_display_title(base)
         old_studio = previous.get("studio_watermark")
-        if isinstance(old_studio, str) and base.lower().startswith(old_studio.lower() + ":"):
-            base = base[len(old_studio)+1:].strip()
-        if base.lower().startswith(studio.lower() + ":"):
-            base = base[len(studio)+1:].strip()
-        base = normalize_filename_title(base)
-        if base and (replace_title or filename_hint) and previous.get("title_locked") is not True:
-            values["title"] = (studio + ": " + base)[:120]
+        base = normalize_filename_title(strip_studio_prefix(strip_studio_prefix(base, old_studio), studio))
+        existing_title = previous.get("title")
+        without_prefix = strip_studio_prefix(strip_studio_prefix(existing_title, old_studio), studio)
+        if previous.get("title_locked") is not True:
+            if base and (replace_title or filename_hint):
+                values["title"] = base[:120]
+            elif without_prefix != existing_title:
+                values["title"] = without_prefix[:120]
+        if "title" in values:
             values["ai_title"] = values["title"][:80]
         desc = str(previous.get("description") or "").strip()
         marker = "Visible studio watermark: "

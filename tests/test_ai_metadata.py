@@ -65,7 +65,7 @@ class GroundingTests(unittest.TestCase):
         result = {"caption": "A shirtless man outdoors.", "title": "Shirtless Man Outdoors",
                   "tags": ["shirtless", "outdoors"]}
         values = metadata_update(result, True, previous, refresh_metadata=True)["$set"]
-        self.assertEqual(values["title"], "Example: Shirtless Man Outdoors")
+        self.assertEqual(values["title"], "Shirtless Man Outdoors")
         self.assertEqual(values["tags"], ["manual", "shirtless", "outdoors", "example"])
         self.assertEqual(values["ai_added_tags"], ["outdoors", "example"])
         locked = metadata_update(result, True, {**previous, "title_locked": True}, refresh_metadata=True)
@@ -94,34 +94,45 @@ class StudioMetadataTests(unittest.TestCase):
                                  {"title": "training_session_627312_1080p.mp4"})
         self.assertEqual(values["$set"]["studio_key"], "straightmenintrouble")
         self.assertEqual(values["$set"]["studio_watermark"], "Straight Men In Trouble")
-        self.assertEqual(values["$set"]["title"], "Straight Men In Trouble: Training Session")
+        self.assertEqual(values["$set"]["title"], "Training Session")
         self.assertIn("straight men in trouble", values["$addToSet"]["tags"]["$each"])
 
     def test_studio_title_uses_saved_filename_instead_of_caption_title(self):
         previous = {"title": "Old AI-generated title", "original_filename": "wkv_120_cntryclub_120913_pt1.mp4"}
         result = {"watermark": "Example Studio", "title": "A Shirtless Man", "caption": "A shirtless man."}
         update = metadata_update(result, False, previous)
-        self.assertEqual(update["$set"]["title"], "Example Studio: Country Club")
+        self.assertEqual(update["$set"]["title"], "Country Club (Part 1)")
         self.assertIn("example studio", update["$addToSet"]["tags"]["$each"])
         self.assertNotIn("title", metadata_update(result, True, {**previous, "title_locked": True})["$set"])
 
     def test_legacy_filename_with_spaces_is_preserved_when_replaced(self):
         update = metadata_update({"watermark": "Example Studio"}, False, {"title": "Country Club 1080p.mp4"})
-        self.assertEqual(update["$set"]["title"], "Example Studio: Country Club")
+        self.assertEqual(update["$set"]["title"], "Country Club")
         self.assertEqual(update["$set"]["original_filename"], "Country Club 1080p.mp4")
 
     def test_studio_only_country_club_uses_actual_filename(self):
         doc = {"title": "wkv_120_cntryclub_120913_pt1.mp4"}
         update = detect_studio_updates(doc, "Straight Men In Trouble")
-        self.assertEqual(update["$set"]["title"], "Straight Men In Trouble: Country Club")
+        self.assertEqual(update["$set"]["title"], "Country Club (Part 1)")
         self.assertEqual(update["$set"]["original_filename"], doc["title"])
         self.assertEqual(update["$addToSet"]["tags"], "straight men in trouble")
         self.assertNotIn("ai_caption", update["$set"])
         self.assertNotIn("title", detect_studio_updates(
             {**doc, "title_locked": True}, "Straight Men In Trouble")["$set"])
-        self.assertEqual(detect_studio_updates(doc, None)["$set"]["title"], "Country Club")
+        self.assertEqual(detect_studio_updates(doc, None)["$set"]["title"], "Country Club (Part 1)")
+        self.assertEqual(detect_studio_updates(
+            {"title": "AI caption title", "original_filename": doc["title"]},
+            "Straight Men In Trouble")["$set"]["title"], "Country Club (Part 1)")
         self.assertNotIn("title", detect_studio_updates(
             {"title": "Caption-derived name"}, "Straight Men In Trouble")["$set"])
+        update = detect_studio_updates(
+            {"original_filename": "wkv_120_cntryclub_120913.mp4", "title": "Country Club Part 7"},
+            "Straight Men In Trouble")
+        self.assertEqual(update["$set"]["title"], "Country Club")
+        self.assertEqual(detect_studio_updates(
+            {"title": "Straight Men In Trouble: Country Club"}, "Straight Men In Trouble")["$set"]["title"],
+            "Country Club")
+
 
     def test_manual_title_preserved(self):
         values = metadata_update({"watermark": "FratX"}, False, {"title": "My custom title"})
@@ -131,8 +142,8 @@ class StudioMetadataTests(unittest.TestCase):
 
 class FilenameTitleTests(unittest.TestCase):
     def test_hint_cleans_coded_filenames(self):
-        for raw, want in [("wkv_120_cntryclub_120913_pt1", "Country Club"), ("wkv_120_cntryclub_120913_pt1.mp4", "Country Club"),
-                          ("college_jock-(309)", "College Jock"), ("wkv_125_wrstlg_match_031514_part2", "Wrestling Match"),
+        for raw, want in [("wkv_120_cntryclub_120913_pt1", "Country Club (Part 1)"), ("wkv_120_cntryclub_120913_pt1.mp4", "Country Club (Part 1)"),
+                          ("college_jock-(309)", "College Jock"), ("wkv_125_wrstlg_match_031514_part2", "Wrestling Match (Part 2)"), ("Country Club (Part3).mp4", "Country Club (Part 3)"),
                           ("coll_bldg_apt_univ", "College Building Apartment University")]:
             self.assertEqual(extract_title_hint_from_filename(raw), want, raw)
         for raw in ("IMG_1234", "video_001", "scene1_mobile", "wkv_120_xcvbn_120913", "", None, 5):
@@ -148,9 +159,9 @@ class FilenameTitleTests(unittest.TestCase):
     def test_raw_title_resolves_to_clean_title_even_when_ai_does_not_replace(self):
         prev = {"title": "wkv_120_cntryclub_120913_pt1"}
         values = metadata_update({"caption": "Two men in a locker room.", "title": "Two Men Locker"}, False, prev)["$set"]
-        self.assertEqual(values["title"], "Country Club")
+        self.assertEqual(values["title"], "Country Club (Part 1)")
         studio = metadata_update({"watermark": "StraightUpGuys", "caption": "Two men."}, False, prev)["$set"]
-        self.assertEqual(studio["title"], "StraightUpGuys: Country Club")
+        self.assertEqual(studio["title"], "Country Club (Part 1)")
         values = metadata_update({"caption": "A shirtless man poses outdoors.", "title": "Shirtless Man"}, False,
                                  {"title": "college_jock-(309)", "original_filename": "college_jock-(309).mp4"})["$set"]
         self.assertEqual(values["title"], "College Jock")

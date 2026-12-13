@@ -21,6 +21,13 @@ def _detect_studio_worker(item):
             sync.media.update_one(guard, update)
         return True
     if doc.get("studio_locked") or doc.get("studio_detection_status") == "not_found":
+        update = detect_studio_updates(doc, None)
+        title = update["$set"].get("title")
+        if title and title != doc.get("title"):
+            fields = {key: value for key, value in update["$set"].items()
+                      if key in ("title", "original_filename")}
+            guard = {**source, "title": doc.get("title"), "title_locked": {"$ne": True}}
+            sync.media.update_one(guard, {"$set": fields})
         return True
     eligible = {**source, "studio_locked": {"$ne": True},
                 "studio_watermark": {"$in": [None, ""]}}
@@ -77,11 +84,18 @@ async def admin_detect_studios(staff: dict = Depends(require_staff), limit: int 
     query = {"is_deleted": {"$ne": True}, "media_type": {"$in": ["image", "video"]}, "$or": [
         {"studio_watermark": {"$in": [None, ""]}, "studio_locked": {"$ne": True},
          "studio_detection_status": {"$ne": "not_found"}},
+        {"original_filename": {"$gt": ""}, "title_locked": {"$ne": True}},
         {"studio_watermark": {"$gt": ""}, "title_locked": {"$ne": True},
-         "title": {"$regex": r"_|\(\d+\)$|\.(mp4|mov|mkv|avi|webm|wmv|jpg|jpeg|png|webp)$", "$options": "i"}},
+         "title": {"$regex": r"^[^:]{1,60}:|_|\(\d+\)$|\.(mp4|mov|mkv|avi|webm|wmv|jpg|jpeg|png|webp)$", "$options": "i"}},
     ]}
     return await run_in_threadpool(_queue_media_selection, "studio-detection", _detect_studio_worker,
                                    query, limit, 1, 2.0)
+
+@api_router.post("/admin/titles/unlock-all")
+async def admin_unlock_all_titles(admin: dict = Depends(require_admin)):
+    changed = await db.media.update_many({"is_deleted": {"$ne": True}, "title_locked": True},
+                                         {"$set": {"title_locked": False}})
+    return {"unlocked": changed.modified_count}
 '''
 
 
@@ -93,6 +107,23 @@ def install(out, replace_once):
     replace_once(admin, '"data-config": "data", ai: "data"', '"data-config": "data", "studio-detection": "data", ai: "data"')
     replace_once(admin, 'pollJob(j.job_id, k, SETTERS[k], RESUME_LABELS[k]);',
                  'pollJob(j.job_id, k, SETTERS[k], j.kind === "studio-detection" ? "Detect Studio" : RESUME_LABELS[k]);')
+    replace_once(admin, "function Content({ isAdmin }) {",
+                 """function Content({ isAdmin }) {
+  const [unlockingTitles, setUnlockingTitles] = useState(false);
+  const unlockAllTitles = async () => {
+    if (!window.confirm("Unlock every active post title? Automated jobs can rename those titles afterward.")) return;
+    setUnlockingTitles(true);
+    try {
+      const { data } = await api.post("/admin/titles/unlock-all");
+      setMedia(posts => posts.map(post => ({ ...post, title_locked: false })));
+      toast.success(`Unlocked ${data.unlocked} titles.`);
+    } catch (error) {
+      toast.error(formatApiError(error.response?.data?.detail));
+    } finally {
+      setUnlockingTitles(false);
+    }
+  };
+""")
     replace_once(admin, '        <AiCostReadout />',
                  '''        <button type="button" className="kv-button" data-testid="detect-studio-btn" disabled={aiBackfilling}
           onClick={() => {
@@ -100,4 +131,6 @@ def install(out, replace_once):
               startJob("/admin/backfill-detect-studios", "data", setAiBackfilling, "Detect Studio", "No eligible media to check");
             }
           }}>Detect Studio</button>
+        {isAdmin && <button type="button" className="kv-button" disabled={unlockingTitles}
+          onClick={unlockAllTitles}>Unlock all titles</button>}
         <AiCostReadout />''')

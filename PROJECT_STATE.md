@@ -935,3 +935,9 @@ The owner’s example showed a correctly detected studio with a caption-derived 
 ## Detect Studio in Admin Content (Dec 13)
 
 Added a studio-only AI processor job to Admin → Content. It checks unassigned media for a readable studio watermark, adds the studio and public tag, and uses the cleaned original filename or a still-raw title. Filename cleanup for posts with an existing studio uses no inference. A readable wkv_120_cntryclub_120913_pt1.mp4 becomes Straight Men In Trouble: Country Club when that mark is detected. Locked titles are retained. Absent marks are recorded to avoid repeated paid scanning, and files without a recoverable filename retain their title. Generated compile, 38 Python checks and a generated worker test with stub inference passed. No paid job or production record edit was started. Deployment pending.
+
+- Detect Studio 297c3dd passed production workflow 49169759517 and startup audit 49169759551 before the owner revised the naming rule.
+
+## Filename-only studio titles and admin title unlock (Dec 13)
+
+Detect Studio restores clean filenames as display titles, keeps studio names as separate metadata and tags, and removes a matching old studio prefix from unlocked titles. Explicit filename part markers such as pt1, part2 and (Part3) survive cleanup; unmarked filenames get no part number. Known studios with a saved original filename can restore titles without inference. Active post title locks can be cleared in Admin → Content with an administrator confirmation. The operation only updates title_locked and reports the changed count. It was not executed on production because this session has no authenticated admin access. Generated backend compilation, Python regressions and an admin authorization smoke test passed. Deployment pending.

@@ -93,7 +93,7 @@ class Backends:
         skipped = []
         run_job(self.coll, doc, skipped=skipped)
         after = self.get(doc)
-        self.assertEqual(after["title"], "FratX: Training Session")
+        self.assertEqual(after["title"], "Training Session")
         self.assertEqual(after["studio_watermark"], "FratX")
         self.assertIn("Visible studio watermark: FratX.", after["description"])
         self.assertEqual(skipped, [])
@@ -104,7 +104,7 @@ class Backends:
         self.assertEqual(self.get(doc)["title"], "Manual")
         self.coll.update_one({"_id": doc["_id"]}, {"$set": {"title_locked": False}})
         run_job(self.coll, doc)
-        self.assertEqual(self.get(doc)["title"], "FratX: Manual")
+        self.assertEqual(self.get(doc)["title"], "Manual")
 
     def test_matches_unguarded_result_when_nothing_is_locked(self):
         doc = self.put()
@@ -120,12 +120,12 @@ class Backends:
         doc = self.put()
         self.assertNotIn("title_locked", doc)
         run_job(self.coll, doc)
-        self.assertEqual(self.get(doc)["title"], "FratX: Training Session")
+        self.assertEqual(self.get(doc)["title"], "Training Session")
 
     def test_null_and_non_boolean_lock_values_are_unlocked(self):
         doc = self.put(title_locked=None, studio_locked="yes")
         run_job(self.coll, doc)
-        self.assertEqual(self.get(doc)["title"], "FratX: Training Session")
+        self.assertEqual(self.get(doc)["title"], "Training Session")
 
     # ---- concurrent updates ------------------------------------------------------------------
     def test_lock_set_after_the_job_read_the_record_still_wins(self):
