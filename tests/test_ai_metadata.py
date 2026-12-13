@@ -1,6 +1,6 @@
 import unittest
 
-from cloudflare.ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
+from cloudflare.ai_metadata import detect_studio_updates, extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
 
 
 class AiMetadataTests(unittest.TestCase):
@@ -109,6 +109,19 @@ class StudioMetadataTests(unittest.TestCase):
         update = metadata_update({"watermark": "Example Studio"}, False, {"title": "Country Club 1080p.mp4"})
         self.assertEqual(update["$set"]["title"], "Example Studio: Country Club")
         self.assertEqual(update["$set"]["original_filename"], "Country Club 1080p.mp4")
+
+    def test_studio_only_country_club_uses_actual_filename(self):
+        doc = {"title": "wkv_120_cntryclub_120913_pt1.mp4"}
+        update = detect_studio_updates(doc, "Straight Men In Trouble")
+        self.assertEqual(update["$set"]["title"], "Straight Men In Trouble: Country Club")
+        self.assertEqual(update["$set"]["original_filename"], doc["title"])
+        self.assertEqual(update["$addToSet"]["tags"], "straight men in trouble")
+        self.assertNotIn("ai_caption", update["$set"])
+        self.assertNotIn("title", detect_studio_updates(
+            {**doc, "title_locked": True}, "Straight Men In Trouble")["$set"])
+        self.assertEqual(detect_studio_updates(doc, None)["$set"]["title"], "Country Club")
+        self.assertNotIn("title", detect_studio_updates(
+            {"title": "Caption-derived name"}, "Straight Men In Trouble")["$set"])
 
     def test_manual_title_preserved(self):
         values = metadata_update({"watermark": "FratX"}, False, {"title": "My custom title"})

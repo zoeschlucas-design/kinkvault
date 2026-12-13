@@ -225,6 +225,26 @@ def is_raw_filename_title(title):
                 or re.search(r"(?:^|[-.])\d{6,8}(?:$|[-.])", t))
 
 
+def detect_studio_updates(doc, studio):
+    """Write a detected studio and its tag, and title only from a known filename."""
+    values = {"studio_detection_status": "complete" if studio else "not_found"}
+    update = {"$set": values}
+    if studio:
+        tag = studio.lower()
+        values.update(studio_watermark=studio, studio_key=re.sub(r"[^a-z0-9]", "", tag))
+        update["$addToSet"] = {"tags": tag}
+        if tag not in (doc.get("tags") or []):
+            update["$addToSet"]["ai_added_tags"] = tag
+    if doc.get("title_locked") is not True:
+        raw = doc.get("title") if is_raw_filename_title(doc.get("title")) else None
+        cleaned = extract_title_hint_from_filename(doc.get("original_filename"), raw)
+        if cleaned:
+            values["title"] = (f"{studio}: {cleaned}" if studio else cleaned)[:120]
+            if raw and not doc.get("original_filename"):
+                values["original_filename"] = raw[:255]
+    return update
+
+
 def metadata_update(result, replace_title, previous=None, *, refresh_metadata=False):
     result = ground_result(result)
     previous = previous or {}

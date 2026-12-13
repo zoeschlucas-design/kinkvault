@@ -6,7 +6,7 @@ import api, { formatApiError } from "../lib/api";
 
 const KINDS = {
   "data-config": "AI Data Config", ai: "AI tagging", "ai-retag": "Batch backfill (re-tag)", titles: "Titles", thumbnails: "Thumbnails",
-  "upload-media": "Upload processing", "media-analysis": "Post analysis",
+  "studio-detection": "Detect Studio", "upload-media": "Upload processing", "media-analysis": "Post analysis",
   untitled: "Name untitled posts", enhance: "Super-resolution", pixelscan: "Pixelated scan", pixeldelete: "Pixelated delete",
   dupehash: "Duplicate hashing", categoryresort: "Category re-sort",
 };

@@ -5,7 +5,7 @@ from cloudflare import job_reliability as rules
 
 class ProcessorRoutingTests(unittest.TestCase):
     def test_ai_routes(self):
-        for kind in ("data-config", "ai", "ai-retag", "titles", "untitled", "scenes", "media-analysis"):
+        for kind in ("data-config", "ai", "ai-retag", "titles", "untitled", "scenes", "media-analysis", "studio-detection"):
             with self.subTest(kind=kind):
                 self.assertEqual(rules.processor_role(kind), "ai")
 

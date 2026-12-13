@@ -1669,6 +1669,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
             'Refresh titles and AI tags across the library and fill missing video covers.')
         from cloudflare.media_dispatch import install as install_media_dispatch
         install_media_dispatch(OUT, replace_once)
+        from cloudflare.studio_detection import install as install_studio_detection
+        install_studio_detection(OUT, replace_once)
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
         replace_once(backend,

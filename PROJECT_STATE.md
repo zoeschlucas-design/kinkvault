@@ -929,3 +929,9 @@ AI frame merge previously discarded all studio readings if their text differed a
 ## Studio-prefixed filename titles (Dec 13)
 
 The owner’s example showed a correctly detected studio with a caption-derived title and clarified the desired title is Studio Name: Cleaned File Name. Studio titles now prefer a readable saved original filename. New direct/chunked uploads and RapidSeedbox imports preserve the source filename separately from the display title. Legacy titles that still resemble filenames are captured when replaced, including filenames with spaces. Existing title locks are enforced by the guarded write. If the source name is unavailable or generic, the existing title fallback remains. Generated backend compilation and 37 Python checks passed. No paid reanalysis was started. Deployment pending.
+
+- Watermark normalization a08a033 deployed successfully through workflow 49169099346 and startup audit 49169099587, including the live revision and health gates.
+
+## Detect Studio in Admin Content (Dec 13)
+
+Added a studio-only AI processor job to Admin → Content. It checks unassigned media for a readable studio watermark, adds the studio and public tag, and uses the cleaned original filename or a still-raw title. Filename cleanup for posts with an existing studio uses no inference. A readable wkv_120_cntryclub_120913_pt1.mp4 becomes Straight Men In Trouble: Country Club when that mark is detected. Locked titles are retained. Absent marks are recorded to avoid repeated paid scanning, and files without a recoverable filename retain their title. Generated compile, 38 Python checks and a generated worker test with stub inference passed. No paid job or production record edit was started. Deployment pending.
