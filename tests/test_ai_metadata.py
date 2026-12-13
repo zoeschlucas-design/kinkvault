@@ -56,3 +56,18 @@ class GroundingTests(unittest.TestCase):
         self.assertIn("mine", tags)
         self.assertNotIn("gloryhole", tags)  # earlier AI guess, unsupported now
         self.assertNotIn("title", update["$set"])
+
+
+class StudioMetadataTests(unittest.TestCase):
+    def test_studio_tag_and_clean_title(self):
+        values = metadata_update({"watermark": "straightmenintrouble.com", "tags": ["gear"]}, True,
+                                 {"title": "training_session_627312_1080p.mp4"})
+        self.assertEqual(values["$set"]["studio_key"], "straightmenintrouble")
+        self.assertEqual(values["$set"]["studio_watermark"], "Straight Men In Trouble")
+        self.assertEqual(values["$set"]["title"], "Straight Men In Trouble: Training Session")
+        self.assertIn("straight men in trouble", values["$addToSet"]["tags"]["$each"])
+
+    def test_manual_title_preserved(self):
+        values = metadata_update({"watermark": "FratX"}, False, {"title": "My custom title"})
+        self.assertNotIn("title", values["$set"])
+        self.assertEqual(values["$set"]["studio_key"], "fratx")
