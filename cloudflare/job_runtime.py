@@ -1361,7 +1361,7 @@ def _frame_at(path: str, ts: float, *, binary=None) -> Optional[Image.Image]:
     server = _once(server,
         '    if n in (None, "auto"):\n        n = _smart_frame_count(dur)\n',
         '    if n in (None, "auto"):\n'
-        '        seeks = [ts for ts in (15, 20, 30) if not dur or ts < dur]\n'
+        '        seeks = [ts for ts in (30, 45, 60) if not dur or ts < dur]\n'
         '        if not seeks:\n            seeks = [dur / 2]\n'
         '        frames = [frame for ts in seeks if (frame := _frame_at(local, ts)) is not None]\n'
         '        if frames:\n            return frames\n'
@@ -1369,7 +1369,7 @@ def _frame_at(path: str, ts: float, *, binary=None) -> Optional[Image.Image]:
         '        if first is None and not remote and _ffmpeg_bin() != "ffmpeg":\n'
         '            first = _frame_at(local, 0.0, binary="ffmpeg")\n'
         '        return [first] if first is not None else []\n',
-        "AI video seeks at 15, 20 and 30 seconds")
+        "AI video seeks at 30, 45 and 60 seconds")
     server = _once(server,
         '    if not dur or dur < 2:\n        f = _frame_at(local, 1.0)\n        return [f] if f else []',
         '    if not dur or dur < 2:\n        f = _frame_at(local, min(1.0, dur / 2) if dur else 0.0)\n'

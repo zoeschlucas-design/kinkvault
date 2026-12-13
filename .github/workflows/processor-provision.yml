@@ -51,7 +51,7 @@ jobs:
               assert route in backend
           assert "_kri_ksi_pace(sync)" in backend
           assert "def _kri_local_signals" in backend
-          assert "for ts in (15, 20, 30)" in backend
+          assert "seeks = [ts for ts in (30, 45, 60)" in backend
           assert "def _ai_image_frame" in backend
           assert "def _video_frame_source" in backend
           assert '"-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"' in backend

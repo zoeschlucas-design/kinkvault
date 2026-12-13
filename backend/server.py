@@ -541,11 +541,18 @@ def _smart_frame_count(dur: Optional[float]) -> int:
 
 def _video_frames(storage_path: str, ext: str, n=4) -> list:
     """Sample up to n frames evenly across a video for richer AI tagging.
-    Pass n=None (or 'auto') to choose the count from the clip's duration."""
+    Pass n=None (or 'auto') to sample AI metadata timestamps."""
     local = str(ensure_cached(storage_path))
     dur = _video_duration(local)
     if n in (None, "auto"):
-        n = _smart_frame_count(dur)
+        seeks = [ts for ts in (30, 45, 60) if not dur or ts < dur]
+        if not seeks:
+            seeks = [dur / 2]
+        frames = [frame for ts in seeks if (frame := _frame_at(local, ts)) is not None]
+        if not frames:
+            first = _frame_at(local, 0.0)
+            return [first] if first is not None else []
+        return frames
     if not dur or dur < 2:
         f = _frame_at(local, 1.0)
         return [f] if f else []
@@ -556,11 +563,6 @@ def _video_frames(storage_path: str, ext: str, n=4) -> list:
     else:
         step = (end - start) / (n - 1)
         stamps = [start + step * i for i in range(n)]
-        
-    stamps = sorted(set(stamps + [
-        ts for ts in (1.0, 5.0, 15.0, 20.0, 30.0, 45.0, 60.0)
-        if ts < dur
-    ]))
     frames = [_frame_at(local, ts) for ts in stamps]
     return [f for f in frames if f is not None]
 

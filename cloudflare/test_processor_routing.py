@@ -96,14 +96,22 @@ class BackfillReviewTests(unittest.TestCase):
                   and node.name == "_video_frames")
         frame = object()
         sampler = Mock(side_effect=[frame, frame, frame, frame, None, frame])
-        duration = Mock(side_effect=[40, 22, 0.6])
+        duration = Mock(side_effect=[90, 55, 0.6])
         ns = {"_video_frame_source": lambda _: "local.mp4", "_video_duration": duration,
               "_frame_at": sampler}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated frames>", "exec"), ns)
         self.assertEqual(ns["_video_frames"]("example.mp4", "mp4", n=None), [frame, frame, frame])
         self.assertEqual(ns["_video_frames"]("medium.mp4", "mp4", n=None), [frame])
         self.assertEqual(ns["_video_frames"]("short.mp4", "mp4", n=None), [frame])
-        self.assertEqual(sampler.call_args_list, [call("local.mp4", ts) for ts in (15, 20, 30, 15, 20, 0.3)])
+        self.assertEqual(sampler.call_args_list, [call("local.mp4", ts) for ts in (30, 45, 60, 30, 45, 0.3)])
+
+        sampler.reset_mock()
+        sampler.side_effect = [None, None, None, frame]
+        ns["_video_frame_source"] = lambda _: "https://r2.example.test/clip.mp4"
+        self.assertEqual(ns["_video_frames"]("remote.mp4", "mp4", n=None), [frame])
+        self.assertEqual(sampler.call_args_list,
+                         [call("https://r2.example.test/clip.mp4", ts) for ts in (30, 45, 60, 0.0)])
+        self.assertEqual(duration.call_count, 3)
 
     def test_video_larger_than_cache_uses_trusted_signed_range_source(self):
         import ast

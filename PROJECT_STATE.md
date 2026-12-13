@@ -884,3 +884,9 @@ Admin → Studios uses the existing studio directory names and aliases. Browse u
 ## Batch Backfill metadata refresh (Dec 13)
 
 Batch Backfill explicitly selects a refresh worker for already analyzed and new media. It can refresh unlocked display titles and replace obsolete tags recorded as AI-added. Manually added and legacy tags without provenance are retained. Empty replacement tag results keep existing public tags, and concurrent tag changes win. Older queued backfills keep their existing worker and policy. The refresh writes display metadata and leaves object keys intact. Generated backend compilation and 33 AI metadata, processor and import tests passed. No paid backfill was started for verification. Deployment pending at push.
+
+- The initial Backfill release build omitted the worker and button from the generated artifact. Build validation 49157407508 caught the missing worker before its deploy step. 015222d applies both changes during Cloudflare generation. A disposable MongoDB test verified studio assignment and retention of visibility, title locks and concurrent manual tag edits. A generated endpoint test verified durable worker selection and inclusion of analyzed records.
+
+## AI metadata video sampling at 30, 45, and 60 seconds (Dec 13)
+
+The earlier source-only commit 3d783c2 appended timestamps to explicit frame-count calls but the Cloudflare AI auto path still sampled 15, 20, and 30 seconds. The authored and generated metadata samplers now prefer 30, 45, and 60 seconds, keep one midpoint fallback for short local clips and use the existing frame-zero fallback when no requested frame decodes. Explicit frame-count calls and poster settings retain their existing production behavior. Real FFmpeg validated a 64-second clip and a two-second clip. The generated AI merger consumed each decoded frame in a stubbed check for tags, caption, title and watermark. No AI calls or production media writes were made. Production deployment pending.
