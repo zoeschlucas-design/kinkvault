@@ -1634,6 +1634,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.studio_directory import install as install_studio_directory
 
         install_studio_directory(ROOT, OUT)
+
+        from cloudflare.private_mode import install as install_private_mode
+
+        install_private_mode(ROOT, OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.
