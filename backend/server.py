@@ -556,6 +556,11 @@ def _video_frames(storage_path: str, ext: str, n=4) -> list:
     else:
         step = (end - start) / (n - 1)
         stamps = [start + step * i for i in range(n)]
+        
+    stamps = sorted(set(stamps + [
+        ts for ts in (1.0, 5.0, 15.0, 20.0, 30.0, 45.0, 60.0)
+        if ts < dur
+    ]))
     frames = [_frame_at(local, ts) for ts in stamps]
     return [f for f in frames if f is not None]
 
