@@ -35,7 +35,7 @@ def _detect_studio_worker(item):
     media_type = item.get("media_type", "image")
     ext = path.rsplit(".", 1)[-1].lower()
     if media_type == "video":
-        frames = _video_frames(path, ext, n=None)
+        frames = _shared_ai_video_frames(path, ext)
     else:
         image = _pil_for_media(path, media_type, ext)
         frames = [image] if image is not None else []

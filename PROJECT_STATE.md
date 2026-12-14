@@ -976,3 +976,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - AI admits up to three jobs in its container. Media retains one slot. MongoDB still claims each job once, and AI backfills and KSI reindex share the process-wide item concurrency setting. The Worker requests another dispatch after AI accepts a job while capacity is available.
 - Admin lists all observed execution slots and their job progress. Generated backend and Worker syntax checks, 14 routing tests including slot saturation and release, and queue tests passed.
+
+## Share overlapping AI video frame extraction (Dec 14)
+
+- Detect Studio and general video metadata analysis join a single in-flight automatic frame extraction for the same storage path and extension within a processor process. Each caller receives its own image copies. The in-flight entry is removed after success or failure, and neither frames nor model responses are stored for later calls.
+- Generated backend compiled and 15 processor tests passed, including concurrent frame reuse, independent image copies, and retry after an extraction error. Production savings depend on the jobs overlapping on the same video.

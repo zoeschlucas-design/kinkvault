@@ -1473,6 +1473,40 @@ def _frame_at(path: str, ts: float, *, binary=None) -> Optional[Image.Image]:
         '            return [first] if first is not None else []\n'
         '        return frames\n', "large-video source")
     server = server[:start] + frames + server[end:]
+    server = _once(server, "def _video_frames(storage_path: str, ext: str, n=4) -> list:", """
+_AI_FRAME_LOCK = threading.Lock()
+_ai_frame_inflight = {}
+
+
+def _shared_ai_video_frames(storage_path, ext):
+    from concurrent.futures import Future
+
+    key = (storage_path, ext)
+    with _AI_FRAME_LOCK:
+        extraction = _ai_frame_inflight.get(key)
+        leader = extraction is None
+        if leader:
+            extraction = Future()
+            _ai_frame_inflight[key] = extraction
+
+    if leader:
+        try:
+            extraction.set_result(_video_frames(storage_path, ext, n=None))
+        except BaseException as error:
+            extraction.set_exception(error)
+            raise
+        finally:
+            with _AI_FRAME_LOCK:
+                del _ai_frame_inflight[key]
+
+    # Callers own their images. No media frames persist past the overlapping calls.
+    return [frame.copy() for frame in extraction.result()]
+
+
+def _video_frames(storage_path: str, ext: str, n=4) -> list:""", "shared AI frame extraction")
+    server = _once(server, "            frames = _video_frames(storage_path, ext, n=None)",
+                   "            frames = _shared_ai_video_frames(storage_path, ext)",
+                   "share metadata video frames")
     start = server.index("def pick_video_poster_bytes(")
     end = server.index("def _smart_frame_count(", start)
     poster = server[start:end]

@@ -353,5 +353,71 @@ class ProcessorCapacityTests(unittest.TestCase):
                 self.assertFalse(slots)
 
 
+class SharedVideoFrameTests(unittest.TestCase):
+    def test_overlapping_calls_share_decode_and_errors_allow_retry(self):
+        import ast
+        import threading
+        from concurrent.futures import Future
+        from pathlib import Path
+        from unittest.mock import patch
+
+        tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
+        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
+                        and node.name == "_shared_ai_video_frames")
+        started = threading.Event()
+        joined = threading.Event()
+        finish = threading.Event()
+        seen = []
+        results = []
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                if not self.done():
+                    joined.set()
+                return super().result(timeout)
+
+        def extract(path, ext, n):
+            seen.append((path, ext, n))
+            started.set()
+            if not finish.wait(5):
+                raise RuntimeError("Test timed out")
+            return [[30], [45], [60]]
+
+        namespace = {"_AI_FRAME_LOCK": threading.Lock(), "_ai_frame_inflight": {},
+                     "_video_frames": extract}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), "<generated frames>", "exec"), namespace)
+        frames = namespace["_shared_ai_video_frames"]
+        def capture():
+            results.append(frames("object.mp4", "mp4"))
+        leader = threading.Thread(target=capture)
+        follower = threading.Thread(target=capture)
+        with patch("concurrent.futures.Future", ObservedFuture):
+            leader.start()
+            try:
+                self.assertTrue(started.wait(3))
+                follower.start()
+                self.assertTrue(joined.wait(3))
+            finally:
+                finish.set()
+                leader.join(5)
+                if follower.ident is not None:
+                    follower.join(5)
+        self.assertEqual(seen, [("object.mp4", "mp4", None)])
+        self.assertEqual(results, [[[30], [45], [60]]] * 2)
+        results[0][0].append(999)
+        self.assertEqual(results[1][0], [30])
+        self.assertFalse(namespace["_ai_frame_inflight"])
+
+        def fail(*args, **kwargs):
+            raise OSError("decoder failed")
+        namespace["_video_frames"] = fail
+        with self.assertRaisesRegex(OSError, "decoder failed"):
+            frames("object.mp4", "mp4")
+        self.assertFalse(namespace["_ai_frame_inflight"])
+        namespace["_video_frames"] = extract
+        self.assertEqual(frames("object.mp4", "mp4"), [[30], [45], [60]])
+        self.assertEqual(len(seen), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
