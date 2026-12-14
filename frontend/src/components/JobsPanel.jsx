@@ -11,7 +11,7 @@ const KINDS = {
   dupehash: "Duplicate hashing", categoryresort: "Category re-sort",
 };
 const STATES = {
-  running: "Running", retrying: "Waiting to retry", done: "Done", stopped: "Stopped", stopping: "Stopping",
+  queued: "Queued", running: "Running", retrying: "Waiting to retry", done: "Done", stopped: "Stopped", stopping: "Stopping",
   interrupted: "Interrupted by a restart", restarting: "Paused by a restart, resumes by itself", paused: "Paused: cost cap reached",
 };
 
@@ -85,6 +85,10 @@ export default function JobsPanel() {
   }
 
   const stop = (j) => call(() => api.post("/admin/backfill-stop/" + j.job_id), () => "Stopping…");
+  const stopQueuedUploads = () => {
+    if (!window.confirm("Stop all queued upload-processing jobs? Uploaded files will be kept. Jobs already underway will continue.")) return;
+    call(() => api.post("/admin/jobs/stop-queued-uploads"), (d) => "Stopped " + d.stopped + " queued upload jobs.");
+  };
   const resume = (j) => {
     let extra = 0;
     if (j.state === "paused") {
@@ -92,7 +96,7 @@ export default function JobsPanel() {
       if (ask === null) return;
       extra = Math.max(0, Number(ask) || 0);
     }
-    call(() => api.post("/admin/jobs/" + j.job_id + "/resume", { extra_cost_usd: extra }), (d) => "Resumed with " + d.queued + " items left.");
+    call(() => api.post("/admin/jobs/" + j.job_id + "/resume", { extra_cost_usd: extra }), (d) => d.queued == null ? "Queued for media selection." : "Resumed with " + d.queued + " items left.");
   };
   const retry = (j) => {
     if (!window.confirm("Run the " + j.failed_items + " failed items again as a new job? Items that already worked are not repeated.")) return;
@@ -146,18 +150,19 @@ export default function JobsPanel() {
         <button type="button" className="kv-button" onClick={save}>Save</button>
         {data && <span className="opacity-80">Estimated AI spend, last 24 h: about {"$"}{data.cost_last_24h_usd.toFixed(2)}</span>}
       </div>}
+      {data && <button type="button" className="kv-button my-2" onClick={stopQueuedUploads}>Stop queued uploads</button>}
       <div className="space-y-2">
         {(data?.jobs || []).map((j) => <div key={j.job_id} className="rounded border border-white/10 p-3 text-sm" data-testid="job-row">
           <div className="flex flex-wrap items-center gap-3">
             <strong>{KINDS[j.kind] || j.kind}</strong>
             <span>{STATES[j.state] || j.state}</span>
             <span>Executor: {j.execution_claimed ? (j.execution_processor || "Unknown") : "Unclaimed"} · Target: {j.target_processor || "Unknown"}</span>
-            <span>{j.processed}/{j.total}{j.failed ? " · " + j.failed + " failed" : ""}{j.recovered ? " · " + j.recovered + " recovered" : ""}</span>
+            <span>{j.state === "queued" && !j.total ? "Awaiting processor" : j.processed + "/" + j.total}{j.failed ? " · " + j.failed + " failed" : ""}{j.recovered ? " · " + j.recovered + " recovered" : ""}</span>
             {j.est_cost_usd > 0 && <span>about {"$"}{j.est_cost_usd.toFixed(2)}</span>}
             <span className="text-xs opacity-70">{when(j.created_at)}</span>
-            {(j.state === "running" || j.state === "retrying") && <button type="button" className="text-xs font-semibold text-[#FF6B6B]" onClick={() => stop(j)}>Stop</button>}
-            {j.state !== "running" && j.state !== "retrying" && j.pending > 0 && j.resumable && <button type="button" className="underline" onClick={() => resume(j)}>Resume ({j.pending} left)</button>}
-            {j.failed_items > 0 && j.state !== "running" && j.state !== "retrying" && <button type="button" className="underline" onClick={() => retry(j)}>Retry failed ({j.failed_items})</button>}
+            {(["queued", "running", "retrying"].includes(j.state)) && <button type="button" className="text-xs font-semibold text-[#FF6B6B]" onClick={() => stop(j)}>Stop</button>}
+            {!["queued", "running", "retrying"].includes(j.state) && (j.pending > 0 || j.needs_selection) && j.resumable && <button type="button" className="underline" onClick={() => resume(j)}>{j.needs_selection ? "Resume" : "Resume (" + j.pending + " left)"}</button>}
+            {j.failed_items > 0 && !["queued", "running", "retrying"].includes(j.state) && <button type="button" className="underline" onClick={() => retry(j)}>Retry failed ({j.failed_items})</button>}
             {j.failed_items > 0 && <button type="button" className="underline" onClick={() => showFailures(j)}>{failures[j.job_id] ? "Hide failures" : "View failures"}</button>}
           </div>
           {failures[j.job_id] && <ul className="mt-2 space-y-1 text-xs">

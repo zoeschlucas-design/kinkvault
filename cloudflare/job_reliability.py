@@ -91,7 +91,11 @@ def label(job):
     """One word for the admin panel."""
     status = job.get("status")
     if status in ("running", "retrying"):
-        return "stopping" if job.get("cancel") else status
+        if job.get("cancel"):
+            return "stopping"
+        if job.get("dispatch_state") == "ready" and not job.get("execution_claim"):
+            return "queued"
+        return status
     if status == "paused":      # super-resolution, paused by a restart; it resumes itself
         return "restarting"
     if status == "stopped":

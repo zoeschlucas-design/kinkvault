@@ -741,6 +741,15 @@ def _processor_accept(role):
         finally:
             finished.set()
             _PROCESSOR_LOCK.release()
+        if accepted.is_set():
+            try:
+                import pymongo
+                with pymongo.timeout(2):
+                    pending = sync_db().backfill_jobs.find_one(_processor_ready_filter(role), {"_id": 1})
+                if pending:
+                    _notify_processor(role, after_completion=True)
+            except Exception:
+                logger.warning("Processor follow-up check failed for %s; scheduled dispatch will retry", role)
     try:
         threading.Thread(target=execute, daemon=True).start()
     except Exception:
@@ -825,6 +834,11 @@ def _kri_pressure(sync):
         _KRI_STATE.update(expires=time.monotonic()+15, limited=limited, db_ms=db_ms, reason=reason, signals=signals)
         return dict(_KRI_STATE)
 
+def _processor_ready_filter(role):
+    return {"dispatch_state": "ready", "target_processor": role, "status": "running",
+            "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}
+
+
 def _processor_take(role, accepted=None):
     """Consume a persisted dispatch record; execution claims remain authoritative."""
     sync = sync_db()
@@ -850,8 +864,13 @@ def _processor_take(role, accepted=None):
     if role == "ai" and _ksi_take_dispatched(sync, accepted):
         return {"stage": "processing"}
     with pymongo.timeout(5):
-        job = sync.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
-            "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, sort=[("created_at", 1)])
+        ready = _processor_ready_filter(role)
+        automated = {"kind": "upload-media"} if role == "media" else {
+            "kind": "media-analysis", "job_id": {"$regex": "^analysis:"}}
+        oldest_first = [("created_at", 1)]
+        job = sync.backfill_jobs.find_one({**ready, "$nor": [automated]}, sort=oldest_first)
+        if job is None:
+            job = sync.backfill_jobs.find_one(ready, sort=oldest_first)
         if not job:
             return {"stage": "idle"}
         worker = _job_worker(job.get("worker"))
@@ -1042,6 +1061,17 @@ def _no_store_jobs(response):
     response.headers["Cache-Control"] = "private, no-store"
 
 
+@api_router.post("/admin/jobs/stop-queued-uploads")
+async def admin_stop_queued_uploads(admin: dict = Depends(require_admin)):
+    now = datetime.now(timezone.utc)
+    result = await db.backfill_jobs.update_many({
+        "kind": "upload-media", "dispatch_state": "ready", "status": "running",
+        "execution_claim": {"$exists": False}, "created_at": {"$lte": now},
+    }, {"$set": {"cancel": True, "status": "stopped", "updated_at": now},
+        "$unset": {"dispatch_state": ""}})
+    return {"ok": True, "stopped": result.modified_count}
+
+
 @api_router.get("/admin/jobs")
 async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_admin)):
     """Recent background jobs with status, failures, estimated cost and what can be done next."""
@@ -1064,6 +1094,7 @@ async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_
         out.append({"job_id": j["job_id"], "kind": j.get("kind"), "target_processor": job_reliability.processor_role(j.get("kind")), "execution_processor": j.get("execution_processor"), "execution_claimed": bool(j.get("execution_claim")), "state": state, "status": j.get("status"),
                     "total": j.get("total", 0), "processed": j.get("processed", 0), "failed": j.get("failed", 0),
                     "failed_items": dead, "recovered": j.get("recovered", 0), "pending": pending,
+                    "needs_selection": j.get("prepare_media") is not None,
                     "est_cost_usd": round(float(j.get("est_cost_usd") or 0), 4), "retry_round": j.get("retry_round"),
                     "resumable": bool(j.get("resumable")) and bool(_job_worker(j.get("worker"))),
                     "created_at": created.isoformat() if isinstance(created, datetime) else created,
@@ -1247,10 +1278,10 @@ def _kri_ksi_pace(sync):
     if _kri_pressure(sync)["limited"]:
         time.sleep(2)
 
-def _notify_processor(role):
+def _notify_processor(role, after_completion=False):
     import os, requests
     executor = os.environ.get('KV_PROCESSOR_ROLE', 'web')
-    if role not in ('ai', 'media') or executor not in ('web', 'ai', 'media') or executor == role:
+    if role not in ('ai', 'media') or executor not in ('web', 'ai', 'media') or (executor == role and not after_completion):
         return
     status = None
     try:

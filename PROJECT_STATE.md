@@ -947,3 +947,11 @@ Detect Studio restores clean filenames as display titles, keeps studio names as 
 ## Content job progress labels (Dec 13)
 
 Owner screenshot showed Detect Studio queued while the floating panel used the shared AI Data Config label and displayed 0/0. Content now tracks the label of the job it starts or restores, hides item totals until a work list exists, and avoids overlapping status requests. Existing jobs are not modified. Generated frontend wiring verified locally. Deployment pending.
+
+- Content progress fix c906d8a deployed in workflow 49172241619. Startup audit 49172241689, exact live revision and public health checks passed. The active signed-in job was not inspected or restarted.
+
+## Queued upload job repair (Dec 14)
+
+- AI and Media select ready jobs ahead of automatic per-upload processing and analysis. A processor requests another queue wakeup after completing claimed work when more work is ready.
+- Background Jobs displays unclaimed dispatches as queued. Admins can stop all currently queued upload-processing jobs together, preserving files, active claims, and other job types. Stopped jobs can be resumed even if media selection never started.
+- Generated Mongo backend and Worker syntax checks, processor routing tests, and queue tests passed locally. Two broader job structure checks use pre-existing stale fixtures. Live queue cleanup requires the updated deployment and an authenticated admin action.
