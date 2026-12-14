@@ -53,6 +53,7 @@ class _JobSlots:
 
 
 _JOB_SLOTS = _JobSlots()
+_JOB_NO_AI = object()
 
 
 def _job_store_items(sync, job_id, payload):
@@ -190,6 +191,8 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             r = worker(m)
             if r is True:
                 return True, ""
+            if r is _JOB_NO_AI:
+                return True, "no_ai_request"
             return False, str(r) if r else "processing failed"
         except Exception as e:
             logger.error(f"Backfill item failed {m.get('id')}: {e}")
@@ -270,7 +273,7 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
                 "$set": {"skipped.$.reason": reason, "skipped.$.permanent": permanent, "skipped.$.dead": dead,
                          "skipped.$.attempts": n, "updated_at": now}})
         if ok:
-            c = job_reliability.item_cost(kind, m.get("media_type", "image"))
+            c = 0 if reason == "no_ai_request" else job_reliability.item_cost(kind, m.get("media_type", "image"))
             if c:
                 with lock:
                     state["cost"] += c
@@ -367,6 +370,14 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
 
 @api_router.post("/admin/backfill-stop/{job_id}")
 async def admin_backfill_stop(job_id: str, staff: dict = Depends(require_staff)):
+    parent = await db.backfill_jobs.find_one({"job_id": job_id, "kind": "archive-processing"}, {"_id": 1})
+    if parent:
+        child = {"job_id": "covers:" + job_id, "status": {"$in": ["running", "retrying"]}}
+        await db.backfill_jobs.update_one(child, {"$set": {"cancel": True}})
+        await db.backfill_jobs.update_one({**child, "execution_claim": {"$exists": False},
+            "dispatch_state": "ready"}, {"$set": {"status": "stopped", "retry_pending": 0,
+                "updated_at": datetime.now(timezone.utc)}, "$unset": {"dispatch_state": "",
+                "retry_due_at": "", "next_retry_at": ""}})
     res = await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cancel": True}})
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -387,6 +398,14 @@ async def admin_backfill_active(staff: dict = Depends(require_staff)):
     rows = await db.backfill_jobs.find(
         {"status": {"$in": ["running", "retrying"]}, "cancel": {"$ne": True}},
         {"_id": 0, "job_id": 1, "kind": 1}).sort([("created_at", -1)]).limit(10).to_list(10)
+    # A finished metadata pass is still visible in Content while its covers run.
+    cover_ids = [row["job_id"][len("covers:"):] for row in rows
+                 if row["job_id"].startswith("covers:")]
+    if cover_ids:
+        parents = await db.backfill_jobs.find({"job_id": {"$in": cover_ids}, "kind": "archive-processing",
+            "status": "done"}, {"_id": 0, "job_id": 1, "kind": 1}).to_list(len(cover_ids))
+        archive_children = {"covers:" + row["job_id"] for row in parents}
+        rows = parents + [row for row in rows if row["job_id"] not in archive_children]
     return rows
 
 
@@ -409,6 +428,13 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
         j["progress_state"] = "preparing" if j.get("prepare_media") is not None else "processing"
     if j.get("paused_reason") == "media_selection_failed":
         j["dispatch_reason"] = "AI or Media could not prepare the work list. Resume the same job to retry."
+    if j.get("kind") == "archive-processing":
+        covers = await db.backfill_jobs.find_one({"job_id": "covers:" + job_id},
+            {"_id": 0, "status": 1, "total": 1, "processed": 1, "failed": 1})
+        if covers:
+            j["covers"] = covers
+            if j["status"] == "done" and covers.get("status") in ("running", "retrying"):
+                j.update(status="running", progress_state="preparing_covers")
     j.pop("prepare_media", None)
     j.pop("retry_due_at", None)
     for k in ("created_at", "updated_at", "interrupted_at"):

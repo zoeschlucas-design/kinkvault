@@ -257,9 +257,48 @@ def detect_studio_updates(doc, studio):
     return update
 
 
-def metadata_update(result, replace_title, previous=None, *, refresh_metadata=False):
+def archive_description(doc):
+    description = str(doc.get("description") or "").replace("\\n", "\n")
+    return re.sub(r"(?im)^\s*Visible studio watermark:[^\n]*", "", description).strip()
+
+
+def archive_filename(doc):
+    """Use recorded filenames, with a fallback for recognizable legacy filenames."""
+    title = doc.get("title")
+    return doc.get("original_filename") or (title if is_raw_filename_title(title) else "")
+
+
+def archive_title(doc, ai_title=None, studio=None):
+    source = archive_filename(doc)
+    basename = clean_display_title(source.replace(chr(92), "/").rsplit("/", 1)[-1])
+    basename = strip_studio_prefix(strip_studio_prefix(basename, doc.get("studio_watermark")), studio)
+    part = _FILENAME_PART.search(basename)
+    suffix = f" (Part {int(part.group(1))})" if part else ""
+
+    without_part = re.sub(r"\(\s*\)", "", _FILENAME_PART.sub("", basename)).strip(" -")
+    hint = extract_title_hint_from_filename(without_part)
+    # A lone token next to an identifier is usually a source prefix, not a title.
+    if hint and len(hint.split()) == 1 and re.search(r"\d", without_part):
+        hint = None
+    if hint and re.search(r"[bcdfghjklmnpqrstvwxyz]{5,}|[a-f0-9]{12,}", hint, re.I):
+        hint = None
+
+    existing = doc.get("title") if not source else None
+    candidates = (hint, existing, ai_title)
+    for candidate in candidates:
+        candidate = strip_studio_prefix(strip_studio_prefix(candidate, doc.get("studio_watermark")), studio)
+        title = clean_display_title(candidate)
+        if source or candidate == ai_title:
+            title = re.sub(r"\(\s*\)", "", _FILENAME_PART.sub("", title)).strip(" -")
+        if title and re.search(r"[^\W\d_]", title) and title.lower() not in _HINT_GENERIC:
+            return title[:120 - len(suffix)].rstrip() + suffix
+    return None
+
+
+def metadata_update(result, replace_title, previous=None, *, refresh_metadata=False, archive=False):
     result = ground_result(result)
     previous = previous or {}
+    model_title = result.get("title")
     raw_title = previous.get("title_locked") is not True and is_raw_filename_title(previous.get("title"))
     filename_hint = extract_title_hint_from_filename(previous.get("original_filename"))
     hint = (filename_hint or extract_title_hint_from_filename(previous.get("title"))) if raw_title else None
@@ -278,6 +317,8 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
             values[destination] = item.strip()[:limit]
     previous = previous or {}
     studio = previous.get("studio_watermark") if previous.get("studio_locked") is True else watermark_studio(result)
+    if archive and not studio:
+        studio = previous.get("studio_watermark")
     if studio:
         values["studio_watermark"] = studio
         values["studio_key"] = re.sub(r"[^a-z0-9]", "", studio.lower())
@@ -328,6 +369,23 @@ def metadata_update(result, replace_title, previous=None, *, refresh_metadata=Fa
         if raw_title and not previous.get("original_filename"):
             values["original_filename"] = previous["title"][:255]
         values["title"] = clean_display_title(values["title"]) or values["title"]
+    if archive:
+        values.pop("title", None)
+        if previous.get("title_locked") is not True:
+            title = archive_title(previous, model_title, studio)
+            if title:
+                values["title"] = title
+                source = archive_filename(previous)
+                if source and not previous.get("original_filename"):
+                    values["original_filename"] = source[:255]
+            else:
+                values.pop("original_filename", None)
+        if archive_description(previous):
+            values.pop("description", None)
+        elif values.get("ai_caption"):
+            values["description"] = values["ai_caption"]
+        if previous.get("studio_locked") is not True:
+            values["studio_detection_status"] = "complete" if studio else "not_found"
     values.update(ai_analyzed=True, ai_metadata_status="complete")
     update = {"$set": values}
     previous = previous or {}

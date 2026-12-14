@@ -1,6 +1,6 @@
 import unittest
 
-from cloudflare.ai_metadata import detect_studio_updates, extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
+from cloudflare.ai_metadata import archive_title, detect_studio_updates, extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
 
 
 class AiMetadataTests(unittest.TestCase):
@@ -177,3 +177,31 @@ class FilenameTitleTests(unittest.TestCase):
             update = metadata_update(result, True, prev)
             self.assertNotIn("title", update["$set"])
         self.assertEqual(update["$set"]["studio_key"], "fratx")
+
+class ArchiveTitleTests(unittest.TestCase):
+    def test_descriptive_filename_wins_and_original_part_is_kept(self):
+        self.assertEqual(archive_title({"original_filename": "wkv_120_cntryclub_120913_pt2.wmv"},
+                                       "Model title (Part 8)"), "Country Club (Part 2)")
+        self.assertEqual(archive_title({"original_filename": "Captive_Cadet_(Part3).mp4"},
+                                       "Other name"), "Captive Cadet (Part 3)")
+
+    def test_opaque_filename_uses_ai_and_never_adds_model_part(self):
+        for original in ("0987245.mp4", "wkv_075_789876_pt6.wmv", "gtrplkx.mp4", "IMG_1045.jpg"):
+            with self.subTest(original=original):
+                expected = "A Leather Bag (Part 6)" if "pt6" in original else "A Leather Bag"
+                self.assertEqual(archive_title({"original_filename": original}, "A Leather Bag (Part 9)"), expected)
+
+    def test_archive_writes_caption_and_tags_with_title_and_studio(self):
+        doc = {"title": "0987245.mp4", "original_filename": "0987245_pt2.mp4",
+               "tags": ["my own tag"]}
+        result = {"title": "A leather bag", "caption": "A leather bag on a bench.",
+                  "tags": ["bag"], "watermark": "ExampleStudio.com"}
+        update = metadata_update(result, True, doc, archive=True)
+        values = update["$set"]
+        self.assertEqual(values["title"], "A leather bag (Part 2)")
+        self.assertIn("A leather bag on a bench.", values["description"])
+        self.assertIn("bag", update["$addToSet"]["tags"]["$each"])
+        locked = metadata_update(result, True, {**doc, "title_locked": True,
+                                 "description": "My own description."}, archive=True)
+        self.assertNotIn("title", locked["$set"])
+        self.assertNotIn("description", locked["$set"])

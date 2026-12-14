@@ -315,17 +315,19 @@ class ProcessorCapacityTests(unittest.TestCase):
     def test_ai_accepts_three_jobs_and_media_accepts_one(self):
         import ast
         import threading
+        import logging
         import time
         from pathlib import Path
         from types import SimpleNamespace
 
         tree = ast.parse(Path(".cloud-native/backend/server.py").read_text())
-        names = {"_processor_capacity", "_processor_accept", "_processor_claim_slot"}
+        names = {"_processor_capacity", "_processor_accept", "_processor_claim_slot", "_processor_ready_filter"}
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
         for role, capacity in (("ai", 3), ("media", 1)):
             with self.subTest(role=role):
                 release = threading.Event()
                 slots = {}
+                threads = []
                 lock = threading.Lock()
 
                 def take(executor, accepted):
@@ -334,7 +336,13 @@ class ProcessorCapacityTests(unittest.TestCase):
                     release.wait(5)
                     return {"stage": "idle"}
 
-                namespace = {"threading": threading, "datetime": datetime, "timezone": timezone,
+                def startable_thread(*args, **kwargs):
+                    thread = threading.Thread(*args, **kwargs)
+                    threads.append(thread)
+                    return thread
+
+                namespace = {"threading": SimpleNamespace(Event=threading.Event, Thread=startable_thread),
+                             "logger": logging.getLogger(__name__), "datetime": datetime, "timezone": timezone,
                              "_processor_slots": slots, "_PROCESSOR_LOCK": lock, "_processor_take": take,
                              "sync_db": lambda: SimpleNamespace(backfill_jobs=SimpleNamespace(find_one=lambda *args: None))}
                 exec(compile(ast.Module(body=functions, type_ignores=[]), "<generated slots>", "exec"), namespace)
@@ -347,6 +355,9 @@ class ProcessorCapacityTests(unittest.TestCase):
                         self.assertEqual([slot["kind"] for slot in slots.values()], [role] * capacity)
                 finally:
                     release.set()
+                    for thread in threads:
+                        thread.join(5)
+                        self.assertFalse(thread.is_alive())
                 deadline = time.monotonic() + 2
                 while slots and time.monotonic() < deadline:
                     time.sleep(0.01)

@@ -981,3 +981,9 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - Detect Studio and general video metadata analysis join a single in-flight automatic frame extraction for the same storage path and extension within a processor process. Each caller receives its own image copies. The in-flight entry is removed after success or failure, and neither frames nor model responses are stored for later calls.
 - Generated backend compiled and 15 processor tests passed, including concurrent frame reuse, independent image copies, and retry after an extraction error. Production savings depend on the jobs overlapping on the same video.
+
+## Archive Processing (Dec 14)
+
+- Content & Media exposes one Process Archive action for a resumable scan of photos and videos. The AI metadata pass handles names, studio detection, tags and missing descriptions. The existing Media processor handles missing covers as a linked subtask with cover progress in the main panel. Existing job endpoints remain available for old job records.
+- Descriptive original filenames take precedence. Opaque names use the model title or reuse an existing AI title when usable. Only explicit source part markers are appended. Existing title and studio locks and manually added tags are respected. Metadata already present can be applied without another vision call, and deterministic-only items do not consume the estimated AI job cap.
+- Generated Mongo backend compiled. 37 processor and metadata tests passed, including new title, part, description and tag cases. No live archive processing job was started.

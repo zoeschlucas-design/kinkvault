@@ -91,6 +91,71 @@ async def admin_detect_studios(staff: dict = Depends(require_staff), limit: int 
     return await run_in_threadpool(_queue_media_selection, "studio-detection", _detect_studio_worker,
                                    query, limit, 1, 2.0)
 
+def _archive_processing_worker(item):
+    from ai_metadata import archive_description, archive_filename, archive_title
+
+    sync = sync_db()
+    eligible = {"_id": ObjectId(item["id"]), "storage_path": item["storage_path"],
+                "is_deleted": {"$ne": True}}
+    doc = sync.media.find_one(eligible)
+    if not doc:
+        return _JOB_NO_AI
+
+    title = archive_title(doc, doc.get("ai_title") if doc.get("ai_analyzed") else None,
+                          doc.get("studio_watermark"))
+    need_title = doc.get("title_locked") is not True and not title
+    need_studio = (doc.get("studio_locked") is not True and not doc.get("studio_watermark")
+                   and doc.get("studio_detection_status") != "not_found")
+    description = archive_description(doc)
+    caption = archive_description({"description": doc.get("ai_caption")})
+    need_description = not description and not caption
+    if not doc.get("ai_analyzed") or not doc.get("ai_tags") or need_title or need_studio or need_description:
+        path = item["storage_path"]
+        if not object_exists(path):
+            return _PERM + "Original file missing in storage"
+        if not _ai_ready():
+            return "Workers AI binding unavailable"
+        if not analyze_media_ai(item["id"], path, doc["media_type"], path.rsplit(".", 1)[-1].lower(),
+                                raise_errors=True, archive=True):
+            return _ai_backfill_review(item)
+        return True
+
+    fields = {}
+    if doc.get("title_locked") is not True and title != doc.get("title"):
+        fields["title"] = title
+        if not doc.get("original_filename") and (source := archive_filename(doc)):
+            fields["original_filename"] = source[:255]
+    if not description and caption:
+        fields["description"] = caption
+    studio = doc.get("studio_watermark")
+    update = {"$set": fields}
+    if studio and studio.lower() not in (doc.get("tags") or []):
+        sync.media.update_one({**eligible, "studio_watermark": studio, "tags": doc.get("tags")},
+                              {"$addToSet": {"tags": studio.lower(), "ai_added_tags": studio.lower()}})
+    if fields:
+        metadata_locks.apply_metadata_update(sync.media, eligible, doc, update)
+    return _JOB_NO_AI
+
+
+@api_router.post("/admin/backfill-archive")
+async def admin_process_archive(staff: dict = Depends(require_staff), limit: int = Query(100000, ge=1, le=100000)):
+    if not workers_ai.enabled() or not _distributed_media_enabled():
+        raise HTTPException(status_code=503, detail="Archive processor unavailable")
+    previous = await db.backfill_jobs.find_one({"kind": "archive-processing"},
+        {"job_id": 1, "status": 1}, sort=[("created_at", -1), ("_id", -1)])
+    if previous:
+        current = previous["status"] in ("running", "retrying")
+        covers = await db.backfill_jobs.find_one({"job_id": "covers:" + previous["job_id"],
+            "status": {"$in": ["running", "retrying"]}, "cancel": {"$ne": True}}, {"_id": 1})
+        if current or covers:
+            return {"ok": True, "queued": None, "job_id": previous["job_id"]}
+    # Concurrent starts after the same previous run use one durable dispatch record.
+    job_id = uuid.uuid5(uuid.NAMESPACE_URL, "kinkvault:archive:" + (previous["job_id"] if previous else "")).hex
+    query = {"is_deleted": {"$ne": True}, "media_type": {"$in": ["image", "video"]}}
+    return await run_in_threadpool(_queue_media_selection, "archive-processing", _archive_processing_worker,
+                                   query, limit, 1, 2.0, job_id=job_id, prepare_covers=True)
+
+
 @api_router.post("/admin/titles/unlock-all")
 async def admin_unlock_all_titles(admin: dict = Depends(require_admin)):
     changed = await db.media.update_many({"is_deleted": {"$ne": True}, "title_locked": True},
@@ -173,3 +238,44 @@ def install(out, replace_once):
         {isAdmin && <button type="button" className="kv-button" disabled={unlockingTitles}
           onClick={unlockAllTitles}>Unlock all titles</button>}
         <AiCostReadout />''')
+
+    source = admin.read_text()
+    start = source.index("  const backfillDataConfig =")
+    end = source.index("  const act = async", start)
+    replace_once(admin, source[start:end], """  const processArchive = () => {
+    if (window.confirm("Process the archive? This fills missing covers, detects studios, and updates titles, tags and descriptions where needed. AI requests count toward the job spending cap.")) {
+      startJob("/admin/backfill-archive", "data", setAiBackfilling, "Archive Processing", "No media to process");
+    }
+  };
+
+""")
+    source = admin.read_text()
+    start = source.index('        <button\n          data-testid="ai-data-config-btn"')
+    end = source.index('        {isAdmin && <button', start)
+    replace_once(admin, source[start:end], """        <button type="button" className="kv-button" data-testid="process-archive-btn"
+          disabled={aiBackfilling} onClick={processArchive}>
+          {aiBackfilling && aiJobLabel === "Archive Processing" ? "Processing archive…" : "Process Archive"}
+        </button>
+""")
+    replace_once(admin, '"data-config": "data", "studio-detection": "data"', '"archive-processing": "data", "data-config": "data", "studio-detection": "data"')
+    replace_once(admin, 'const RESUME_LABELS = {', 'const RESUME_LABELS = { "archive-processing": "Archive Processing",')
+    replace_once(admin, '  const [dataMissing, setDataMissing] = useState(0);\n  const [aiTotal, setAiTotal] = useState(0);\n', '')
+    replace_once(admin, '  const loadMissing = useCallback(() => {\n'
+                  '    api.get("/admin/data-config-missing").then(({ data }) => { setDataMissing(data.missing); setAiTotal(data.total || 0); }).catch(() => {});\n'
+                  '  }, []);\n\n', '')
+    replace_once(admin, '  useEffect(() => { loadMissing(); }, [loadMissing]);\n', '')
+    replace_once(admin, '          loadMissing();\n', '')
+    replace_once(backend, 'refresh_metadata: bool = False):',
+                 'refresh_metadata: bool = False, archive: bool = False):')
+    replace_once(backend, 'metadata_update(result, replace_title, doc, refresh_metadata=refresh_metadata)',
+                 'metadata_update(result, replace_title, doc, refresh_metadata=refresh_metadata, archive=archive)')
+
+    replace_once(admin, 'dispatchReason: data.dispatch_reason,', 'dispatchReason: data.dispatch_reason, covers: data.covers,')
+    replace_once(admin, '{retryLabel(p) &&',
+        '{p.covers && <p className="text-[11px] text-[#A1A1AA] mb-1.5">Covers ({p.covers.status})'
+        '{p.covers.total > 0 ? ` · ${p.covers.processed || 0}/${p.covers.total}` : ""}'
+        '{p.covers.failed ? ` · ${p.covers.failed} failed` : ""}</p>}{retryLabel(p) &&')
+    replace_once(admin, 'preparing: "Selecting media", processing:', 'preparing: "Selecting media", preparing_covers: "Preparing covers", processing:')
+    replace_once(admin, '          } else if (data.failed > 0) {', '          } else if (data.covers?.failed || data.covers?.status === "stopped") {\n'
+                 '            toast.info(`${label}: ${ok} processed · covers ${data.covers.status === "stopped" ? "stopped" : `${data.covers.failed} failed`}`);\n'
+                 '          } else if (data.failed > 0) {')

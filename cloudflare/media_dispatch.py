@@ -49,6 +49,13 @@ def _prepare_media_items(sync, job_id, token, preparation):
                     len(missing), 1, 0, job_id="covers:"+job_id)
         fields = {"total": len(payload), "resumable": True, "updated_at": datetime.now(timezone.utc)}
         if _job_cancelled(sync, job_id):
+            if preparation.get("prepare_covers"):
+                cover = {"job_id": "covers:" + job_id, "status": {"$in": ["running", "retrying"]}}
+                sync.backfill_jobs.update_one(cover, {"$set": {"cancel": True}})
+                sync.backfill_jobs.update_one({**cover, "dispatch_state": "ready",
+                    "execution_claim": {"$exists": False}}, {"$set": {"status": "stopped",
+                    "retry_pending": 0, "updated_at": fields["updated_at"]},
+                    "$unset": {"dispatch_state": "", "retry_due_at": "", "next_retry_at": ""}})
             sync.backfill_jobs.update_one(claim, {"$set": {**fields, "status": "stopped"}})
             return []
         if not payload:
