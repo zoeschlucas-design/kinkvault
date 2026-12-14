@@ -8,6 +8,7 @@ Thumbnails and originals inherit their parent post. Avatars are shown even on re
 If a post turns private later, copies already in browsers can live until max-age ends; the server-side
 decision cache below is 30 seconds. No third-party imports, so it can be unit tested anywhere.
 """
+import logging
 import time
 
 THUMB_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=3600"
@@ -18,6 +19,25 @@ _MAX_DECISIONS = 20000
 _decisions = {}
 
 _FIELDS = {"is_private": 1, "hidden": 1, "publish_at": 1, "author_id": 1, "thumb_path": 1, "assets": 1, "storage_path": 1}
+
+
+def ensure_thumbnail_indexes(media):
+    """Provide an equality index for each branch of the parent-thumbnail lookup."""
+    existing = {
+        next(iter(index["key"])) for index in media.list_indexes()
+        if index.get("key") and not any(index.get(option) for option in (
+            "hidden", "sparse", "partialFilterExpression", "collation"))
+    }
+    for field in ("thumb_path", "assets.thumb_path"):
+        if field not in existing:
+            media.create_index(field)
+
+
+def initialize_thumbnail_indexes(sync_db):
+    try:
+        ensure_thumbnail_indexes(sync_db().media)
+    except Exception:
+        logging.getLogger(__name__).exception("Could not initialize thumbnail lookup indexes")
 
 
 def clear():

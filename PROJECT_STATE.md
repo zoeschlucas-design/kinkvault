@@ -956,3 +956,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 - Background Jobs displays unclaimed dispatches as queued. Admins can stop all currently queued upload-processing jobs together, preserving files, active claims, and other job types. Stopped jobs can be resumed even if media selection never started.
 - Generated Mongo backend and Worker syntax checks, processor routing tests, and queue tests passed locally. Two broader job structure checks use pre-existing stale fixtures. Live queue cleanup requires the updated deployment and an authenticated admin action.
 - Follow-up: d95f4be deployed in run 49215729068. Owner still saw AI Data Config unclaimed despite fresh metrics. Scheduled dispatch now retries after a 15-minute cooldown instead of suppressing a processor indefinitely after six failures. Jobs displays dispatch reasons and the existing manual processor retry action. Generated backend and 13 routing tests passed. Live cause and job progress still require verification.
+
+## Thumbnail lookup index repair (Dec 14)
+
+- Atlas profiled a thumbnail privacy lookup scanning 20,850 documents for one match. Native web startup now checks for indexes covering `thumb_path` and `assets.thumb_path` and creates missing indexes in the background. The file handler continues to enforce the same access checks.
+- Local MongoDB explain on 20,850 synthetic posts went from 20,850 documents examined to one for either thumbnail field and zero for a missing path. Generated backend compiles and 19 media-cache tests passed. Live Atlas index creation and execution stats require verification.

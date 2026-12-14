@@ -14,6 +14,13 @@ def _once(source, old, new, label):
 
 def patch_server(source):
     source = _once(source, "import member_privacy\n", "import member_privacy\nimport media_cache_policy\n", "import")
+    source = _once(source, "async def serve_cached_file(",
+                   '@app.on_event("startup")\n'
+                   "async def thumbnail_lookup_indexes():\n"
+                   '    if os.environ.get("KV_PROCESSOR_ROLE", "web") == "web":\n'
+                   "        threading.Thread(target=media_cache_policy.initialize_thumbnail_indexes,\n"
+                   "                         args=(sync_db,), daemon=True).start()\n\n\n"
+                   "async def serve_cached_file(", "thumbnail indexes startup")
     source = _once(source, "async def serve_cached_file(path: str, content_type: str, request: Request):",
                    "async def serve_cached_file(path: str, content_type: str, request: Request, cache_control: str = None):",
                    "serve_cached_file signature")
