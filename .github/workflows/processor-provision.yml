@@ -64,11 +64,9 @@ jobs:
           assert 'host_cpu_percent' in open('.cloud-native/backend/server.py').read()
           assert '/admin/cpu-diagnostics' in open('.cloud-native/backend/server.py').read()
           assert '<InfrastructureHealth />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
-          assert 'refresh_metadata=true' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'def _ai_refresh_worker' in backend
           assert '_ai_refresh_worker if refresh_metadata else _ai_retag_worker, limit, 4, 0.0, True' in backend
           assert 'not m.get("thumb_path")' in backend
-          assert '&uncapped=true' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'def _prepare_media_items' in backend
           assert 'def _uploaded_media_worker' in backend
           assert '_queue_media_selection("media-analysis", _ai_worker' in backend
@@ -77,7 +75,11 @@ jobs:
           assert '/admin/backfill-detect-studios' in backend
           assert '/admin/titles/unlock-all' in backend
           admin_source = open('.cloud-native/frontend/src/pages/Admin.jsx').read()
-          assert 'data-testid="detect-studio-btn"' in admin_source
+          assert 'data-testid="process-archive-btn"' in admin_source
+          assert '/admin/backfill-archive' in admin_source
+          assert '/admin/backfill-archive' in backend
+          assert '/admin/jobs/stop-other-jobs' in backend
+          assert 'Stop other jobs' in open('.cloud-native/frontend/src/components/JobsPanel.jsx').read()
           assert 'prog: jobProgress.data, label: aiJobLabel' in admin_source
           assert 'p.total > 0 ?' in admin_source
           assert 'merge_watermarks(watermarks)' in open('.cloud-native/backend/ai_engine.py').read()
