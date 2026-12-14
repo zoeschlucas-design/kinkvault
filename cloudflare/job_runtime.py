@@ -647,6 +647,7 @@ async def internal_processor_metrics_report(request: Request):
             if "http_status" not in diagnostic:
                 update.setdefault("$unset", {})["http_status"] = ""
             if stage == "failed":
+                diagnostic["last_failed_at"] = sample["received_at"]
                 update["$inc"] = {"failures": 1}
             elif stage != "starting_processor":
                 diagnostic["failures"] = 0
@@ -693,7 +694,11 @@ async def internal_processor_pending(request: Request):
     await run_in_threadpool(_kri_pressure, sync_db())
     roles = []
     active_roles = []
-    exhausted = {row["_id"] async for row in db.processor_diagnostics.find({"failures": {"$gte": 6}}, {"_id": 1})}
+    # Keep the scheduled recovery path available after an outage. Older
+    # diagnostics lack a failure timestamp and are eligible immediately.
+    cooldown_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
+    cooling_down = {row["_id"] async for row in db.processor_diagnostics.find(
+        {"failures": {"$gte": 6}, "last_failed_at": {"$gt": cooldown_cutoff}}, {"_id": 1})}
     for role in ("ai", "media"):
         if await db.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
                 "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, {"_id": 1}):
@@ -707,7 +712,7 @@ async def internal_processor_pending(request: Request):
             roles.append("ai")
         if ksi_state.get("dispatch_state") == "executing" and "ai" not in active_roles:
             active_roles.append("ai")
-    return {"roles": [role for role in roles if role not in exhausted], "active_roles": active_roles}
+    return {"roles": [role for role in roles if role not in cooling_down], "active_roles": active_roles}
 
 
 @api_router.post("/internal/processor/take")

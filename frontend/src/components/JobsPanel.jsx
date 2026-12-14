@@ -128,6 +128,7 @@ export default function JobsPanel() {
             const age = Date.now() - Date.parse(sample?.received_at || "");
             const fresh = role === "web" ? !!sample && !processorError : !!sample?.available && age >= 0 && age <= 600000 && !processorError;
             const jobs = (processors?.jobs || []).filter((j) => j.execution_processor === role);
+            const dispatch = processors?.dispatch?.find((entry) => entry.role === role);
             const percent = (v) => Number.isFinite(v) ? v.toFixed(1) + "%" : "Unavailable";
             return <div key={role} className="rounded border border-white/10 p-2">
               <strong>{role === "web" ? "Web" : role === "ai" ? "AI" : "Media"}</strong>
@@ -136,6 +137,12 @@ export default function JobsPanel() {
               {role !== "web" && <p>Process RSS: {Number.isFinite(sample?.memory_rss_bytes) ? (sample.memory_rss_bytes / 1048576).toFixed(1) + " MiB" : "Unavailable"}</p>}
               <p>System memory: {percent(role === "web" ? sample?.memory_percent : sample?.system_memory_percent)}</p>
               <p>Reported running jobs: {processors ? jobs.length : "Unavailable"}</p>
+              {dispatch?.reason && <p>Dispatch: {dispatch.reason}</p>}
+              {role !== "web" && (processors?.counts?.[role]?.queued > 0 || dispatch?.stage === "failed") &&
+                <button type="button" className="underline" onClick={() => call(
+                  () => api.post("/admin/processors/" + role + "/retry"),
+                  (result) => result.queued ? "Processor retry queued." : "Processor will retry on the scheduled check."
+                )}>Retry processor</button>}
               {sample?.received_at && <p>Sample received: {when(sample.received_at)}</p>}
             </div>;
           })}
