@@ -202,7 +202,8 @@ class ExecutionClaimTests(unittest.TestCase):
         # Extract the actual generated function, avoiding application startup.
         source = Path(".cloud-native/backend/server.py").read_text()
         tree = ast.parse(source)
-        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_run_backfill")
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in ("_run_backfill", "_processor_ready_filter")]
         lock = threading.Lock()
         entered = threading.Event()
         release = threading.Event()
@@ -218,7 +219,13 @@ class ExecutionClaimTests(unittest.TestCase):
                 with lock:
                     for key, expected in query.items():
                         actual = row.get(key)
-                        if isinstance(expected, dict):
+                        if key == "$or":
+                            if not any(all(
+                                row.get(field) is not None and row[field] <= value["$lte"]
+                                if isinstance(value, dict) else row.get(field) == value
+                                for field, value in branch.items()) for branch in expected):
+                                return SimpleNamespace(modified_count=0)
+                        elif isinstance(expected, dict):
                             if "$exists" in expected and (key in row) != expected["$exists"]:
                                 return SimpleNamespace(modified_count=0)
                             if "$in" in expected and actual not in expected["$in"]:
@@ -232,7 +239,7 @@ class ExecutionClaimTests(unittest.TestCase):
                         row.pop(key, None)
                     return SimpleNamespace(modified_count=1)
 
-        def execute(*args):
+        def execute(*args, **kwargs):
             calls.append(args[0])
             entered.set()
             if not release.wait(5):
@@ -241,7 +248,7 @@ class ExecutionClaimTests(unittest.TestCase):
         namespace = {"sync_db": lambda: SimpleNamespace(backfill_jobs=Collection()),
                      "job_reliability": rules, "datetime": datetime, "timezone": timezone, "uuid": uuid,
                      "_run_backfill_claimed": execute}
-        exec(compile(ast.Module(body=[fn], type_ignores=[]), "<generated claim>", "exec"), namespace)
+        exec(compile(ast.Module(body=functions, type_ignores=[]), "<generated claim>", "exec"), namespace)
         run = namespace["_run_backfill"]
         worker = lambda item: True
         with patch.dict(os.environ, {"KV_DISTRIBUTED_JOBS": "0"}):
@@ -274,7 +281,7 @@ class ExecutionClaimTests(unittest.TestCase):
             self.assertFalse(first.is_alive())
             self.assertNotIn("execution_claim", row)
             row.update(status="running", dispatch_state="ready", target_processor="ai")
-            def fail(*args):
+            def fail(*args, **kwargs):
                 raise RuntimeError("simulated executor failure")
             namespace["_run_backfill_claimed"] = fail
             with self.assertRaisesRegex(RuntimeError, "simulated executor failure"):
@@ -282,6 +289,25 @@ class ExecutionClaimTests(unittest.TestCase):
             self.assertEqual(row["status"], "stopped")
             self.assertTrue(row["interrupted"])
             self.assertNotIn("execution_claim", row)
+
+            from datetime import timedelta
+            due = datetime.now(timezone.utc) + timedelta(minutes=5)
+            retry = {"status": "retrying", "retry_round": 2, "retry_due_at": due}
+            namespace["_run_backfill_claimed"] = lambda *args, **kwargs: retry
+            row.update(status="running", dispatch_state="ready")
+            run("test", [], worker, executor="ai")
+            self.assertEqual(row["dispatch_state"], "ready")
+            self.assertEqual(row["status"], "retrying")
+            self.assertNotIn("execution_claim", row)
+            rounds = []
+            namespace["_run_backfill_claimed"] = lambda *args, **kwargs: rounds.append(kwargs["ready_round"])
+            run("test", [], worker, executor="ai")
+            self.assertEqual(rounds, [])
+            row["retry_due_at"] = due - timedelta(minutes=10)
+            run("test", [], worker, executor="ai")
+            self.assertEqual(rounds, [2])
+            self.assertNotIn("execution_claim", row)
+            self.assertNotIn("retry_due_at", row)
 
 
 

@@ -93,7 +93,7 @@ def label(job):
     if status in ("running", "retrying"):
         if job.get("cancel"):
             return "stopping"
-        if job.get("dispatch_state") == "ready" and not job.get("execution_claim"):
+        if status == "running" and job.get("dispatch_state") == "ready" and not job.get("execution_claim"):
             return "queued"
         return status
     if status == "paused":      # super-resolution, paused by a restart; it resumes itself

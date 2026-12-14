@@ -966,3 +966,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - The authenticated processor metrics now report the process-local slot holder and acquisition time. Admin shows the job ID, progress, last job update and last initial item result where available. KSI reindex is identified by name. MongoDB claims and recovery behavior are unchanged.
 - Mongo backend generation and compilation, 13 processor routing tests, and diff checks passed. Production confirmation requires a post-deploy processor sample.
+
+## Release processor slots during retry delays (Dec 14)
+
+- AI and Media jobs persist their retry deadline and round, then atomically return the job to the queue and release its execution claim. The scheduled dispatcher picks up eligible retries and restores durable failed-item attempt counts. Stop applies to deferred retries, including a concurrent handoff. Web jobs retain their local retry path.
+- Generated backend and processor tests passed, including the production claim code's defer, future-deadline rejection, and due-round reacquisition. Live confirmation requires a post-deploy retry. The separately audited KSI precedence and invalid queue-head behavior are outside this change.

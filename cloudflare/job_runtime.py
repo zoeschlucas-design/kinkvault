@@ -76,7 +76,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     import uuid
     sync = sync_db()
     token = uuid.uuid4().hex
-    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1, "prepare_media": 1}) or {}
+    job = sync.backfill_jobs.find_one({"job_id": job_id}, {"kind": 1, "prepare_media": 1, "retry_due_at": 1, "retry_round": 1}) or {}
     role = job_reliability.processor_role(job.get("kind"))
     if executor != "web" and executor != role:
         return
@@ -84,7 +84,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     query["dispatch_state"] = {"$ne": "ready"} if executor == "web" else "ready"
     query["cancel"] = {"$ne": True}
     if executor != "web":
-        query["target_processor"] = executor
+        query.update(_processor_ready_filter(executor))
     claimed = sync.backfill_jobs.update_one(
         query,
         {"$set": {"execution_claim": token, "execution_started_at": datetime.now(timezone.utc), "target_processor": role, "execution_processor": executor, "dispatch_state": "executing"}})
@@ -93,6 +93,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     if accepted is not None:
         _processor_slot.update(job_id=job_id, kind=job.get("kind") or "unknown")
         accepted.set()
+    deferred = None
     try:
         import os
         if executor == "web" and role != "web" and not resume and not carry and os.environ.get("KV_DISTRIBUTED_JOBS") == "1" and _job_worker(getattr(worker, "__name__", "")) is worker:
@@ -113,17 +114,32 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
             payload = _prepare_media_items(sync, job_id, token, job["prepare_media"])
             if not payload:
                 return
-        return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
+        if executor == "web":
+            return _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds, auto_retry, resume, carry)
+        deferred = _run_backfill_claimed(job_id, payload, worker, max_workers, pace_seconds,
+                                         auto_retry, resume, carry, defer_retries=True,
+                                         ready_round=job.get("retry_round") if job.get("retry_due_at") else None)
     except Exception:
         sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token}, {"$set": {"status": "stopped", "interrupted": True, "paused_reason": "media_selection_failed" if job.get("prepare_media") is not None else "executor_error", "updated_at": datetime.now(timezone.utc)}})
         raise
     finally:
-        sync.backfill_jobs.update_one({"job_id": job_id, "execution_claim": token},
-                                     {"$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})
+        claim = {"job_id": job_id, "execution_claim": token}
+        release = {"execution_claim": "", "execution_started_at": ""}
+        if deferred:
+            queued = sync.backfill_jobs.update_one({**claim, "cancel": {"$ne": True}}, {
+                "$set": {**deferred, "dispatch_state": "ready"}, "$unset": release})
+            if not queued.modified_count:
+                sync.backfill_jobs.update_one(claim, {"$set": {
+                    "status": "stopped", "retry_pending": 0, "updated_at": datetime.now(timezone.utc)},
+                    "$unset": {**release, "dispatch_state": "", "retry_due_at": "", "next_retry_at": ""}})
+        else:
+            sync.backfill_jobs.update_one(claim, {"$unset": {
+                **release, "dispatch_state": "", "retry_due_at": "", "next_retry_at": ""}})
 
 
 def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int = 3, pace_seconds: float = 0.0,
-                  auto_retry: bool = False, resume: bool = False, carry: list = None):
+                  auto_retry: bool = False, resume: bool = False, carry: list = None,
+                          defer_retries: bool = False, ready_round: int = None):
     """Run worker(item) -> True | reason over payload with live progress, a heartbeat, retries with
     backoff (max attempts from the job settings), a concurrency limit and a cost cap. Permanent
     failures ("PERM:") are never retried. Items that use up their attempts are left in the failed
@@ -280,24 +296,30 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             with ThreadPoolExecutor(max_workers=workers) as ex:
                 list(ex.map(lambda m: one(m, rnd), items))
 
+    deferred = None
     try:
         first = list(retry_q) if carry else []
         if carry:
             retry_q.clear()
         run_pass(payload, 0, max_workers, pace_seconds)
         retry_q.extend(first)
-        rnd = 1
+        rnd = ready_round or 1
         while retry_q and rnd < limit and not halted():
-            wait = job_reliability.backoff_seconds(rnd, hint["wait"])
-            hint["wait"] = 0
-            sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": {
-                "status": "retrying", "retry_round": rnd, "retry_pending": len(retry_q),
-                "next_retry_at": (datetime.now(timezone.utc) + timedelta(seconds=wait)).isoformat(),
-                "updated_at": datetime.now(timezone.utc)}})
-            for _ in range(int(wait // 3)):
-                if halted():
-                    break
-                _t.sleep(3)
+            if ready_round != rnd:
+                wait = job_reliability.backoff_seconds(rnd, hint["wait"])
+                hint["wait"] = 0
+                now = datetime.now(timezone.utc)
+                due = now + timedelta(seconds=wait)
+                retry = {"status": "retrying", "retry_round": rnd, "retry_pending": len(retry_q),
+                         "next_retry_at": due.isoformat(), "updated_at": now}
+                if defer_retries:
+                    deferred = {**retry, "retry_due_at": due}
+                    return deferred
+                sync.backfill_jobs.update_one({"job_id": job_id}, {"$set": retry})
+                for _ in range(int(wait // 3)):
+                    if halted():
+                        break
+                    _t.sleep(3)
             if halted():
                 break
             items = list(retry_q)
@@ -307,13 +329,15 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             rnd += 1
     finally:
         stop_beat.set()
-        final = "stopped" if halted() else "done"
-        sync.backfill_jobs.update_one(
-            {"job_id": job_id},
-            {"$set": {"status": final, "retry_pending": 0, "updated_at": datetime.now(timezone.utc)}},
-        )
         with _JOB_LIVE_LOCK:
             _JOB_LIVE.discard(job_id)
+        if deferred is None:
+            final = "stopped" if halted() else "done"
+            sync.backfill_jobs.update_one(
+                {"job_id": job_id},
+                {"$set": {"status": final, "retry_pending": 0, "updated_at": datetime.now(timezone.utc)}},
+            )
+
 
 
 '''
@@ -343,15 +367,15 @@ ENDPOINTS = r'''def _jobs_mark_stale(sync=None):
 
 @api_router.post("/admin/backfill-stop/{job_id}")
 async def admin_backfill_stop(job_id: str, staff: dict = Depends(require_staff)):
-    ready = await db.backfill_jobs.update_one({"job_id": job_id, "dispatch_state": "ready",
-        "execution_claim": {"$exists": False}}, {"$set": {
-        "cancel": True, "status": "stopped", "updated_at": datetime.now(timezone.utc)},
-        "$unset": {"dispatch_state": ""}})
-    if ready.matched_count:
-        return {"ok": True, "status": "stopped", "interrupted": False}
     res = await db.backfill_jobs.update_one({"job_id": job_id}, {"$set": {"cancel": True}})
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Job not found")
+    ready = await db.backfill_jobs.update_one({"job_id": job_id, "dispatch_state": "ready",
+        "execution_claim": {"$exists": False}}, {"$set": {
+        "status": "stopped", "retry_pending": 0, "updated_at": datetime.now(timezone.utc)},
+        "$unset": {"dispatch_state": "", "retry_due_at": "", "next_retry_at": ""}})
+    if ready.matched_count:
+        return {"ok": True, "status": "stopped", "interrupted": False}
     await run_in_threadpool(_jobs_mark_stale)
     job = await db.backfill_jobs.find_one({"job_id": job_id}, {"status": 1, "interrupted": 1})
     return {"ok": True, "status": (job or {}).get("status"), "interrupted": bool((job or {}).get("interrupted"))}
@@ -375,7 +399,7 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     j["progress_state"] = {"done": "completed", "failed": "failed"}.get(j.get("status"), j.get("status"))
     if j.get("interrupted"):
         j["progress_state"] = "interrupted"
-    elif j.get("dispatch_state") == "ready":
+    elif j.get("dispatch_state") == "ready" and j.get("status") != "retrying":
         diagnostic = await db.processor_diagnostics.find_one({"_id": j.get("target_processor")})
         j["progress_state"] = "queued"
         if diagnostic and diagnostic.get("stage") in ("starting_processor", "waiting_for_resources", "failed"):
@@ -386,6 +410,7 @@ async def admin_backfill_status(job_id: str, staff: dict = Depends(require_staff
     if j.get("paused_reason") == "media_selection_failed":
         j["dispatch_reason"] = "AI or Media could not prepare the work list. Resume the same job to retry."
     j.pop("prepare_media", None)
+    j.pop("retry_due_at", None)
     for k in ("created_at", "updated_at", "interrupted_at"):
         if isinstance(j.get(k), datetime):
             j[k] = j[k].isoformat()
@@ -462,7 +487,7 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     # Group each indexed query family once instead of repeating it for every role.
     for label, field, match in (
         ("active", "execution_processor", {"execution_claim": {"$exists": True}, "status": {"$in": ["running", "retrying"]}}),
-        ("queued", "target_processor", {"dispatch_state": "ready", "cancel": {"$ne": True}, "status": "running"}),
+        ("queued", "target_processor", {"dispatch_state": "ready", "cancel": {"$ne": True}, "status": {"$in": ["running", "retrying"]}}),
         ("completed", "execution_processor", {"status": "done"}),
     ):
         match[field] = {"$in": list(roles)}
@@ -712,8 +737,7 @@ async def internal_processor_pending(request: Request):
     cooling_down = {row["_id"] async for row in db.processor_diagnostics.find(
         {"failures": {"$gte": 6}, "last_failed_at": {"$gt": cooldown_cutoff}}, {"_id": 1})}
     for role in ("ai", "media"):
-        if await db.backfill_jobs.find_one({"dispatch_state": "ready", "target_processor": role,
-                "status": "running", "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}, {"_id": 1}):
+        if await db.backfill_jobs.find_one(_processor_ready_filter(role), {"_id": 1}):
             roles.append(role)
         if await db.backfill_jobs.find_one({"execution_processor": role, "execution_claim": {"$exists": True},
                 "updated_at": {"$gte": datetime.now(timezone.utc) - timedelta(minutes=10)}}, {"_id": 1}):
@@ -856,8 +880,10 @@ def _kri_pressure(sync):
         return dict(_KRI_STATE)
 
 def _processor_ready_filter(role):
-    return {"dispatch_state": "ready", "target_processor": role, "status": "running",
-            "execution_claim": {"$exists": False}, "cancel": {"$ne": True}}
+    return {"dispatch_state": "ready", "target_processor": role,
+            "execution_claim": {"$exists": False}, "cancel": {"$ne": True},
+            "$or": [{"status": "running"}, {"status": "retrying",
+                     "retry_due_at": {"$lte": datetime.now(timezone.utc)}}]}
 
 
 def _processor_take(role, accepted=None):
@@ -988,7 +1014,7 @@ def _job_resume(job_id, extra_cost=0.0, auto=False):
     if clash:
         return 409, "Another job of this kind is running."
     conf = _job_settings(sync)
-    unset = {"cancel": "", "paused_reason": "", "interrupted": ""}
+    unset = {"cancel": "", "paused_reason": "", "interrupted": "", "retry_due_at": "", "next_retry_at": ""}
     fields = {"status": "running", "resumed_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)}
     if job.get("paused_reason") == "cost_cap":
         cap = job.get("cost_cap_override", conf["cost_cap_usd"])
