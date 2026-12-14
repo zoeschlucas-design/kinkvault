@@ -91,7 +91,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     if not claimed.modified_count:
         return
     if accepted is not None:
-        _processor_slot.update(job_id=job_id, kind=job.get("kind") or "unknown")
+        _processor_claim_slot(accepted, job_id=job_id, kind=job.get("kind") or "unknown")
         accepted.set()
     deferred = None
     try:
@@ -499,8 +499,9 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
         if ksi_state.get("dispatch_state") == "ready": counts["ai"]["queued"] += 1
         if ksi_state.get("dispatch_state") == "executing": counts["ai"]["active"] += 1
     for sample in remote:
-        slot = sample.get("slot") or {}
-        if slot.get("job_id"):
+        for slot in sample.get("slots", [sample.get("slot") or {}]):
+            if not slot.get("job_id"):
+                continue
             progress = await db.backfill_jobs.find_one({"job_id": slot["job_id"]},
                 {"_id": 0, "processed": 1, "total": 1, "updated_at": 1, "last_item_at": 1})
             if progress:
@@ -666,7 +667,14 @@ async def internal_processor_metrics_report(request: Request):
         value = data.get(key)
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             sample[key] = value
-    if isinstance(data.get("slot"), dict):
+    slots = data.get("slots")
+    if isinstance(slots, list):
+        sample["slots"] = [
+            {key: slot[key][:128] for key in ("job_id", "kind", "started_at")
+             if isinstance(slot.get(key), str)}
+            for slot in slots[:_processor_capacity(data["role"])] if isinstance(slot, dict)
+        ]
+    elif isinstance(data.get("slot"), dict):
         sample["slot"] = {key: data["slot"][key][:128] for key in ("job_id", "kind", "started_at")
                           if isinstance(data["slot"].get(key), str)}
     stage = data.get("stage")
@@ -716,7 +724,8 @@ async def internal_processor_metrics(request: Request):
         metrics["available"] = False
     else:
         metrics["available"] = True
-    metrics["slot"] = _processor_slot.copy()
+    with _PROCESSOR_LOCK:
+        metrics["slots"] = [slot.copy() for slot in _processor_slots.values()]
     return metrics
 
 
@@ -764,15 +773,25 @@ async def internal_processor_take(request: Request):
 
 
 _PROCESSOR_LOCK = threading.Lock()
-_processor_slot = {}
+_processor_slots = {}
+
+
+def _processor_capacity(role):
+    return 3 if role == "ai" else 1
+
+
+def _processor_claim_slot(accepted, **job):
+    with _PROCESSOR_LOCK:
+        _processor_slots[accepted].update(job)
 
 
 def _processor_accept(role):
-    # One background job per processor process; Mongo claim remains cross-process authority.
-    if not _PROCESSOR_LOCK.acquire(blocking=False):
-        return {"stage": "busy", "reason": "Processor is already working."}
-    _processor_slot["started_at"] = datetime.now(timezone.utc).isoformat()
+    # This lock protects local slot bookkeeping. Mongo still owns each job claim.
     accepted = threading.Event()
+    with _PROCESSOR_LOCK:
+        if len(_processor_slots) >= _processor_capacity(role):
+            return {"stage": "busy", "reason": "All processor execution slots are occupied."}
+        _processor_slots[accepted] = {"started_at": datetime.now(timezone.utc).isoformat()}
     finished = threading.Event()
     outcome = {}
     def execute():
@@ -782,9 +801,9 @@ def _processor_accept(role):
             outcome["error"] = True
             logger.exception("Processor execution failed")
         finally:
-            _processor_slot.clear()
+            with _PROCESSOR_LOCK:
+                del _processor_slots[accepted]
             finished.set()
-            _PROCESSOR_LOCK.release()
         if accepted.is_set():
             try:
                 import pymongo
@@ -797,8 +816,8 @@ def _processor_accept(role):
     try:
         threading.Thread(target=execute, daemon=True).start()
     except Exception:
-        _processor_slot.clear()
-        _PROCESSOR_LOCK.release()
+        with _PROCESSOR_LOCK:
+            del _processor_slots[accepted]
         raise
     import time
     deadline = time.monotonic() + 10
@@ -807,7 +826,9 @@ def _processor_accept(role):
     if not accepted.is_set() and not finished.is_set():
         raise HTTPException(status_code=503, detail="Processor acceptance pending")
     if accepted.is_set():
-        return {"stage": "processing", "accepted": True}
+        with _PROCESSOR_LOCK:
+            free_slots = _processor_capacity(role) - len(_processor_slots)
+        return {"stage": "processing", "accepted": True, "free_slots": free_slots}
     if outcome.pop("error", False):
         raise HTTPException(status_code=503, detail="Processor could not read or claim durable work.")
     return {"accepted": False, **outcome}
@@ -1294,6 +1315,14 @@ def patch_ksi_dispatch(server):
     loop = loops[0]
     lines.insert(loop.body[0].lineno-1, " " * loop.body[0].col_offset + "_kri_ksi_pace(sync)\n")
     server = "".join(lines)
+    server = _once(server, '                r = ksi.index_media(sync, m, _ksi_first_frame(m))',
+        '                _JOB_SLOTS.acquire(lambda: 1 if _kri_pressure(sync)["limited"] else _job_settings(sync)["max_concurrent_items"])\n'
+        '                try:\n'
+        '                    if sync.ksi_progress.find_one({"_id": "state", "cancel": True}, {"_id": 1}):\n'
+        '                        break\n'
+        '                    r = ksi.index_media(sync, m, _ksi_first_frame(m))\n'
+        '                finally:\n'
+        '                    _JOB_SLOTS.release()', "KSI shared item limit")
     return server + "\n" + KSI_DISPATCH
 
 
@@ -1362,7 +1391,7 @@ def _ksi_take_dispatched(sync, accepted=None):
     if not state:
         return False
     if accepted is not None:
-        _processor_slot.update(kind="ksi-reindex")
+        _processor_claim_slot(accepted, kind="ksi-reindex")
         accepted.set()
     outcome = "failed"
     try:

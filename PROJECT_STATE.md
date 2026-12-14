@@ -971,3 +971,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - AI and Media jobs persist their retry deadline and round, then atomically return the job to the queue and release its execution claim. The scheduled dispatcher picks up eligible retries and restores durable failed-item attempt counts. Stop applies to deferred retries, including a concurrent handoff. Web jobs retain their local retry path.
 - Generated backend and processor tests passed, including the production claim code's defer, future-deadline rejection, and due-round reacquisition. Live confirmation requires a post-deploy retry. The separately audited KSI precedence and invalid queue-head behavior are outside this change.
+
+## Three AI processor job slots (Dec 14)
+
+- AI admits up to three jobs in its container. Media retains one slot. MongoDB still claims each job once, and AI backfills and KSI reindex share the process-wide item concurrency setting. The Worker requests another dispatch after AI accepts a job while capacity is available.
+- Admin lists all observed execution slots and their job progress. Generated backend and Worker syntax checks, 14 routing tests including slot saturation and release, and queue tests passed.

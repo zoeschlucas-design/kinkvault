@@ -1408,6 +1408,11 @@ async function dispatchProcessor(env, role, take = true) {
       throw new Error('Invalid processor acceptance response');
     }
     await report(result.stage, result.reason);
+    // One follow-up fills spare AI capacity without waking an idle processor in a loop.
+    if (role === 'ai' && result.accepted && result.free_slots > 0) {
+      try { await env.AI_JOBS.send({role}); }
+      catch { console.warn('AI follow-up dispatch failed; scheduled dispatch will retry'); }
+    }
   } catch (error) {
     try { await report('failed', stage, status); }
     catch { console.warn('Processor diagnostic report unavailable', role); }

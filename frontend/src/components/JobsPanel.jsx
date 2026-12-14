@@ -128,7 +128,7 @@ export default function JobsPanel() {
             const age = Date.now() - Date.parse(sample?.received_at || "");
             const fresh = role === "web" ? !!sample && !processorError : !!sample?.available && age >= 0 && age <= 600000 && !processorError;
             const jobs = (processors?.jobs || []).filter((j) => j.execution_processor === role);
-            const slot = sample?.slot;
+            const slots = sample?.slots || (sample?.slot ? [sample.slot] : []);
             const dispatch = processors?.dispatch?.find((entry) => entry.role === role);
             const percent = (v) => Number.isFinite(v) ? v.toFixed(1) + "%" : "Unavailable";
             return <div key={role} className="rounded border border-white/10 p-2">
@@ -138,7 +138,9 @@ export default function JobsPanel() {
               {role !== "web" && <p>Process RSS: {Number.isFinite(sample?.memory_rss_bytes) ? (sample.memory_rss_bytes / 1048576).toFixed(1) + " MiB" : "Unavailable"}</p>}
               <p>System memory: {percent(role === "web" ? sample?.memory_percent : sample?.system_memory_percent)}</p>
               <p>Reported running jobs: {processors ? jobs.length : "Unavailable"}</p>
-              {role !== "web" && slot?.started_at && <>
+              {role !== "web" && Array.isArray(sample?.slots) &&
+                <p>{fresh ? "Occupied slots" : "Last reported occupied slots"}: {slots.length}/{role === "ai" ? 3 : 1}</p>}
+              {slots.filter((slot) => slot.started_at).map((slot) => <div key={slot.job_id || slot.kind || slot.started_at} className="mt-2">
                 <p>{fresh ? "Execution slot" : "Last reported slot"}: {slot.kind === "ksi-reindex" ? "KSI reindex" : KINDS[slot.kind] || slot.kind || "Checking for work"}</p>
                 {slot.job_id && <p className="break-all">Job ID: {slot.job_id}</p>}
                 <p>Slot taken: {when(slot.started_at)}</p>
@@ -146,7 +148,7 @@ export default function JobsPanel() {
                 {slot.last_item_at && Date.parse(slot.last_item_at) >= Date.parse(slot.started_at) &&
                   <p>Last item processed: {when(slot.last_item_at)}</p>}
                 {slot.updated_at && <p>Last job update: {when(slot.updated_at)}</p>}
-              </>}
+              </div>)}
               {dispatch?.reason && <p>Dispatch: {dispatch.reason}</p>}
               {role !== "web" && (processors?.counts?.[role]?.queued > 0 || dispatch?.stage === "failed") &&
                 <button type="button" className="underline" onClick={() => call(
