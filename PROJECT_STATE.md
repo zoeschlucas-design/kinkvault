@@ -961,3 +961,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - Atlas profiled a thumbnail privacy lookup scanning 20,850 documents for one match. Native web startup now checks for indexes covering `thumb_path` and `assets.thumb_path` and creates missing indexes in the background. The file handler continues to enforce the same access checks.
 - Local MongoDB explain on 20,850 synthetic posts went from 20,850 documents examined to one for either thumbnail field and zero for a missing path. Generated backend compiles and 19 media-cache tests passed. Live Atlas index creation and execution stats require verification.
+
+## Processor execution slot diagnostics (Dec 14)
+
+- The authenticated processor metrics now report the process-local slot holder and acquisition time. Admin shows the job ID, progress, last job update and last initial item result where available. KSI reindex is identified by name. MongoDB claims and recovery behavior are unchanged.
+- Mongo backend generation and compilation, 13 processor routing tests, and diff checks passed. Production confirmation requires a post-deploy processor sample.

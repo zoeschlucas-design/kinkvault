@@ -91,6 +91,7 @@ def _run_backfill(job_id: str, payload: list, worker, max_workers: int = 3, pace
     if not claimed.modified_count:
         return
     if accepted is not None:
+        _processor_slot.update(job_id=job_id, kind=job.get("kind") or "unknown")
         accepted.set()
     try:
         import os
@@ -238,7 +239,7 @@ def _run_backfill_claimed(job_id: str, payload: list, worker, max_workers: int =
             sync.backfill_job_items.update_one({"job_id": job_id, "id": m["id"]}, {"$set": {
                 "status": "failed", "attempts": n, "reason": reason, "permanent": permanent, "dead": dead, "failed_at": now}})
         if rnd == 0:
-            upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1}, "$set": {"updated_at": now}}
+            upd = {"$inc": {"processed": 1, "failed": 0 if ok else 1}, "$set": {"updated_at": now, "last_item_at": now}}
             if not ok:
                 upd["$push"] = {"skipped": {"id": m["id"], "title": m.get("title") or "Untitled",
                                             "media_type": m.get("media_type", "image"), "reason": reason,
@@ -472,6 +473,13 @@ async def admin_processors(response: StarletteResponse, admin: dict = Depends(re
     if ksi_state and ksi_state.get("running"):
         if ksi_state.get("dispatch_state") == "ready": counts["ai"]["queued"] += 1
         if ksi_state.get("dispatch_state") == "executing": counts["ai"]["active"] += 1
+    for sample in remote:
+        slot = sample.get("slot") or {}
+        if slot.get("job_id"):
+            progress = await db.backfill_jobs.find_one({"job_id": slot["job_id"]},
+                {"_id": 0, "processed": 1, "total": 1, "updated_at": 1, "last_item_at": 1})
+            if progress:
+                slot.update(progress)
     pressure = await run_in_threadpool(_kri_pressure, sync_db())
     pressure.pop("expires", None)
     return {"ok": True, "resource_policy": pressure, "local": metrics, "counts": counts, "ksi": ksi_state,
@@ -633,6 +641,9 @@ async def internal_processor_metrics_report(request: Request):
         value = data.get(key)
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             sample[key] = value
+    if isinstance(data.get("slot"), dict):
+        sample["slot"] = {key: data["slot"][key][:128] for key in ("job_id", "kind", "started_at")
+                          if isinstance(data["slot"].get(key), str)}
     stage = data.get("stage")
     if stage in ("starting_processor", "online", "processing", "waiting_for_resources", "busy", "idle", "failed"):
         diagnostic = {"role": data["role"], "stage": stage, "at": sample["received_at"]}
@@ -680,6 +691,7 @@ async def internal_processor_metrics(request: Request):
         metrics["available"] = False
     else:
         metrics["available"] = True
+    metrics["slot"] = _processor_slot.copy()
     return metrics
 
 
@@ -728,12 +740,14 @@ async def internal_processor_take(request: Request):
 
 
 _PROCESSOR_LOCK = threading.Lock()
+_processor_slot = {}
 
 
 def _processor_accept(role):
     # One background job per processor process; Mongo claim remains cross-process authority.
     if not _PROCESSOR_LOCK.acquire(blocking=False):
         return {"stage": "busy", "reason": "Processor is already working."}
+    _processor_slot["started_at"] = datetime.now(timezone.utc).isoformat()
     accepted = threading.Event()
     finished = threading.Event()
     outcome = {}
@@ -744,6 +758,7 @@ def _processor_accept(role):
             outcome["error"] = True
             logger.exception("Processor execution failed")
         finally:
+            _processor_slot.clear()
             finished.set()
             _PROCESSOR_LOCK.release()
         if accepted.is_set():
@@ -758,6 +773,7 @@ def _processor_accept(role):
     try:
         threading.Thread(target=execute, daemon=True).start()
     except Exception:
+        _processor_slot.clear()
         _PROCESSOR_LOCK.release()
         raise
     import time
@@ -1320,6 +1336,7 @@ def _ksi_take_dispatched(sync, accepted=None):
     if not state:
         return False
     if accepted is not None:
+        _processor_slot.update(kind="ksi-reindex")
         accepted.set()
     outcome = "failed"
     try:
