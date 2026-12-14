@@ -1676,6 +1676,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
         install_media_dispatch(OUT, replace_once)
         from cloudflare.studio_detection import install as install_studio_detection
         install_studio_detection(OUT, replace_once)
+        from cloudflare.video_conversion import install as install_video_conversion
+        install_video_conversion(OUT, replace_once)
         from cloudflare.remote_import import install as install_remote_import
         install_remote_import(ROOT, OUT)
         replace_once(backend,

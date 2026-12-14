@@ -1453,15 +1453,16 @@ def patch_server(server):
     server = _replace_between(server, START_RUN, END_RUN, RUNNER.lstrip("\n"), "runner")
     server = _replace_between(server, START_EP, END_EP, ENDPOINTS, "endpoints")
     server = patch_ksi_dispatch(server)
-    server = _replace_between(server, "def _frame_at(", "def _frame_score(", '''def _video_frame_source(storage_path):
+    server = _replace_between(server, "def _frame_at(", "def _frame_score(", '''def _video_frame_source(storage_path, prefer_remote=False):
     from urllib.parse import urlsplit
 
     bucket = os.environ["R2_BUCKET_NAME"]
     client = init_storage()
     key = _norm_key(storage_path)
-    info = client.head_object(Bucket=bucket, Key=key)
-    if info["ContentLength"] <= _cache_budget():
-        return str(ensure_cached(storage_path))
+    if not prefer_remote:
+        info = client.head_object(Bucket=bucket, Key=key)
+        if info["ContentLength"] <= _cache_budget():
+            return str(ensure_cached(storage_path))
     # An oversized file cannot survive the cache eviction that follows a download.
     # Let FFmpeg seek directly on R2 with a short-lived, server-only credential.
     signed = client.generate_presigned_url("get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=300)

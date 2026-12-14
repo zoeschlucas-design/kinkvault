@@ -10,7 +10,7 @@ class ProcessorRoutingTests(unittest.TestCase):
                 self.assertEqual(rules.processor_role(kind), "ai")
 
     def test_media_routes(self):
-        for kind in ("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan", "upload-media"):
+        for kind in ("thumb", "thumbs", "thumbnails", "dupehash", "pixelscan", "upload-media", "video-conversion"):
             with self.subTest(kind=kind):
                 self.assertEqual(rules.processor_role(kind), "media")
 

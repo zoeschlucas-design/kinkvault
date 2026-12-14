@@ -988,3 +988,8 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 - Descriptive original filenames take precedence. Opaque names use the model title or reuse an existing AI title when usable. Only explicit source part markers are appended. Existing title and studio locks and manually added tags are respected. Metadata already present can be applied without another vision call, and deterministic-only items do not consume the estimated AI job cap.
 - Generated Mongo backend compiled. 37 processor and metadata tests passed, including new title, part, description and tag cases. No live archive processing job was started.
 - Added admin-only Stop other jobs. It stops currently queued background jobs, requests cancellation of running jobs and KSI Reindex, and excludes Archive Processing and its linked Media cover work. It preserves job records and media. Generated backend and 37 processor/metadata tests passed. No live cancellations were performed from this session.
+
+## Video conversion for browser playback
+
+- Admin can check a single standalone video from its post or queue unchecked videos from Content & Media. The resumable Media job probes streams, skips compatible MP4s, copies compatible H.264/AAC streams, and transcodes other streams to fast-start H.264/AAC MP4 at CRF 18. It retains the source and only switches a post to a verified output if the source path still matches.
+- Generated backend and 37 routing/metadata tests passed. Local FFmpeg tests produced playable-format fast-start MP4 files from WMV and MKV. The remuxed MKV had identical decoded frame hashes. The supplied production post returned HTTP 403 to this session. No conversion was started in production.
