@@ -1166,6 +1166,24 @@ async def admin_stop_queued_uploads(admin: dict = Depends(require_admin)):
     return {"ok": True, "stopped": result.modified_count}
 
 
+@api_router.post("/admin/jobs/stop-other-jobs")
+async def admin_stop_other_jobs(admin: dict = Depends(require_admin)):
+    archive_ids = ["covers:" + job["job_id"] async for job in db.backfill_jobs.find(
+        {"kind": "archive-processing"}, {"_id": 0, "job_id": 1})]
+    now = datetime.now(timezone.utc)
+    other = {"kind": {"$nin": ["archive-processing", "archive-covers"]},
+             "job_id": {"$nin": archive_ids}, "created_at": {"$lte": now},
+             "status": {"$in": ["running", "retrying", "paused"]}}
+    requested = await db.backfill_jobs.update_many({**other, "cancel": {"$ne": True}},
+        {"$set": {"cancel": True}})
+    stopped = await db.backfill_jobs.update_many({**other, "cancel": True,
+        "execution_claim": {"$exists": False}, "dispatch_state": "ready"}, {"$set": {
+            "status": "stopped", "retry_pending": 0, "updated_at": now},
+        "$unset": {"dispatch_state": "", "retry_due_at": "", "next_retry_at": ""}})
+    await ksi_cancel(admin)
+    return {"ok": True, "requested": requested.modified_count, "stopped": stopped.modified_count}
+
+
 @api_router.get("/admin/jobs")
 async def admin_jobs(response: StarletteResponse, admin: dict = Depends(require_admin)):
     """Recent background jobs with status, failures, estimated cost and what can be done next."""

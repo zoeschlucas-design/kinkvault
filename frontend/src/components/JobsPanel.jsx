@@ -6,7 +6,7 @@ import api, { formatApiError } from "../lib/api";
 
 const KINDS = {
   "data-config": "AI Data Config", ai: "AI tagging", "ai-retag": "Batch backfill (re-tag)", titles: "Titles", thumbnails: "Thumbnails",
-  "archive-processing": "Archive Processing", "studio-detection": "Detect Studio", "upload-media": "Upload processing", "media-analysis": "Post analysis",
+  "archive-processing": "Archive Processing", "archive-covers": "Archive covers", "studio-detection": "Detect Studio", "upload-media": "Upload processing", "media-analysis": "Post analysis",
   untitled: "Name untitled posts", enhance: "Super-resolution", pixelscan: "Pixelated scan", pixeldelete: "Pixelated delete",
   dupehash: "Duplicate hashing", categoryresort: "Category re-sort",
 };
@@ -89,6 +89,11 @@ export default function JobsPanel() {
     if (!window.confirm("Stop all queued upload-processing jobs? Uploaded files will be kept. Jobs already underway will continue.")) return;
     call(() => api.post("/admin/jobs/stop-queued-uploads"), (d) => "Stopped " + d.stopped + " queued upload jobs.");
   };
+  const stopOtherJobs = () => {
+    if (!window.confirm("Stop queued and running background jobs, including KSI Reindex? Archive Processing and its covers will continue. Saved progress will be kept.")) return;
+    call(() => api.post("/admin/jobs/stop-other-jobs"), (d) =>
+      "Stop requested for " + d.requested + " jobs. " + d.stopped + " queued jobs stopped.");
+  };
   const resume = (j) => {
     let extra = 0;
     if (j.state === "paused") {
@@ -170,6 +175,7 @@ export default function JobsPanel() {
         {data && <span className="opacity-80">Estimated AI spend, last 24 h: about {"$"}{data.cost_last_24h_usd.toFixed(2)}</span>}
       </div>}
       {data && <button type="button" className="kv-button my-2" onClick={stopQueuedUploads}>Stop queued uploads</button>}
+      {data && <button type="button" className="kv-button my-2" onClick={stopOtherJobs}>Stop other jobs</button>}
       <div className="space-y-2">
         {(data?.jobs || []).map((j) => <div key={j.job_id} className="rounded border border-white/10 p-3 text-sm" data-testid="job-row">
           <div className="flex flex-wrap items-center gap-3">

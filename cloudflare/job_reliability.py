@@ -107,7 +107,7 @@ def label(job):
 
 # Explicit allowlists: unknown and self-managed jobs stay on the website.
 AI_PROCESSOR_KINDS = frozenset(ITEM_COST_USD)
-MEDIA_PROCESSOR_KINDS = frozenset(("upload-media", "thumb", "thumbs", "thumbnails", "dupehash", "pixelscan"))
+MEDIA_PROCESSOR_KINDS = frozenset(("upload-media", "thumb", "thumbs", "thumbnails", "archive-covers", "dupehash", "pixelscan"))
 
 
 def processor_role(kind):

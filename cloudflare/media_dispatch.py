@@ -12,7 +12,9 @@ def _queue_media_selection(kind, worker, query, limit, workers, pace, uncapped=F
             "job_id": job_id, "kind": kind, "mode": "sequential" if pace else "fast",
             "status": "running", "total": 0, "processed": 0, "failed": 0, "skipped": [],
             "target_processor": role, "dispatch_state": "ready", "worker": worker.__name__,
-            "prepare_media": {"query": query, "limit": limit, "prepare_covers": prepare_covers}, "resumable": True,
+            "prepare_media": {"query": query, "limit": limit, "prepare_covers": prepare_covers,
+                              "cover_kind": "archive-covers" if kind == "archive-processing" else "thumbnails"},
+            "resumable": True,
             "params": {"workers": workers, "pace": pace, "auto_retry": True},
             "created_at": now, "updated_at": now,
             **({"cost_cap_override": 0} if uncapped else {}),
@@ -44,7 +46,7 @@ def _prepare_media_items(sync, job_id, token, preparation):
         if preparation.get("prepare_covers"):
             missing = [ObjectId(item["id"]) for item in payload if not item.get("thumb_path")]
             if missing:
-                _queue_media_selection("thumbnails", _missing_cover_worker,
+                _queue_media_selection(preparation.get("cover_kind", "thumbnails"), _missing_cover_worker,
                     {"_id": {"$in": missing}, "is_deleted": {"$ne": True}, "thumb_path": {"$in": [None, ""]}},
                     len(missing), 1, 0, job_id="covers:"+job_id)
         fields = {"total": len(payload), "resumable": True, "updated_at": datetime.now(timezone.utc)}
