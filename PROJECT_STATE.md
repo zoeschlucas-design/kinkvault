@@ -4,7 +4,7 @@
 
 - The import detail poll and recent-job list now finalize RapidSeedbox cancellations after five minutes without progress. The MongoDB update checks the observed status and timestamp to avoid overwriting a fresh heartbeat. Completed files, duplicate counts, and stored media remain intact.
 - Worker status updates and completion are guarded by active state and the run identifier. Repeated cancellation requests preserve the original inactivity window.
-- Changed `cloudflare/remote_import.py` and `cloudflare/test_remote_import.py`. Generated backend compilation and 24 remote-import and processor-routing tests passed. Implementation commit introduces this section. Cloudflare rollout pending.
+- Changed `cloudflare/remote_import.py` and `cloudflare/test_remote_import.py`. Generated backend compilation and 24 remote-import and processor-routing tests passed. Implementation commit `5e3766a` deployed in [Cloudflare run 49520393106](https://github.com/zoeschlucas-design/kinkvault/actions/runs/49520393106). Build, rollout, live revision and health checks passed. The generated status endpoint also settled a synthetic three-day-old cancellation in isolated MongoDB. The signed-in production job was unavailable for verification.
 
 ## Studio Collections overhaul
 
