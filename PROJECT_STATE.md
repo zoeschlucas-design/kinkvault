@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## RapidSeedbox stale cancellation recovery
+
+- The import detail poll and recent-job list now finalize RapidSeedbox cancellations after five minutes without progress. The MongoDB update checks the observed status and timestamp to avoid overwriting a fresh heartbeat. Completed files, duplicate counts, and stored media remain intact.
+- Worker status updates and completion are guarded by active state and the run identifier. Repeated cancellation requests preserve the original inactivity window.
+- Changed `cloudflare/remote_import.py` and `cloudflare/test_remote_import.py`. Generated backend compilation and 24 remote-import and processor-routing tests passed. Implementation commit introduces this section. Cloudflare rollout pending.
+
 ## Studio Collections overhaul
 
 - Studios show collection covers, descriptions, and photo/video totals above All Media. Collection pages have a studio link, search, separate photo and video views, file order, alphabetical sort, and numbered pages. Original filenames and part numbers control automatic grouping and default order. Media cards keep their display titles.

@@ -76,3 +76,38 @@ class RemoteFolderTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 400)
         self.assertIn("Nothing was queued", raised.exception.detail)
         tasks.add_task.assert_not_called()
+
+
+class RemoteCancellationTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from datetime import datetime, timedelta, timezone
+        from cloudflare.remote_import import REMOTE_JOB_HELPERS
+
+        self.jobs = SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(modified_count=1)))
+        self.scope = {"datetime": datetime, "timezone": timezone, "api_router": SimpleNamespace(
+            post=lambda path: lambda f: f), "Depends": lambda _: None, "require_admin": None,
+            "db": SimpleNamespace(import_jobs=self.jobs)}
+        exec(REMOTE_JOB_HELPERS, self.scope)
+        self.now = datetime.now(timezone.utc)
+        self.row = {"_id": "archive-job", "status": "cancelling", "done": 565,
+                    "updated_at": (self.now - timedelta(days=3)).isoformat(), "current_file": "pending"}
+
+    async def test_stale_cancellation_preserves_completed_progress(self):
+        result = await self.scope["_remote_settle_cancellation"](self.row)
+        self.assertEqual((result["status"], result["done"], result["current_file"]), ("cancelled", 565, None))
+        match, update = self.jobs.update_one.await_args.args
+        self.assertEqual(match, {"_id": "archive-job", "source": "rapidseedbox_import",
+                                 "status": "cancelling", "updated_at": self.row["updated_at"]})
+        self.assertEqual(set(update["$set"]), {"status", "cancel_requested", "updated_at", "current_file"})
+
+    async def test_recent_progress_and_terminal_states_are_untouched(self):
+        reconcile = self.scope["_remote_settle_cancellation"]
+        recent = {**self.row, "updated_at": self.now.isoformat()}
+        self.assertEqual(await reconcile(recent), recent)
+        completed = {**self.row, "status": "completed"}
+        self.assertEqual(await reconcile(completed), completed)
+        self.jobs.update_one.assert_not_awaited()
+
+    async def test_concurrent_heartbeat_wins(self):
+        self.jobs.update_one.return_value = SimpleNamespace(modified_count=0)
+        self.assertEqual(await self.scope["_remote_settle_cancellation"](self.row), self.row)

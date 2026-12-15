@@ -102,6 +102,10 @@ def _sub(text, old, new, count=1):
 
 def upgrade_head(head):
     """Expose duplicate/current-file/target fields on the shared job poll endpoint."""
+    head = _sub(head, '    return _serialize_job(j)\n\n@api_router.get("/import-jobs")',
+        '    if j.get("source") == "rapidseedbox_import":\n'
+        '        j = await _remote_settle_cancellation(j)\n'
+        '    return _serialize_job(j)\n\n@api_router.get("/import-jobs")')
     return _sub(head, '        "items": j.get("items", []),\n',
         '        "items": j.get("items", []),\n'
         '        "skipped_duplicates": j.get("skipped_duplicates", 0),\n'
@@ -162,11 +166,34 @@ def upgrade_block(block):
     block = _sub(block, '"done":sum(x["status"]=="done" for x in job["items"]),',
         '"done":sum(x["status"]=="done" for x in job["items"]),"skipped_duplicates":sum(bool(x.get("duplicate")) for x in job["items"]),"current_file":None,')
     block = _sub(block, '{"status":1,"total":1,"done":1,"failed":1,"created_at":1}).sort("created_at",-1).limit(20).to_list(20)\n    return [{"job_id":str(row.pop("_id")), **row} for row in rows]',
-        '{"status":1,"total":1,"done":1,"failed":1,"created_at":1,"updated_at":1,"skipped_duplicates":1,"current_file":1,"target_name":1,"source_paths":1,"cancel_requested":1,"remote_items":{"$slice":1},"items":{"$slice":1}}).sort("created_at",-1).limit(20).to_list(20)\n    return [_remote_job_summary(row) for row in rows]')
+        '{"status":1,"total":1,"done":1,"failed":1,"created_at":1,"updated_at":1,"skipped_duplicates":1,"current_file":1,"target_name":1,"source_paths":1,"cancel_requested":1,"remote_items":{"$slice":1},"items":{"$slice":1}}).sort("created_at",-1).limit(20).to_list(20)\n    return [_remote_job_summary(await _remote_settle_cancellation(row)) for row in rows]')
     block = _sub(block, 'async def _remote_media_loop():\n    import asyncio\n',
         'async def _remote_media_loop():\n    import asyncio\n'
         '    try:\n        await db.media.create_index("file_hash", name="file_hash_lookup", sparse=True)\n'
         '    except Exception:\n        logger.exception("file_hash index creation failed")\n')
+    block = _sub(block, '    job_oid = ObjectId(job_id)\n',
+        '    job_oid = ObjectId(job_id)\n'
+        '    job = sync.import_jobs.find_one({"_id": job_oid, "status": "running"}, {"remote_run": 1})\n'
+        '    if not job:\n'
+        '        return\n'
+        '    run = {"_id": job_oid, "remote_run": job.get("remote_run")}\n')
+    block = _sub(block, 'reset = {"status": "running", "cancel_requested": False, "failed": 0,',
+        'reset = {"status": "running", "remote_run": uuid.uuid4().hex, "cancel_requested": False, "failed": 0,')
+    block = _sub(block, 'reset={"status":"running","failed":0,',
+        'reset={"status":"running","remote_run":uuid.uuid4().hex,"failed":0,')
+    block = _sub(block, '    _job_set({"status": "cancelled" if _cancelled() else "completed", "current_file": None})',
+        '    for active, terminal in (("running", "completed"), ("cancelling", "cancelled")):\n'
+        '        result = sync.import_jobs.update_one({**run, "status": active},\n'
+        '            {"$set": {"status": terminal, "current_file": None,\n'
+        '                      "updated_at": datetime.now(timezone.utc).isoformat()}})\n'
+        '        if result.matched_count:\n'
+        '            break')
+    block = _sub(block, 'sync.import_jobs.update_one({"_id": job_oid}',
+        'sync.import_jobs.update_one({**run, "status": {"$in": ["running", "cancelling"]}}', 3)
+    block = _sub(block, 'j = sync.import_jobs.find_one({"_id": job_oid}, {"cancel_requested": 1})\n'
+        '        return bool(j and j.get("cancel_requested"))',
+        'j = sync.import_jobs.find_one(run, {"cancel_requested": 1, "status": 1})\n'
+        '        return not j or j.get("cancel_requested") or j.get("status") != "running"')
     return block + REMOTE_JOB_HELPERS
 
 
@@ -214,29 +241,60 @@ def _remote_job_summary(row):
 _REMOTE_ACTIVE = ("queued", "running", "cancelling", "interrupted")
 
 
+def _remote_cancel_is_stale(job, now):
+    try:
+        stamp = job.get("updated_at") or job.get("created_at")
+        last = datetime.fromisoformat(stamp)
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        return (now - last).total_seconds() >= 300
+    except (TypeError, ValueError):
+        return True
+
+
+async def _remote_settle_cancellation(job):
+    """Close an abandoned cancellation without overwriting fresh transfer progress."""
+    now = datetime.now(timezone.utc)
+    if job.get("status") != "cancelling" or not _remote_cancel_is_stale(job, now):
+        return job
+    match = {"_id": job["_id"], "source": "rapidseedbox_import", "status": "cancelling",
+             "updated_at": job.get("updated_at")}
+    fields = {"cancel_requested": True, "status": "cancelled", "current_file": None,
+              "updated_at": now.isoformat()}
+    result = await db.import_jobs.update_one(match, {"$set": fields})
+    return {**job, **fields} if result.modified_count else job
+
+
 @api_router.post("/rapidseedbox/jobs/{job_id}/cancel")
 async def rapidseedbox_cancel(job_id: str, admin: dict = Depends(require_admin)):
     if not ObjectId.is_valid(job_id):
         raise HTTPException(status_code=404, detail="Job not found")
-    query = {"_id": ObjectId(job_id), "source": "rapidseedbox_import"}
+    query = {"_id": ObjectId(job_id), "source": "rapidseedbox_import", "user_id": str(admin["_id"])}
     job = await db.import_jobs.find_one(query, {"status": 1, "updated_at": 1, "created_at": 1})
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     status = job.get("status")
     if status not in _REMOTE_ACTIVE:
         return {"ok": True, "job_id": job_id, "status": status}
-    stale = status in ("queued", "interrupted")
-    if not stale:
-        try:
-            last = datetime.fromisoformat(job.get("updated_at") or job.get("created_at"))
-            stale = (datetime.now(timezone.utc) - last).total_seconds() > 300
-        except Exception:
-            stale = True
+    if status == "cancelling":
+        settled = await _remote_settle_cancellation({"_id": query["_id"], **job})
+        return {"ok": True, "job_id": job_id, "status": settled["status"]}
+    now = datetime.now(timezone.utc)
+    stale = status in ("queued", "interrupted") or _remote_cancel_is_stale(job, now)
     new_status = "cancelled" if stale else "cancelling"
     fields = {"cancel_requested": True, "status": new_status, "updated_at": datetime.now(timezone.utc).isoformat()}
     if stale:
         fields["current_file"] = None
-    result = await db.import_jobs.update_one({**query, "status": status}, {"$set": fields})
+    match = {**query, "status": status}
+    if stale and status == "running":
+        match["updated_at"] = job.get("updated_at")
+    result = await db.import_jobs.update_one(match, {"$set": fields})
+    if not result.modified_count and stale and status == "running":
+        # A live worker updated progress while cancellation was being requested.
+        new_status = "cancelling"
+        fields.pop("current_file", None)
+        fields["status"] = new_status
+        result = await db.import_jobs.update_one({**query, "status": status}, {"$set": fields})
     if not result.modified_count:
         latest = await db.import_jobs.find_one(query, {"status": 1})
         return {"ok": True, "job_id": job_id, "status": (latest or {}).get("status")}
