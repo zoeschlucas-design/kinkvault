@@ -1,36 +1,37 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import api, { mediaSrc } from "../lib/api";
+import api, { formatApiError, mediaSrc } from "../lib/api";
 import MediaCard from "../components/MediaCard";
 import { Loader2, Film, ArrowLeft, Pencil } from "lucide-react";
+import { toast } from "sonner";
+import { CollectionCards, CollectionDialog, collectionPath } from "./StudioCollectionControls";
 
 const PAGE = 60;
 const SORTS = [["recent", "Newest"], ["popular", "Popular"], ["oldest", "Oldest"], ["title", "A–Z"]];
 const KINDS = [["all", "All"], ["photo", "Photos"], ["video", "Videos"]];
 
 export default function StudioPage() {
-  const { slug } = useParams();
+  const { slug, collectionId: pathCollection } = useParams();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigationType = useNavigationType();
   const scrollKey = "studio-position:" + location.key;
-  const collectionId = params.get("collection");
+  const collectionId = pathCollection || params.get("collection");
   const search = params.get("q") || "";
   const listView = params.get("view") === "list";
-  const sort = SORTS.find(([key]) => key === params.get("sort"))?.[0] || "recent";
+  const sortOptions = collectionId ? [["sequence", "File order"], ...SORTS] : SORTS;
+  const sort = sortOptions.find(([key]) => key === params.get("sort"))?.[0] || (collectionId ? "sequence" : "recent");
   const kind = KINDS.find(([key]) => key === params.get("kind"))?.[0] || "all";
   const requestedPage = Number(params.get("page"));
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100000 ? requestedPage : 1;
   const setListing = (nextSort, nextKind, nextPage, options = {}) => {
     const query = {};
-    if (nextSort !== "recent") query.sort = nextSort;
+    if (nextSort !== (collectionId ? "sequence" : "recent")) query.sort = nextSort;
     if (nextKind !== "all") query.kind = nextKind;
     if (nextPage > 1) query.page = nextPage;
-    const selected = options.collection === undefined ? collectionId : options.collection;
     const term = options.search ?? search;
-    if (selected) query.collection = selected;
-    if (term && !selected) query.q = term;
+    if (term) query.q = term;
     if (options.list ?? listView) query.view = "list";
     setParams(query);
     window.scrollTo({ top: 0 });
@@ -53,6 +54,67 @@ export default function StudioPage() {
   const [msg, setMsg] = useState(null);
   const [reload, setReload] = useState(0);
 
+  const [revision, setRevision] = useState(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState(new Set());
+  const [control, setControl] = useState(null);
+  const [working, setWorking] = useState(false);
+  const studioUrl = "/studios/" + encodeURIComponent(slug);
+
+  useEffect(() => {
+    setSelected(new Set());
+    setSelecting(false);
+    setControl(null);
+  }, [slug, collectionId]);
+
+  const manage = (mode, group = null) => setControl({ mode, group });
+  const runCollectionAction = async (payload) => {
+    if (working || revision === null) throw new Error("Wait for the studio to finish loading.");
+    setWorking(true);
+    try {
+      const { data } = await api.post("/admin" + studioUrl + "/collections", { ...payload, revision });
+      if (payload.action === "suggestions" || payload.action === "selection") return data;
+      if (payload.action === "move_studio") {
+        navigate(collectionPath(data.studio, data.id), { replace: true });
+      } else if (collectionId && payload.action === "delete") {
+        navigate(studioUrl, { replace: true });
+      } else if (collectionId && payload.action === "merge" && payload.source === collectionId) {
+        navigate(collectionPath(slug, data.id), { replace: true });
+      } else {
+        setRevision(data.revision);
+        setReload((value) => value + 1);
+      }
+      setSelected(new Set());
+      toast.success("Collection updated");
+      return data;
+    } catch (error) {
+      if (error.response?.status === 409) setReload((value) => value + 1);
+      throw new Error(formatApiError(error.response?.data?.detail) || "Could not update the collection.");
+    } finally {
+      setWorking(false);
+    }
+  };
+  const quickAction = (payload) => runCollectionAction(payload).catch((error) => toast.error(error.message));
+  const toggle = (id) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const selectResults = async () => {
+    try {
+      const data = await runCollectionAction({ action: "selection", id: collectionId, kind, q: search });
+      setSelected(new Set(data.media));
+    } catch (error) { toast.error(error.message); }
+  };
+  const checkbox = (item) => selecting && (
+    <label className="inline-flex items-center gap-2 min-h-11 px-2 text-xs text-white" title={item.title}>
+      <input type="checkbox" className="h-5 w-5" checked={selected.has(item.id)}
+        onChange={() => toggle(item.id)} aria-label={"Select " + (item.title || "media")} />
+      Select
+    </label>
+  );
+
   const submitMerge = async (e) => {
     e.preventDefault();
     const name = target.trim();
@@ -71,12 +133,24 @@ export default function StudioPage() {
     const request = new AbortController();
     setState("loading");
     setItems([]);
-    api.get("/studios/" + encodeURIComponent(slug), {
+    const endpoint = collectionId ? collectionPath(slug, collectionId) : studioUrl;
+    api.get(endpoint, {
       signal: request.signal, params: { sort, media_type: kind, limit: PAGE, skip: (page - 1) * PAGE,
-        collection: collectionId || undefined, q: search || undefined, browse: !collectionId && !search },
+        q: search || undefined, browse: !collectionId },
 
     }).then(({ data }) => {
       if (request.signal.aborted) return;
+      if (data.redirect) {
+        navigate(collectionPath(data.redirect.studio, data.redirect.id), { replace: true });
+        return;
+      }
+      if (collectionId && !pathCollection) {
+        const next = new URLSearchParams(window.location.search);
+        next.delete("collection");
+        navigate({ pathname: endpoint, search: next.toString() }, { replace: true });
+        return;
+      }
+      setRevision(data.revision ?? null);
       const pages = Math.max(1, Math.ceil((data.filtered_total ?? data.total ?? 0) / PAGE));
       if (page > pages) {
         setParams((current) => {
@@ -95,12 +169,12 @@ export default function StudioPage() {
       setFilteredTotal(data.filtered_total ?? data.total ?? 0);
       setItems(data.items || []);
       setState("ready");
-      document.title = data.studio.name + " — Studios — KinkVault";
+      document.title = (data.collection?.name || data.studio.name) + " — Studios — KinkVault";
     }).catch((e) => {
       if (!request.signal.aborted) setState(e?.response?.status === 404 ? "missing" : "error");
     });
     return () => request.abort();
-  }, [slug, sort, kind, page, reload, setParams, collectionId, search]);
+  }, [slug, sort, kind, page, reload, setParams, collectionId, search, pathCollection, navigate, studioUrl]);
 
   useEffect(() => {
     if (state !== "ready" || navigationType !== "POP") return undefined;
@@ -125,36 +199,36 @@ export default function StudioPage() {
   const pages = [...new Set(nearby.filter((number) => number >= 1 && number <= pageCount))].sort((a, b) => a - b);
   const pageButton = "min-w-10 h-11 px-2.5 rounded-xl border border-white/10 text-xs font-mono text-white disabled:opacity-40";
 
-  const back = <Link to="/studios" className="inline-flex items-center gap-1.5 min-h-[44px] text-[#A1A1AA] hover:text-white text-xs font-mono uppercase tracking-wider" data-testid="studio-back"><ArrowLeft size={14} /> All studios</Link>;
+  const back = <Link to={collectionId ? studioUrl : "/studios"} className="inline-flex items-center gap-1.5 min-h-[44px] text-[#A1A1AA] hover:text-white text-xs font-mono uppercase tracking-wider" data-testid="studio-back"><ArrowLeft size={14} /> {collectionId ? (studio?.name || "Back to studio") : "All studios"}</Link>;
 
   if (state === "loading") return <div className="flex justify-center py-32" role="status"><Loader2 className="animate-spin text-[#0066FF]" size={30} aria-label="Loading" /></div>;
   if (state !== "ready") return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-16 pb-16 text-center" data-testid="studio-404">
-      <p className="py-24 text-[#52525B] font-mono text-sm">{state === "missing" ? "Studio not found." : "This studio could not load. Try again."}</p>
+      <p className="py-24 text-[#52525B] font-mono text-sm">{state === "missing" ? (collectionId ? "Collection not found." : "Studio not found.") : "This studio could not load. Try again."}</p>
       {back}
     </div>
   );
 
   const hero = items.find((i) => i.thumb_url || i.media_type === "image");
-  const heroSrc = hero ? mediaSrc(hero.thumb_url || hero.url) : null;
+  const heroSrc = collection ? (collection.cover_url && mediaSrc(collection.cover_url)) : (hero ? mediaSrc(hero.thumb_url || hero.url) : null);
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-14 pb-16" data-testid="studio-page">
       {back}
       <div className="relative rounded-3xl overflow-hidden mt-2 mb-6 h-44 sm:h-64 border border-white/10 bg-[#0B0B0D] shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]" data-testid="studio-hero">
-        {heroSrc && <img src={heroSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-105" />}
+        {heroSrc && <img src={heroSrc} loading="lazy" decoding="async" alt="" className="absolute inset-0 w-full h-full object-cover scale-105" />}
         <div className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-black/10" />
         {isAdmin && (
-          <button type="button" onClick={() => { setTarget(studio.name); setMsg(null); setPanel((v) => !v); }} data-testid="studio-admin-toggle" aria-expanded={panel}
-            className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 h-11 px-3.5 rounded-xl bg-black/60 backdrop-blur border border-white/20 text-white text-xs font-mono uppercase tracking-wider"><Pencil size={14} /> Rename / Merge</button>
+          <button type="button" onClick={() => { if (collection) manage("edit", collection); else { setTarget(studio.name); setMsg(null); setPanel((v) => !v); } }} data-testid="studio-admin-toggle" aria-expanded={panel}
+            className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 h-11 px-3.5 rounded-xl bg-black/60 backdrop-blur border border-white/20 text-white text-xs font-mono uppercase tracking-wider"><Pencil size={14} /> {collection ? "Manage collection" : "Rename / Merge"}</button>
         )}
         <div className="relative h-full flex flex-col justify-end p-5 sm:p-8">
-          <span className="mb-2 w-fit inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.15)] border border-[rgb(106_168_255_/_0.30)] px-2 py-0.5 rounded-full"><Film size={11} /> Studio</span>
-          <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white drop-shadow-lg break-words">{studio.name}</h1>
-          <p className="text-[#D4D4D8] text-sm mt-1">{studio.count} public post{studio.count === 1 ? "" : "s"}</p>
+          <span className="mb-2 w-fit inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-widest text-[var(--kv-link)] bg-[rgb(0_102_255_/_0.15)] border border-[rgb(106_168_255_/_0.30)] px-2 py-0.5 rounded-full"><Film size={11} /> {collection ? studio.name : "Studio"}</span>
+          <h1 className="font-heading text-4xl sm:text-6xl uppercase tracking-tighter text-white drop-shadow-lg break-words">{collection?.name || studio.name}</h1>
+          <p className="text-[#D4D4D8] text-sm mt-1">{collection ? `${collection.photos} photos · ${collection.videos} videos · ${collection.total} total` : `${studio.count} public post${studio.count === 1 ? "" : "s"}`}</p>
         </div>
       </div>
-      {isAdmin && panel && (
+      {isAdmin && !collection && panel && (
         <form onSubmit={submitMerge} className="mb-4 p-4 rounded-2xl border border-white/10 bg-[#0B0B0D] space-y-3" data-testid="studio-admin-panel">
           <label className="block text-xs font-mono uppercase tracking-wider text-[#A1A1AA]" htmlFor="studio-target">New name, or another studio to merge into</label>
           <input id="studio-target" value={target} onChange={(e) => setTarget(e.target.value)} maxLength={60} autoComplete="off" autoCapitalize="none" enterKeyHint="done"
@@ -171,42 +245,30 @@ export default function StudioPage() {
           </div>
         </form>
       )}
-      {collection ? (
-        <section className="mb-4">
-          <button type="button" className="kv-button" onClick={() => setListing(sort, "all", 1, { collection: null })}>
-            Back to {studio.name}
-          </button>
-          <h2 className="mt-3 text-xl font-semibold">{collection.name}</h2>
+      {collection && collection.description && <p className="mb-5 whitespace-pre-wrap break-words text-[#D4D4D8]">{collection.description}</p>}
+      {!collection && <>
+        <section className="mb-8" aria-labelledby="studio-collections-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="studio-collections-heading" className="text-xl font-heading text-white">Collections</h2>
+            {isAdmin && <button type="button" className="kv-button" onClick={() => manage("create")}>Create collection</button>}
+          </div>
+          {collections.length ? <CollectionCards slug={slug} collections={collections}
+            manage={isAdmin ? manage : null} onNavigate={rememberPosition} /> :
+            <p className="text-sm text-[#A1A1AA]">No collections yet.</p>}
         </section>
-      ) : (
-        <>
-          <form className="flex flex-wrap gap-2 mb-4" key={search} onSubmit={(event) => {
-            event.preventDefault();
-            const term = new FormData(event.currentTarget).get("search").trim();
-            setListing(sort, kind, 1, { search: term });
-          }}>
-            <input name="search" type="search" maxLength={120} defaultValue={search}
-              aria-label="Search this studio" placeholder="Search titles and tags"
-              className="kv-input flex-1 min-w-0" />
-            <button type="submit" className="kv-button">Search</button>
-            {search && <button type="button" className="kv-button" onClick={() => setListing(sort, kind, 1, { search: "" })}>Clear</button>}
-          </form>
-          {collections.length > 0 && (
-            <details className="mb-4 rounded-xl border border-white/10 p-3">
-              <summary className="cursor-pointer font-semibold">Collections ({collections.length})</summary>
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {collections.map((group) => (
-                  <button key={group.id} type="button" className="rounded-lg border border-white/10 p-3 text-left"
-                    onClick={() => setListing(sort, group.videos ? "video" : "photo", 1, { collection: group.id })}>
-                    <span className="block font-semibold">{group.name}</span>
-                    <span className="text-xs opacity-70">{group.photos} photos · {group.videos} videos</span>
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-        </>
-      )}
+        <h2 className="mb-3 text-xl font-heading text-white">All Media</h2>
+      </>}
+      <form className="flex flex-wrap gap-2 mb-4" key={search} onSubmit={(event) => {
+        event.preventDefault();
+        const term = new FormData(event.currentTarget).get("search").trim();
+        setListing(sort, kind, 1, { search: term });
+      }}>
+        <input name="search" type="search" maxLength={120} defaultValue={search}
+          aria-label={collection ? "Search this collection" : "Search this studio"} placeholder="Search titles, filenames and tags"
+          className="kv-input flex-1 min-w-0" />
+        <button type="submit" className="kv-button">Search</button>
+        {search && <button type="button" className="kv-button" onClick={() => setListing(sort, kind, 1, { search: "" })}>Clear</button>}
+      </form>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show photos or videos">
           {(collection ? KINDS.slice(1) : KINDS).map(([key, label]) => {
@@ -218,22 +280,51 @@ export default function StudioPage() {
               className={pageButton + (selected ? " bg-white text-black" : "")}>{label}{count !== null ? ` (${count})` : ""}</button>;
           })}
         </div>
-        {!collection && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sort posts">
-          {SORTS.map(([key, label]) => (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sort posts">
+          {sortOptions.map(([key, label]) => (
             <button key={key} type="button" onClick={() => setListing(key, kind, 1)} aria-pressed={sort === key}
               className={pageButton + (sort === key ? " bg-[#0066FF]" : "")}>{label}</button>
           ))}
-        </div>}
+        </div>
         <button type="button" className="kv-button" onClick={() => setListing(sort, kind, page, { list: !listView })}>
           {listView ? "Grid view" : "List view"}
         </button>
         {search && <span className="text-xs opacity-70" role="status">{filteredTotal} results</span>}
       </div>
+      {isAdmin && <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button type="button" className="kv-button" aria-pressed={selecting} onClick={() => {
+          if (selecting) setSelected(new Set());
+          setSelecting(!selecting);
+        }}>{selecting ? "Exit selection" : "Select media"}</button>
+        {selecting && <>
+          <button type="button" className="kv-button" disabled={working || !filteredTotal} onClick={selectResults}>Select all results</button>
+          <button type="button" className="kv-button" disabled={!items.length} onClick={() =>
+            setSelected((current) => new Set([...current, ...items.map((item) => item.id)]))}>Select page</button>
+          <span role="status" className="text-sm">{selected.size} selected</span>
+          {selected.size > 0 && <>
+            <button type="button" className="kv-button" onClick={() => setSelected(new Set())}>Clear selection</button>
+            <button type="button" className="kv-button" onClick={() => manage("create")}>Create from selection</button>
+            <button type="button" className="kv-button" disabled={!collections.length} onClick={() => manage("add")}>Add to collection</button>
+            <button type="button" className="kv-button" disabled={!collections.length} onClick={() => manage("move")}>Move to collection</button>
+            {collection && <>
+              <button type="button" className="kv-button" disabled={working} onClick={() =>
+                quickAction({ action: "remove", id: collection.id, media: [...selected] })}>Remove selected</button>
+              <button type="button" className="kv-button" disabled={working} onClick={() =>
+                quickAction({ action: "unlock", id: collection.id, media: [...selected] })}>Unlock assignments</button>
+            </>}
+            <button type="button" className="kv-button" onClick={() => manage("suggestions")}>AI suggestions</button>
+          </>}
+        </>}
+      </div>}
+      {control && <CollectionDialog key={control.mode + (control.group?.id || "")} control={control} close={() => setControl(null)}
+        collections={collections} selected={selected} items={collection?.id === control.group?.id ? items : []}
+        run={runCollectionAction} pending={working} onEdit={manage} />}
       {items.length ? (
         listView ? (
           <ul className="space-y-2" onClickCapture={rememberPosition}>
             {items.map((item) => (
               <li key={item.id}>
+                {checkbox(item)}
                 <Link to={`/media/${item.id}`} className="flex items-center gap-3 rounded-lg border border-white/10 p-2">
                   {(item.thumb_url || item.media_type === "image") &&
                     <img src={mediaSrc(item.thumb_url || item.url)} className="h-12 w-16 rounded object-cover" loading="lazy" alt="" />}
@@ -249,7 +340,7 @@ export default function StudioPage() {
           <div className={collection ? "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3" :
             "columns-2 sm:columns-3 lg:columns-4 xl:columns-5 gap-2 sm:gap-3"}
             data-testid="studio-grid" onClickCapture={rememberPosition}>
-            {items.map((it, i) => <MediaCard key={it.id} item={it} index={i} />)}
+            {items.map((it) => <div className="break-inside-avoid" key={it.id}>{checkbox(it)}<MediaCard item={it} /></div>)}
           </div>
         )
       ) : (

@@ -177,12 +177,12 @@ _PART = re.compile(r"(?<![\w])(?:part|pt)[ ._-]*(\d{1,4})(?![\w])", re.I)
 _GENERIC_COLLECTION = {"photo", "image", "video", "clip", "movie", "scene", "untitled", "album", "set"}
 
 
-def collection_groups(rows):
+def collection_groups(rows, *, filenames_only=False):
     """Identify matching series titles and keep photo and video members separately."""
     if __package__:
-        from .ai_metadata import archive_title, clean_display_title, strip_studio_prefix
+        from .ai_metadata import archive_filename, archive_title, clean_display_title, strip_studio_prefix
     else:
-        from ai_metadata import archive_title, clean_display_title, strip_studio_prefix
+        from ai_metadata import archive_filename, archive_title, clean_display_title, strip_studio_prefix
 
     groups = {}
     for row in rows:
@@ -190,7 +190,15 @@ def collection_groups(rows):
         if kind not in ("image", "video"):
             continue
         original = clean_display_title(row.get("original_filename")).replace("_", " ")
-        title = archive_title(row) or clean_display_title(row.get("title"))
+        if filenames_only:
+            source = archive_filename(row)
+            if not source:
+                continue
+            title = archive_title({**row, "original_filename": source})
+            if not title:
+                continue
+        else:
+            title = archive_title(row) or clean_display_title(row.get("title"))
         title = strip_studio_prefix(title, row.get("studio_watermark")).replace("_", " ")
         part = _PART.search(original) or _PART.search(title)
         name = _PART.sub("", title)
@@ -263,57 +271,200 @@ async def list_studios(request: Request, q: Optional[str] = None, sort: str = "p
     return {"total": len(studios), "studios": [studio_directory.card(s, covers.get(str(s.get("cover_id")))) for s in page]}
 
 
-@api_router.get("/studios/{slug}")
-async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0, media_type: Optional[str] = None, type: Optional[str] = None,
-                     collection: Optional[str] = None, q: Optional[str] = None, browse: bool = False):
-    """One studio and its public posts, newest first by default."""
-    if not studio_directory.studio_key(slug):
-        raise HTTPException(status_code=404, detail="Studio not found")
-    cu, match, studios = await _studio_scope(request)
+
+async def _studio_collection_scope(slug, request):
+    cu, visibility, studios = await _studio_scope(request)
     studio = studio_directory.find_studio(studios, slug)
     if not studio:
         raise HTTPException(status_code=404, detail="Studio not found")
-    variants = await db.media.distinct("studio_watermark", match)
-    query = {**match, "studio_watermark": {"$in": [v for v in variants if studio_directory.studio_key(v) in studio["keys"]]}}
-    kind = studio_directory.media_kind(media_type if media_type is not None else type)
+    variants = await db.media.distinct("studio_watermark", visibility)
+    query = {**visibility, "studio_watermark": {"$in": [
+        value for value in variants if studio_directory.studio_key(value) in studio["keys"]]}}
+    return cu, visibility, studio, query
+
+
+def _studio_search(query, q):
+    search = q.strip()[:120] if isinstance(q, str) else ""
+    if not search:
+        return query
+    term = {"$regex": studio_directory.re.escape(search), "$options": "i"}
+    return {"$and": [query, {"$or": [{"title": term}, {"tags": term}, {"ai_tags": term},
+                                    {"original_filename": term}]}]}
+
+
+async def _studio_collection_detail(slug, collection, request, sort, limit, skip, media_type, q):
+    requested = studio_directory.studio_key(slug)
+    state = await studio_collections.load(db, requested)
+    if redirect := state.get("redirects", {}).get(collection):
+        await _studio_collection_scope(redirect["studio"], request)
+        return {"redirect": redirect}
+    cu, visibility, studio, query = await _studio_collection_scope(slug, request)
+    if requested != studio["slug"]:
+        state = await studio_collections.load(db, studio["slug"])
+        if redirect := state.get("redirects", {}).get(collection):
+            await _studio_collection_scope(redirect["studio"], request)
+            return {"redirect": redirect}
+    groups, by_id = await studio_collections.read_view(db, state, query, visibility)
+    group = groups.get(collection) or studio_collections.legacy_group(state, by_id, query, collection)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Collection not found")
+    card = studio_collections.card(collection, group, by_id, media_url)
+    if not card["total"] and (group["members"] or group.get("automatic")) and (cu or {}).get("role") != "admin":
+        raise HTTPException(status_code=404, detail="Collection not found")
+    kind = studio_directory.media_kind(media_type) or ("video" if card["videos"] else "image")
+    ids = [ObjectId(oid) for oid in studio_collections.sorted_members(group, by_id)
+           if by_id[oid].get("media_type") == kind]
+    selection = _studio_search({**visibility, "_id": {"$in": ids}, "media_type": kind}, q)
     limit, skip = studio_directory.clamp(limit, skip, 100)
-    response = {"studio": studio_directory.card(studio), "total": studio["count"]}
-    groups = []
-    if collection is not None or browse:
-        rows = await db.media.find(query, {"title": 1, "original_filename": 1,
-            "media_type": 1, "studio_watermark": 1}).to_list(None)
-        groups = studio_directory.collection_groups(rows)
-    if collection is not None:
-        selected = next((group for group in groups if group["id"] == collection), None)
-        if selected is None:
-            raise HTTPException(status_code=404, detail="Collection not found")
-        kind = kind or ("video" if selected["video"] else "image")
-        ids = selected[kind]
-        page_ids = ids[skip:skip + limit]
-        page = await db.media.find({**query, "_id": {"$in": page_ids}, "media_type": kind}).to_list(limit)
-        by_id = {row["_id"]: row for row in page}
-        items = [by_id[oid] for oid in page_ids if oid in by_id]
+    if sort == "sequence":
+        if q and q.strip():
+            matching = await db.media.find(selection, {"_id": 1}).to_list(None)
+            accepted = {row["_id"] for row in matching}
+            ids = [oid for oid in ids if oid in accepted]
         total = len(ids)
-        response["collection"] = studio_directory.collection_card(selected)
+        page_ids = ids[skip:skip + limit]
+        page = await db.media.find({**visibility, "_id": {"$in": page_ids}, "media_type": kind}).to_list(limit)
+        found = {row["_id"]: row for row in page}
+        items = [found[oid] for oid in page_ids if oid in found]
     else:
-        search = q.strip()[:120] if isinstance(q, str) else ""
-        if search:
-            term = {"$regex": studio_directory.re.escape(search), "$options": "i"}
-            query = {"$and": [query, {"$or": [{"title": term}, {"tags": term}, {"ai_tags": term}]}]}
-        if browse:
-            response["collections"] = [studio_directory.collection_card(group) for group in groups]
-            counts = await db.media.aggregate([{"$match": query},
-                {"$group": {"_id": "$media_type", "count": {"$sum": 1}}}]).to_list(None)
-            response["media_counts"] = {row["_id"]: row["count"] for row in counts if row["_id"] in ("image", "video")}
-        if kind:
-            query = {**query, "media_type": kind}
-        total = await db.media.count_documents(query) if kind or search else studio["count"]
-        cursor = db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
+        total = await db.media.count_documents(selection)
+        cursor = db.media.find(selection).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
         if sort == "title":
             cursor = cursor.collation({"locale": "en", "strength": 2, "numericOrdering": True})
         items = await cursor.skip(skip).limit(limit).to_list(limit)
-    return {**response, "items": await _attach_liked(items, cu), "media_type": kind or "all",
+    result = {"studio": studio_directory.card(studio), "collection": card, "items": await _attach_liked(items, cu),
+              "media_type": kind, "total": card["total"], "filtered_total": total, "has_more": skip + limit < total}
+    if (cu or {}).get("role") == "admin":
+        result.update(revision=state["revision"], collections=[
+            studio_collections.card(key, entry, by_id, media_url) for key, entry in groups.items()])
+    return result
+
+
+@api_router.get("/studios/{slug}/collections/{collection}")
+async def get_studio_collection(slug: str, collection: str, request: Request, sort: str = "sequence",
+                               limit: int = 60, skip: int = 0, media_type: Optional[str] = None, q: Optional[str] = None,
+                               response: StarletteResponse = None):
+    if response is not None:
+        response.headers["Cache-Control"] = "private, no-store"
+    return await _studio_collection_detail(slug, collection, request, sort, limit, skip, media_type, q)
+
+
+@api_router.get("/studios/{slug}")
+async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0,
+                     media_type: Optional[str] = None, type: Optional[str] = None, collection: Optional[str] = None,
+                     q: Optional[str] = None, browse: bool = False, response: StarletteResponse = None):
+    if response is not None:
+        response.headers["Cache-Control"] = "private, no-store"
+    if collection is not None:
+        return await _studio_collection_detail(slug, collection, request, "sequence", limit, skip, media_type or type, q)
+    cu, visibility, studio, query = await _studio_collection_scope(slug, request)
+    kind = studio_directory.media_kind(media_type if media_type is not None else type)
+    limit, skip = studio_directory.clamp(limit, skip, 100)
+    result = {"studio": studio_directory.card(studio), "total": studio["count"]}
+    if browse:
+        state = await studio_collections.load(db, studio["slug"])
+        groups, by_id = await studio_collections.read_view(db, state, query, visibility)
+        cards = [studio_collections.card(key, group, by_id, media_url) for key, group in groups.items()]
+        admin = (cu or {}).get("role") == "admin"
+        result.update(collections=[card for card in cards if card["total"] or admin],
+                      media_counts={media_kind: sum(row.get("media_type") == media_kind
+                                    and row.get("studio_watermark") in query["studio_watermark"]["$in"]
+                                    for row in by_id.values()) for media_kind in ("image", "video")})
+        if admin:
+            result["revision"] = state["revision"]
+    selection = _studio_search(query, q)
+    if kind:
+        selection = {**selection, "media_type": kind}
+    total = await db.media.count_documents(selection) if kind or q else studio["count"]
+    cursor = db.media.find(selection).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
+    if sort == "title":
+        cursor = cursor.collation({"locale": "en", "strength": 2, "numericOrdering": True})
+    items = await cursor.skip(skip).limit(limit).to_list(limit)
+    return {**result, "items": await _attach_liked(items, cu), "media_type": kind or "all",
             "filtered_total": total, "has_more": skip + limit < total}
+
+
+@api_router.post("/admin/studios/{slug}/collections")
+async def edit_studio_collections(slug: str, request: Request, admin: dict = Depends(require_admin)):
+    _, visibility, studio, query = await _studio_collection_scope(slug, request)
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Expected a collection action")
+    state = await studio_collections.load(db, studio["slug"])
+    try:
+        if type(data.get("revision")) is not int or data["revision"] != state["revision"]:
+            raise studio_collections.CollectionError("Collections changed. Refresh and try again.", 409)
+        groups, by_id = await studio_collections.read_view(db, state, query, visibility)
+        for key in (data.get("id"), data.get("source")):
+            if isinstance(key, str) and key not in groups:
+                legacy = studio_collections.legacy_group(state, by_id, query, key)
+                if legacy:
+                    groups[key] = legacy
+        if data.get("action") == "selection":
+            selected = data.get("id")
+            if selected:
+                if selected not in groups:
+                    raise studio_collections.CollectionError("Collection not found", 404)
+                selection = {**visibility, "_id": {"$in": [ObjectId(oid) for oid in groups[selected]["members"]
+                                                          if oid in by_id]}}
+            else:
+                selection = query
+            kind = studio_directory.media_kind(data.get("kind"))
+            if kind:
+                selection = {**selection, "media_type": kind}
+            rows = await db.media.find(_studio_search(selection, data.get("q")), {"_id": 1}).limit(
+                studio_collections.MAX_BATCH + 1).to_list(None)
+            if len(rows) > studio_collections.MAX_BATCH:
+                raise studio_collections.CollectionError("Too many results to select at once. Narrow the filter or select pages.")
+            return {"media": [str(row["_id"]) for row in rows]}
+        if data.get("action") == "suggestions":
+            ids = studio_collections.selected_ids(data.get("media"), by_id)[:100]
+            reference = list(dict.fromkeys([*ids, *(oid for group in groups.values()
+                                                       for oid in group["members"][:40])]))[:2500]
+            samples = await db.media.find({**visibility, "_id": {"$in": [ObjectId(oid) for oid in reference]}},
+                {"ai_title": 1, "ai_tags": 1}).to_list(None)
+            evidence = await db.ksi_content.find({"media_id": {"$in": reference}},
+                {"media_id": 1, "concept_dna": 1}).to_list(None)
+            return studio_collections.suggestions(groups, {str(row["_id"]): row for row in samples}, ids,
+                {row["media_id"]: row for row in evidence}, state["assignment_locks"])
+        if data.get("action") == "move_studio":
+            target_name = data.get("target_studio")
+            if not isinstance(target_name, str) or not target_name.strip():
+                raise studio_collections.CollectionError("Enter a destination studio.")
+            _, target_visibility, target_studio, target_query = await _studio_collection_scope(target_name, request)
+            if target_studio["slug"] == studio["slug"]:
+                raise studio_collections.CollectionError("Choose a different studio.")
+            target = await studio_collections.load(db, target_studio["slug"])
+            target_groups, _ = await studio_collections.read_view(db, target, target_query, target_visibility)
+            key = studio_collections.move_collection(state, target, groups, target_groups, data.get("id"))
+            async def store_move(session):
+                await studio_collections.save(db, state, session)
+                await studio_collections.save(db, target, session)
+            async with await db.client.start_session() as session:
+                await session.with_transaction(store_move)
+            return {"id": key, "studio": target["slug"]}
+        key = studio_collections.apply(state, groups, by_id, data)
+        revision = await studio_collections.save(db, state)
+        return {"id": key, "revision": revision}
+    except studio_collections.CollectionError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+    except (TypeError, ValueError) as error:
+        raise HTTPException(status_code=400, detail="Invalid collection action") from error
+    except PyMongoError as error:
+        logger.warning("Studio collection write failed (%s)", type(error).__name__)
+        raise HTTPException(status_code=503, detail="Could not save collections. Refresh and try again.") from error
+
+
+@app.on_event("startup")
+async def studio_collection_indexes():
+    if os.environ.get("KV_PROCESSOR_ROLE", "web") != "web":
+        return
+    async def ensure():
+        try:
+            await db.media.create_index("studio_watermark")
+        except PyMongoError:
+            logger.warning("Could not initialize the studio media index")
+    asyncio.create_task(ensure())
 
 
 
@@ -341,17 +492,33 @@ async def merge_studios(req: StudioMergeReq, admin: dict = Depends(require_admin
     base = {"studio_watermark": {"$in": variants}}
     skipped = 0 if req.include_locked else await db.media.count_documents({**base, "studio_locked": True})
     flt = base if req.include_locked else {**base, "studio_locked": {"$ne": True}}
-    res = await db.media.update_many(flt, {"$set": {"studio_watermark": target, "studio_key": studio_directory.storage_key(target), "studio_locked": True}})
+    fields = {"studio_watermark": target, "studio_key": studio_directory.storage_key(target), "studio_locked": True}
+    registry = await studio_collections.load(db, studio["slug"])
+    if registry["revision"] and studio["slug"] != target_slug and skipped == 0:
+        destination = await studio_collections.load(db, target_slug)
+        studio_collections.merge_registries(registry, destination)
+        async def store_rename(session):
+            await studio_collections.save(db, registry, session)
+            await studio_collections.save(db, destination, session)
+            return await db.media.update_many(flt, {"$set": fields}, session=session)
+        try:
+            async with await db.client.start_session() as session:
+                res = await session.with_transaction(store_rename)
+        except studio_collections.CollectionError as error:
+            raise HTTPException(status_code=error.status, detail=str(error)) from error
+    else:
+        res = await db.media.update_many(flt, {"$set": fields})
     return {"ok": True, "source": studio["slug"], "target": {"name": target, "slug": target_slug},
             "matched": res.matched_count, "modified": res.modified_count, "skipped_locked": skipped}
 # studios routes end
 '''
 
-PAGES = ("frontend/src/pages/Studios.jsx", "frontend/src/pages/StudioPage.jsx")
+PAGES = ("frontend/src/pages/Studios.jsx", "frontend/src/pages/StudioPage.jsx",
+         "frontend/src/pages/StudioCollectionControls.jsx")
 
 
 def patch_server(server):
-    server = _once(server, "import metadata_locks\n", "import metadata_locks\nimport studio_directory\n", "import")
+    server = _once(server, "import metadata_locks\n", "import metadata_locks\nimport studio_directory\nimport studio_collections\n", "import")
     # Before the feed route, outside the edit_media..MENTION_RX block that test_metadata_locks extracts.
     return _once(server, '\n@api_router.get("/feed")\n', ROUTES + '\n@api_router.get("/feed")\n', "routes")
 
@@ -363,12 +530,14 @@ def patch_app(app):
     return _once(app, '<Route path="/concepts" element={<Concepts />} />',
                  '<Route path="/concepts" element={<Concepts />} />\n'
                  '        <Route path="/studios" element={<Studios />} />\n'
-                 '        <Route path="/studios/:slug" element={<StudioPage />} />', "app routes")
+                 '        <Route path="/studios/:slug" element={<StudioPage />} />\n'
+                 '        <Route path="/studios/:slug/collections/:collectionId" element={<StudioPage />} />', "app routes")
 
 
 def install(root, out):
     """Runs after metadata_locks.install (needs its import line) and before perf_routes."""
     shutil.copy(root / "cloudflare" / "studio_directory.py", out / "backend" / "studio_directory.py")
+    shutil.copy(root / "cloudflare" / "studio_collections.py", out / "backend" / "studio_collections.py")
     path = out / "backend" / "server.py"
     path.write_text(patch_server(path.read_text(encoding="utf-8")), encoding="utf-8")
     for rel in PAGES:

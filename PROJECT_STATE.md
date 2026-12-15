@@ -1,5 +1,14 @@
 # KinkVault — project state
 
+## Studio Collections overhaul
+
+- Studios show collection covers, descriptions, and photo/video totals above All Media. Collection pages have a studio link, search, separate photo and video views, file order, alphabetical sort, and numbered pages. Original filenames and part numbers control automatic grouping and default order. Media cards keep their display titles.
+- Admins can create, edit, reorder, merge, delete, and move collections. Bulk actions add, move, and remove memberships. Covers use existing thumbnails and fall back to another visible thumbnail. AI/KSI suggestions use existing indexed metadata and require explicit application.
+- MongoDB stores collection membership, order, cover selection, redirects, and manual locks in the new `studio_collections` registry, keyed by studio slug. Revision-checked writes guard against concurrent edits and stale suggestions. Cross-studio moves use transactions. No media migration or full reindex is needed. Collection responses are private and bypass the shared cache. A studio watermark index supports scoped reads.
+- Implementation files are `cloudflare/studio_directory.py`, `cloudflare/studio_collections.py`, `frontend/src/pages/StudioPage.jsx`, and `frontend/src/pages/StudioCollectionControls.jsx`. Regression files are `tests/test_studios.py`, `tests/test_studio_collections.py`, and `tests/test_studio_collection_browser.py`.
+- Validation includes 34 studio tests against isolated MongoDB, two Chromium tests using the built frontend at desktop and mobile widths, and a successful optimized frontend compile. The initial clean dependency install exhausted local disk space. Production verification uses the branch deployment and the Worker health revision header.
+- Commit reference is the commit introducing this section on `cloudflare-performance`. Production deployment verification is pending.
+
 ## Studio name cleanup and photo/video filter (Dec 13)
 
 Owner requests: "It should remove the .com and stuff from the studio collection names" and "should be able to sort via photos and videos in each studio collection".

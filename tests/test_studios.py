@@ -10,7 +10,7 @@ from bson import ObjectId
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cloudflare import studio_directory as sd  # noqa: E402
+from cloudflare import studio_collections as sc, studio_directory as sd  # noqa: E402
 
 try:
     import mongomock
@@ -161,7 +161,13 @@ class AsyncColl:
         self.coll = coll
 
     def find(self, q=None, *a, **k):
-        return Cursor(self.coll.find(q or {}))
+        return Cursor(self.coll.find(q or {}, *a, **k))
+
+    async def find_one(self, q, *a, session=None, **k):
+        return self.coll.find_one(q, *a, **k)
+
+    async def update_one(self, q, u, session=None, **k):
+        return self.coll.update_one(q, u, **k)
 
     def aggregate(self, pipeline, **k):
         return Cursor(iter(list(self.coll.aggregate(pipeline))))
@@ -205,7 +211,9 @@ class BuiltRouteTests(unittest.TestCase):
         routes = src[src.index("# studios routes begin"):src.index("# studios routes end")]
         from typing import Optional
         cls.ns = {"Optional": Optional, "Request": object, "HTTPException": FakeHTTPException,
-                  "studio_directory": sd, "member_privacy": Privacy,
+                  "studio_directory": sd, "studio_collections": sc, "member_privacy": Privacy,
+                  "ObjectId": ObjectId, "StarletteResponse": object, "media_url": lambda path: "/files/" + path,
+                  "app": type("App", (), {"on_event": lambda self, event: (lambda fn: fn)})(),
                   "api_router": type("R", (), {"get": lambda self, path: (lambda fn: fn), "post": lambda self, path: (lambda fn: fn)})(),
                   "BaseModel": _Base, "Depends": lambda f: f, "require_admin": None}
 
@@ -220,9 +228,11 @@ class BuiltRouteTests(unittest.TestCase):
         exec(routes, cls.ns)
 
     def setUp(self):
-        self.coll = mongomock.MongoClient().db.media
+        database = mongomock.MongoClient().db
+        self.coll = database.media
         self.rows = seed(self.coll)
-        self.ns["db"] = type("DB", (), {"media": AsyncColl(self.coll)})()
+        self.ns["db"] = type("DB", (), {"media": AsyncColl(self.coll),
+                                        "studio_collections": AsyncColl(database.studio_collections)})()
         Privacy.blocked = set()
 
     def call(self, name, *a, **k):
@@ -290,10 +300,52 @@ class BuiltRouteTests(unittest.TestCase):
         self.assertEqual([i["id"] for i in out["items"]], [str(self.rows[i]["_id"]) for i in (2, 3)])
         self.assertFalse(out["has_more"])
 
+    def test_persistent_collection_actions_refresh_overview_immediately(self):
+        item = doc("FratX", 30, original_filename="Field Trip.mp4", media_type="video")
+        self.coll.insert_one(item)
+
+        def action(revision, **payload):
+            class Request:
+                async def json(self):
+                    return {"revision": revision, **payload}
+            return self.call("edit_studio_collections", "fratx", Request(), {"role": "admin"})
+
+        created = action(0, action="create", name="Field Trip", media=[str(item["_id"])])
+        first = self.call("get_studio", "fratx", None, browse=True)["collections"]
+        self.assertEqual(first[0]["name"], "Field Trip")
+        action(1, action="edit", id=created["id"], name="Outdoor Trip", description="Archive notes",
+               cover=str(item["_id"]))
+        current = self.call("get_studio_collection", "fratx", created["id"], None)
+        self.assertEqual((current["collection"]["name"], current["collection"]["description"]),
+                         ("Outdoor Trip", "Archive notes"))
+        with self.assertRaises(FakeHTTPException) as stale:
+            action(1, action="delete", id=created["id"])
+        self.assertEqual(stale.exception.status_code, 409)
+        action(2, action="delete", id=created["id"])
+        self.assertTrue(self.coll.find_one({"_id": item["_id"]}))
+        self.assertEqual(self.call("get_studio", "fratx", None, browse=True)["collections"], [])
+
+    def test_collection_mutation_requires_admin(self):
+        import ast
+        source = BUILT.read_text()
+        tree = ast.parse(source)
+        edit = next(node for node in tree.body if getattr(node, "name", None) == "edit_studio_collections")
+        self.assertIn("Depends(require_admin)", ast.unparse(edit.args))
+        require = next(node for node in tree.body if getattr(node, "name", None) == "require_admin")
+        async def get_current_user(request):
+            return {"role": request}
+        ns = {"Request": object, "get_current_user": get_current_user, "HTTPException": FakeHTTPException}
+        exec(compile(ast.Module(body=[require], type_ignores=[]), "<generated role check>", "exec"), ns)
+        for role in ("member", "moderator"):
+            with self.assertRaises(FakeHTTPException) as denied:
+                asyncio.run(ns["require_admin"](role))
+            self.assertEqual(denied.exception.status_code, 403)
+        self.assertEqual(asyncio.run(ns["require_admin"]("admin")), {"role": "admin"})
+
     def test_studio_collections_keep_media_separate_and_in_part_order(self):
-        video10 = doc("FratX", 30, title="Camp Tour (Part 10)", media_type="video")
-        video2 = doc("Frat X", 31, title="Camp Tour (Part 2)", media_type="video")
-        photo = doc("FratX", 32, title="Camp Tour", tags=["outdoors"])
+        video10 = doc("FratX", 30, title="Arrival", original_filename="Camp_Tour_pt10.mp4", media_type="video")
+        video2 = doc("Frat X", 31, title="First room", original_filename="Camp_Tour_pt2.mp4", media_type="video")
+        photo = doc("FratX", 32, title="Pictures", original_filename="Camp_Tour_001.jpg", tags=["outdoors"])
         private = doc("FratX", 33, title="Camp Tour (Part 1)", media_type="video", is_private=True)
         other_studio = doc("Bound Studio", 34, title="Camp Tour (Part 3)", media_type="video")
         self.coll.insert_many([video10, video2, photo, private, other_studio])
