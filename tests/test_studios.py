@@ -290,6 +290,26 @@ class BuiltRouteTests(unittest.TestCase):
         self.assertEqual([i["id"] for i in out["items"]], [str(self.rows[i]["_id"]) for i in (2, 3)])
         self.assertFalse(out["has_more"])
 
+    def test_studio_collections_keep_media_separate_and_in_part_order(self):
+        video10 = doc("FratX", 30, title="Camp Tour (Part 10)", media_type="video")
+        video2 = doc("Frat X", 31, title="Camp Tour (Part 2)", media_type="video")
+        photo = doc("FratX", 32, title="Camp Tour", tags=["outdoors"])
+        private = doc("FratX", 33, title="Camp Tour (Part 1)", media_type="video", is_private=True)
+        other_studio = doc("Bound Studio", 34, title="Camp Tour (Part 3)", media_type="video")
+        self.coll.insert_many([video10, video2, photo, private, other_studio])
+
+        listing = self.call("get_studio", "fratx", None, browse=True)
+        group, = listing["collections"]
+        self.assertEqual((group["name"], group["photos"], group["videos"]), ("Camp Tour", 1, 2))
+        for skip, expected in enumerate((video2, video10)):
+            page = self.call("get_studio", "fratx", None, collection=group["id"], limit=1, skip=skip)
+            self.assertEqual([item["id"] for item in page["items"]], [str(expected["_id"])])
+            self.assertEqual(page["media_type"], "video")
+        photos = self.call("get_studio", "fratx", None, collection=group["id"], media_type="photo")
+        self.assertEqual([item["id"] for item in photos["items"]], [str(photo["_id"])])
+        search = self.call("get_studio", "fratx", None, q="Outdoors")
+        self.assertEqual([item["id"] for item in search["items"]], [str(photo["_id"])])
+
     def test_media_type_filter_photos_videos_all(self):
         self.coll.insert_many([doc("FratX", 30, media_type="video"), doc("Frat X", 31, media_type="video"),
                                doc("FratX", 32, media_type="video", is_private=True)])

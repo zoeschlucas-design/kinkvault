@@ -999,3 +999,9 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 - Studio pages add A–Z title sorting in MongoDB before applying page offsets. Sorting ignores case, orders numeric parts naturally, and breaks ties with the post ID.
 - Previous, Next, and page numbers replace Load more. Sort, media filter, and page are stored in the URL. The page count uses the filtered total.
 - Local MongoDB integration verified the generated API returns two distinct alphabetical video pages, excludes private posts, and preserves existing date sorting and photo/video filtering.
+
+## Studio collections and browsing
+
+- Studio pages group matching normalized series titles and explicit parts from recorded filenames. Collections separate photos from videos, keep numeric part order before pagination, and use the same public visibility rules as the studio list.
+- Studio browsing now supports title/tag search, photo and video counts, grid/list views, and restoring the last scroll position when returning to a post list. Filters, collection, and page remain in the URL.
+- Generated backend compiled. Four real local MongoDB route tests passed, covering mixed collections, part order, studio and privacy boundaries, search, pagination and media filters.

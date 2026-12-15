@@ -9,7 +9,9 @@ Privacy: every count, cover and post list uses the public media filter (not dele
 not hidden) plus the viewer's hidden and undiscoverable authors, so nothing private can leak.
 """
 
+import hashlib
 import re
+import unicodedata
 import shutil
 
 PUBLIC = {"is_deleted": {"$ne": True}, "is_private": {"$ne": True}, "hidden": {"$ne": True}}
@@ -170,6 +172,55 @@ def media_kind(value):
     return "image" if v in ("photo", "photos", "image", "images") else "video" if v in ("video", "videos") else None
 
 
+_PART = re.compile(r"(?<![\w])(?:part|pt)[ ._-]*(\d{1,4})(?![\w])", re.I)
+# Underscores from raw filenames count as separators.
+_GENERIC_COLLECTION = {"photo", "image", "video", "clip", "movie", "scene", "untitled", "album", "set"}
+
+
+def collection_groups(rows):
+    """Identify matching series titles and keep photo and video members separately."""
+    if __package__:
+        from .ai_metadata import archive_title, clean_display_title, strip_studio_prefix
+    else:
+        from ai_metadata import archive_title, clean_display_title, strip_studio_prefix
+
+    groups = {}
+    for row in rows:
+        kind = row.get("media_type")
+        if kind not in ("image", "video"):
+            continue
+        original = clean_display_title(row.get("original_filename")).replace("_", " ")
+        title = archive_title(row) or clean_display_title(row.get("title"))
+        title = strip_studio_prefix(title, row.get("studio_watermark")).replace("_", " ")
+        part = _PART.search(original) or _PART.search(title)
+        name = _PART.sub("", title)
+        name = re.sub(r"\(\s*\)|\[\s*\]", "", name).strip(" ._-:–—")
+        key = " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", name).casefold()))
+        if len(key) < 3 or key in _GENERIC_COLLECTION or not any(letter.isalpha() for letter in key):
+            continue
+        sequence = part
+        if not sequence and kind == "image":
+            sequence = re.search(r"(?:[ ._-]|\()(\d{1,3})\)?$", original)
+        natural = re.sub(r"\d+", lambda match: match.group().zfill(12), title.casefold())
+        group = groups.setdefault(key, {"id": hashlib.sha256(key.encode()).hexdigest()[:24],
+                                        "name": name, "image": [], "video": []})
+        group[kind].append((int(sequence.group(1)) if sequence else 0, natural, str(row["_id"]), row["_id"]))
+
+    result = []
+    for key, group in sorted(groups.items()):
+        if len(group["image"]) + len(group["video"]) < 2:
+            continue
+        for kind in ("image", "video"):
+            group[kind] = [entry[-1] for entry in sorted(group[kind])]
+        result.append(group)
+    return result
+
+
+def collection_card(group):
+    return {"id": group["id"], "name": group["name"],
+            "photos": len(group["image"]), "videos": len(group["video"])}
+
+
 ITEM_SORTS = {"title": [("title", 1), ("_id", 1)],
               "popular": [("likes_count", -1), ("created_at", -1), ("_id", -1)],
               "oldest": [("created_at", 1), ("_id", 1)]}
@@ -213,7 +264,8 @@ async def list_studios(request: Request, q: Optional[str] = None, sort: str = "p
 
 
 @api_router.get("/studios/{slug}")
-async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0, media_type: Optional[str] = None, type: Optional[str] = None):
+async def get_studio(slug: str, request: Request, sort: str = "recent", limit: int = 60, skip: int = 0, media_type: Optional[str] = None, type: Optional[str] = None,
+                     collection: Optional[str] = None, q: Optional[str] = None, browse: bool = False):
     """One studio and its public posts, newest first by default."""
     if not studio_directory.studio_key(slug):
         raise HTTPException(status_code=404, detail="Studio not found")
@@ -223,19 +275,46 @@ async def get_studio(slug: str, request: Request, sort: str = "recent", limit: i
         raise HTTPException(status_code=404, detail="Studio not found")
     variants = await db.media.distinct("studio_watermark", match)
     query = {**match, "studio_watermark": {"$in": [v for v in variants if studio_directory.studio_key(v) in studio["keys"]]}}
-    # Photos/videos filter (owner request Dec 13). Documents store media_type "image" or "video".
     kind = studio_directory.media_kind(media_type if media_type is not None else type)
-    if kind:
-        query["media_type"] = kind
-    total = await db.media.count_documents(query) if kind else studio["count"]
     limit, skip = studio_directory.clamp(limit, skip, 100)
-    cursor = db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
-    if sort == "title":
-        cursor = cursor.collation({"locale": "en", "strength": 2, "numericOrdering": True})
-    items = await cursor.skip(skip).limit(limit).to_list(limit)
-    return {"studio": studio_directory.card(studio), "items": await _attach_liked(items, cu),
-            "media_type": kind or "all", "total": studio["count"], "filtered_total": total,
-            "has_more": skip + len(items) < total}
+    response = {"studio": studio_directory.card(studio), "total": studio["count"]}
+    groups = []
+    if collection is not None or browse:
+        rows = await db.media.find(query, {"title": 1, "original_filename": 1,
+            "media_type": 1, "studio_watermark": 1}).to_list(None)
+        groups = studio_directory.collection_groups(rows)
+    if collection is not None:
+        selected = next((group for group in groups if group["id"] == collection), None)
+        if selected is None:
+            raise HTTPException(status_code=404, detail="Collection not found")
+        kind = kind or ("video" if selected["video"] else "image")
+        ids = selected[kind]
+        page_ids = ids[skip:skip + limit]
+        page = await db.media.find({**query, "_id": {"$in": page_ids}, "media_type": kind}).to_list(limit)
+        by_id = {row["_id"]: row for row in page}
+        items = [by_id[oid] for oid in page_ids if oid in by_id]
+        total = len(ids)
+        response["collection"] = studio_directory.collection_card(selected)
+    else:
+        search = q.strip()[:120] if isinstance(q, str) else ""
+        if search:
+            term = {"$regex": studio_directory.re.escape(search), "$options": "i"}
+            query = {"$and": [query, {"$or": [{"title": term}, {"tags": term}, {"ai_tags": term}]}]}
+        if browse:
+            response["collections"] = [studio_directory.collection_card(group) for group in groups]
+            counts = await db.media.aggregate([{"$match": query},
+                {"$group": {"_id": "$media_type", "count": {"$sum": 1}}}]).to_list(None)
+            response["media_counts"] = {row["_id"]: row["count"] for row in counts if row["_id"] in ("image", "video")}
+        if kind:
+            query = {**query, "media_type": kind}
+        total = await db.media.count_documents(query) if kind or search else studio["count"]
+        cursor = db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
+        if sort == "title":
+            cursor = cursor.collation({"locale": "en", "strength": 2, "numericOrdering": True})
+        items = await cursor.skip(skip).limit(limit).to_list(limit)
+    return {**response, "items": await _attach_liked(items, cu), "media_type": kind or "all",
+            "filtered_total": total, "has_more": skip + limit < total}
+
 
 
 class StudioMergeReq(BaseModel):
