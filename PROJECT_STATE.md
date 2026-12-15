@@ -993,3 +993,9 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 
 - Admin can check a single standalone video from its post or queue unchecked videos from Content & Media. The resumable Media job probes streams, skips compatible MP4s, copies compatible H.264/AAC streams, and transcodes other streams to fast-start H.264/AAC MP4 at CRF 18. It retains the source and only switches a post to a verified output if the source path still matches.
 - Generated backend and 37 routing/metadata tests passed. Local FFmpeg tests produced playable-format fast-start MP4 files from WMV and MKV. The remuxed MKV had identical decoded frame hashes. The supplied production post returned HTTP 403 to this session. No conversion was started in production.
+
+## Studio A–Z sort and numbered pages
+
+- Studio pages add A–Z title sorting in MongoDB before applying page offsets. Sorting ignores case, orders numeric parts naturally, and breaks ties with the post ID.
+- Previous, Next, and page numbers replace Load more. Sort, media filter, and page are stored in the URL. The page count uses the filtered total.
+- Local MongoDB integration verified the generated API returns two distinct alphabetical video pages, excludes private posts, and preserves existing date sorting and photo/video filtering.

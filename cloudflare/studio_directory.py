@@ -170,7 +170,8 @@ def media_kind(value):
     return "image" if v in ("photo", "photos", "image", "images") else "video" if v in ("video", "videos") else None
 
 
-ITEM_SORTS = {"popular": [("likes_count", -1), ("created_at", -1), ("_id", -1)],
+ITEM_SORTS = {"title": [("title", 1), ("_id", 1)],
+              "popular": [("likes_count", -1), ("created_at", -1), ("_id", -1)],
               "oldest": [("created_at", 1), ("_id", 1)]}
 RECENT_SORT = [("created_at", -1), ("_id", -1)]
 
@@ -228,7 +229,10 @@ async def get_studio(slug: str, request: Request, sort: str = "recent", limit: i
         query["media_type"] = kind
     total = await db.media.count_documents(query) if kind else studio["count"]
     limit, skip = studio_directory.clamp(limit, skip, 100)
-    items = await db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT)).skip(skip).limit(limit).to_list(limit)
+    cursor = db.media.find(query).sort(studio_directory.ITEM_SORTS.get(sort, studio_directory.RECENT_SORT))
+    if sort == "title":
+        cursor = cursor.collation({"locale": "en", "strength": 2, "numericOrdering": True})
+    items = await cursor.skip(skip).limit(limit).to_list(limit)
     return {"studio": studio_directory.card(studio), "items": await _attach_liked(items, cu),
             "media_type": kind or "all", "total": studio["count"], "filtered_total": total,
             "has_more": skip + len(items) < total}
