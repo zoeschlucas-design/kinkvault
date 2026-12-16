@@ -965,3 +965,18 @@ html .kv-community .mx-archive-toolbar .mx-search:focus-within { border-color: v
   html .kv-community[data-mock] .kv-header [data-testid="logo-home-link"] { transform: scale(1.12); }
   html .kv-community .kv-header .kv-mobile-search.kv-icon-button { width: 32px; min-width: 32px; }
 }
+
+/* ===== Chat thread header hidden behind the app header (Dec 16 2026) =====
+   On phones the open thread (.kv-message-thread.kv-chat-fixed) is position:fixed at top 0, so its own
+   header (back button, avatar, name) sat underneath the sticky app header. Threads are not mockup pages,
+   so also give the app header the safe-area top inset there, then start the thread right below it. */
+@media (max-width: 639px) {
+  html .kv-community[data-kv-chat="thread"] .kv-header { height: calc(56px + var(--kv-safe-top)); min-height: calc(56px + var(--kv-safe-top)); padding-top: var(--kv-safe-top); }
+  html .kv-community .kv-message-thread.kv-chat-fixed {
+    top: calc(var(--kv-vvtop, 0px) + 56px + var(--kv-safe-top, 0px)) !important;
+    height: calc(var(--kv-vvh, 100dvh) - var(--kv-bottom-nav-space, 0px) - 56px - var(--kv-safe-top, 0px)) !important;
+  }
+  html .kv-community .kv-message-thread.kv-chat-fixed.kv-chat-keyboard {
+    height: calc(var(--kv-vvh, 100dvh) - 56px - var(--kv-safe-top, 0px)) !important;
+  }
+}
