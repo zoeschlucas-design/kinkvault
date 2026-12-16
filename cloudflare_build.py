@@ -1752,6 +1752,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.private_mode import install as install_private_mode
 
         install_private_mode(ROOT, OUT)
+        # Media pipeline performance overrides run last so they replace earlier definitions.
+        from cloudflare.media_perf import install as install_media_perf
+
+        install_media_perf(ROOT, OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.

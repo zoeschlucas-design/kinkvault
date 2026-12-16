@@ -1,5 +1,16 @@
 # KinkVault — project state
 
+## Media pipeline performance (Dec 16)
+
+- New build-time module cloudflare/media_perf.py (installed last by cloudflare_build.py) replaces upload processing, poster selection, the thumbnail job worker and the automatic AI entry point in the generated server.
+- Uploads make the thumbnail or poster before compression/transcoding; a missing one is retried once on the final file, then marked thumb_status="failed" (serialized; videos stop showing as processing).
+- Posters: one duration probe, at most three input seeks, stop at the first acceptable frame (score >= KV_POSTER_MIN_SCORE, default 35), fitted inside 640x640. Local timing on 1 CPU: 0.2-0.5 s and 2 FFmpeg launches vs 0.7-2.8 s and 8 launches before.
+- Thumbnail jobs cap retries at KV_THUMB_MAX_ATTEMPTS (default 2), then fail permanently; the thumbnail backfill skips failed items.
+- Remote (over-cache) video reads use bounded ffprobe/seek timeouts, stop after a stalled read and cap at 60 s; upload processing FFmpeg runs share a KV_MEDIA_JOB_TIMEOUT deadline (default 3600 s).
+- Automatic vision calls are skipped when metadata is complete (analyzed, tagged, non-generic title) or title+studio locked and tagged; refresh, archive, retag and forced backfill still run.
+- scripts/thumbnail_backfill.py: dry run by default, resumable state file, conditional writes, --time-local timing mode. Not run against production.
+- Tests: tests/test_media_perf.py (17). Suite 150 -> 167 with the new module. Local build passed. Branch media-perf, not deployed.
+
 ## Meta app submission assets
 
 - Added public privacy and linked social account deletion pages at `/privacy.html` and `/data-deletion.html`. The deletion instructions describe the existing owner-only Disconnect control. The existing 1024 × 1024 logo is `frontend/public/icon_src.png`.
