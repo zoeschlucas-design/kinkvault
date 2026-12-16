@@ -65,5 +65,28 @@ def install_media_cache(root, out):
     shutil.copy(root / "cloudflare" / "public-media.mjs", out / "public-media.mjs")
     server = out / "backend" / "server.py"
     server.write_text(patch_server(server.read_text(encoding="utf-8")), encoding="utf-8")
+    patch_preview_media(out)
     worker = out / "worker.mjs"
     worker.write_text(patch_worker(worker.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+
+def patch_preview_media(out):
+    """Cloud preview streams files through preview_media, which ignored the public cache decision."""
+    preview = out / "backend" / "preview_media.py"
+    text = preview.read_text(encoding="utf-8")
+    text = _once(text, "def stream_media(path, range_header):",
+                 "def stream_media(path, range_header, cache_control=None):", "preview stream signature")
+    text = _once(text, "    out['Cache-Control']='private, no-store';out['X-Content-Type-Options']='nosniff'\n",
+                 "    # Only a file the caller proved fully public is cacheable; everything else stays no-store.\n"
+                 "    out['Cache-Control']=cache_control or 'private, no-store'\n"
+                 "    if cache_control:out['X-KV-Public-Media']='1'\n"
+                 "    out['X-Content-Type-Options']='nosniff'\n", "preview stream headers")
+    preview.write_text(text, encoding="utf-8")
+    server = out / "backend" / "server.py"
+    source = server.read_text(encoding="utf-8")
+    source = _once(source,
+                   '        return await run_in_threadpool(stream_media, path, request.headers.get("range"))\n',
+                   '        return await run_in_threadpool(stream_media, path, request.headers.get("range"), cache_control)\n',
+                   "preview stream call")
+    server.write_text(source, encoding="utf-8")

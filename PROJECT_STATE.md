@@ -1040,3 +1040,10 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 ## Removed unused vulnerable Python pins (Dec 16)
 
 - Removed `ecdsa`, `python-jose`, `oauthlib` and `requests-oauthlib` from `backend/requirements.txt`. Nothing in `backend/` or `cloudflare/` imports them, and no other pinned package requires them except through each other (`requests-oauthlib` needs oauthlib, `python-jose` needs ecdsa). They are not in the container requirements. pip-audit on `backend/requirements.txt` now reports no known vulnerabilities. `emergentintegrations` and `litellm` still can't be audited by pip-audit.
+
+## 2026-12-16: Public media caching on cloud preview + hashed asset caching
+- Cause of live `Cache-Control: private, no-store` on public thumbnails (decision header said `public`): with `KV_CLOUD_PREVIEW=1`, `serve_cached_file` returns early through `preview_media.stream_media`, which always set `private, no-store` and never set `X-KV-Public-Media`, so the Worker's `publicMediaControl` never saw a marked response. The bridge itself only serves authenticated `/__internal/object` calls.
+- Fix (via `cloudflare/media_cache.py` `patch_preview_media`): `stream_media` takes the caller's `cache_control`; public files get that header plus `X-KV-Public-Media: 1`, everything else (private media, chat files) stays `private, no-store`. Private mode middleware still runs before the route.
+- Worker hashed-asset regex now accepts Vite base64url hashes (`[A-Za-z0-9_-]{8,64}`), so `/static/js|css/*` bundles get `public, max-age=31536000, immutable`.
+- Route-level code splitting was already applied by `cloudflare_build.py` (lazy pages, Feed eager). Vendor chunk groups were tried and dropped: initial JS gzip rose from 177,736 to 186,776 (3 vendor groups) / 283,784 (all node_modules).
+- Tests: `tests/test_media_cache.py` extended (preview streaming headers, forwarded decision, Vite asset regex).

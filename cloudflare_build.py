@@ -212,7 +212,7 @@ export default function StartupGate({ children }) {
         "const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);return out;",
         r"""const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);
  const type=r.headers.get('Content-Type')||'';
- const hashed=/^\/static\/(?:js|css)\/[a-zA-Z0-9_.-]+\.[a-f0-9]{8,64}(?:\.chunk)?\.(?:js|css)$/.test(path);
+ const hashed=/^\/static\/(?:js|css)\/[a-zA-Z0-9_.-]+\.[A-Za-z0-9_-]{8,64}(?:\.chunk)?\.(?:js|css)$/.test(path);
  const hashedFont=/^\/static\/fonts\/kv-[a-z0-9-]+\.[a-f0-9]{10}\.woff2$/.test(path);
  if(publicHost&&['GET','HEAD'].includes(req.method)&&r.status===200&&hashedFont&&/^font\/woff2\b|^application\/(?:font-woff2|octet-stream)\b/i.test(type)&&!r.headers.has('Set-Cookie')){
   out.headers.set('Cache-Control','public, max-age=31536000, immutable');

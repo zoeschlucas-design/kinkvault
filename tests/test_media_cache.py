@@ -181,5 +181,107 @@ class BuildWiringTests(unittest.TestCase):
         self.assertIn("if public:", source[source.index("media_cache_policy.cache_control_for") - 200:])
 
 
+
+class CloudPreviewStreamingTests(unittest.TestCase):
+    """The cloud preview streams files through preview_media; it must honor the public decision."""
+
+    @unittest.skipUnless((BUILT / "backend" / "preview_media.py").is_file(), "needs a local build")
+    def test_preview_stream_passes_public_decision_through(self):
+        import importlib.util
+        import os
+        import sys
+        import types
+
+        calls = []
+
+        class FakeResponse:
+            status_code = 200
+            headers = {"Content-Type": "image/webp", "Content-Length": "3", "Cache-Control": "private, no-store"}
+
+            def iter_content(self, _size):
+                yield b"abc"
+
+            def close(self):
+                pass
+
+        fake_requests = types.ModuleType("requests")
+
+        def fake_get(url, **kwargs):
+            calls.append(url)
+            return FakeResponse()
+
+        fake_requests.get = fake_get
+        # Stub third-party imports so this runs without the backend's dependencies installed.
+        stubs = {"requests": fake_requests}
+        if importlib.util.find_spec("fastapi") is None:
+            fastapi = types.ModuleType("fastapi")
+            fastapi.HTTPException = type("HTTPException", (Exception,), {})
+            stubs["fastapi"] = fastapi
+        if importlib.util.find_spec("starlette") is None:
+            starlette = types.ModuleType("starlette")
+            responses = types.ModuleType("starlette.responses")
+
+            class StreamingResponse:
+                def __init__(self, content, status_code=200, media_type=None, headers=None):
+                    self.body_iterator, self.status_code, self.media_type = content, status_code, media_type
+                    self.headers = headers or {}
+
+            responses.StreamingResponse = StreamingResponse
+            starlette.responses = responses
+            stubs["starlette"] = starlette
+            stubs["starlette.responses"] = responses
+        saved = {k: sys.modules.get(k) for k in stubs}
+        sys.modules.update(stubs)
+        env = {k: os.environ.get(k) for k in ("KV_BRIDGE_TOKEN", "KV_BRIDGE_URL")}
+        os.environ["KV_BRIDGE_TOKEN"] = "t"
+        os.environ["KV_BRIDGE_URL"] = "https://bridge.internal"
+        try:
+            spec = importlib.util.spec_from_file_location("preview_media_under_test", BUILT / "backend" / "preview_media.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+
+            def headers(resp):
+                return {k.lower(): v for k, v in resp.headers.items()}
+
+            public = headers(mod.stream_media("kinkvault/thumbs/a/b.webp", None,
+                                              "public, max-age=86400, stale-while-revalidate=3600"))
+            self.assertEqual(public["cache-control"], "public, max-age=86400, stale-while-revalidate=3600")
+            self.assertEqual(public.get("x-kv-public-media"), "1")
+
+            for private in (headers(mod.stream_media("kinkvault/chat/x.jpg", None)),
+                            headers(mod.stream_media("kinkvault/chat/x.jpg", None, None))):
+                self.assertEqual(private["cache-control"], "private, no-store")
+                self.assertNotIn("x-kv-public-media", private)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+            for k, v in env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    @unittest.skipUnless((BUILT / "backend" / "server.py").is_file(), "needs a local build")
+    def test_preview_branch_forwards_cache_control(self):
+        source = (BUILT / "backend" / "server.py").read_text(encoding="utf-8")
+        self.assertIn('stream_media, path, request.headers.get("range"), cache_control)', source)
+
+
+class ViteAssetCacheTests(unittest.TestCase):
+    @unittest.skipUnless((BUILT / "worker.mjs").is_file(), "needs a local build")
+    def test_worker_caches_vite_hashed_assets(self):
+        import re
+        worker = (BUILT / "worker.mjs").read_text(encoding="utf-8")
+        pattern = re.search(r"const hashed=/(.*?)/\.test\(path\)", worker).group(1).replace("\\/", "/")
+        rx = re.compile(pattern)
+        for good in ("/static/js/index.CNRqrf47.js", "/static/js/Admin.BZ8JQd04.chunk.js",
+                     "/static/css/index.DNECBWxV.css", "/static/js/main.1a2b3c4d.js"):
+            self.assertTrue(rx.match(good), good)
+        for bad in ("/static/js/index.js", "/index.html", "/api/files/x.js"):
+            self.assertFalse(rx.match(bad), bad)
+
 if __name__ == "__main__":
     unittest.main()
