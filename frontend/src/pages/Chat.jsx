@@ -29,9 +29,8 @@ function dayLabel(iso) {
 }
 
 
-// iOS Safari pans the whole layout viewport when the keyboard opens, which drags a
-// document-flow chat (and its composer) up under the keyboard. On phones, pin the chat box to
-// the visual viewport with position: fixed and snap any document scroll back to 0.
+// Safari can pan the visual viewport while focusing the composer. Follow its
+// measured bounds without scrolling the document during the keyboard animation.
 function useMobileChatViewport(boxRef, enabled) {
   useEffect(() => {
     if (!enabled || typeof window === "undefined" || !window.matchMedia) return undefined;
@@ -42,13 +41,6 @@ function useMobileChatViewport(boxRef, enabled) {
     let raf = 0;
     let active = false;
     const saved = {};
-    const resetDoc = () => {
-      if (window.scrollY || window.pageYOffset || html.scrollTop || body.scrollTop) {
-        window.scrollTo(0, 0);
-        html.scrollTop = 0;
-        body.scrollTop = 0;
-      }
-    };
     const apply = () => {
       const el = boxRef.current;
       if (!el) return;
@@ -58,7 +50,6 @@ function useMobileChatViewport(boxRef, enabled) {
       el.style.setProperty("--kv-vvtop", Math.round(top) + "px");
       const keyboard = !!vv && window.innerHeight - vv.height > 120;
       el.classList.toggle("kv-chat-keyboard", keyboard);
-      resetDoc();
     };
     const schedule = () => {
       if (raf) return;
@@ -81,7 +72,7 @@ function useMobileChatViewport(boxRef, enabled) {
       apply();
       vv?.addEventListener("resize", schedule);
       vv?.addEventListener("scroll", schedule);
-      window.addEventListener("scroll", schedule, { passive: true });
+      window.addEventListener("resize", schedule);
       window.addEventListener("orientationchange", schedule);
       document.addEventListener("focusin", schedule);
       document.addEventListener("focusout", schedule);
@@ -101,7 +92,7 @@ function useMobileChatViewport(boxRef, enabled) {
       body.style.overscrollBehavior = saved.bodyOverscroll;
       vv?.removeEventListener("resize", schedule);
       vv?.removeEventListener("scroll", schedule);
-      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
       window.removeEventListener("orientationchange", schedule);
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("focusout", schedule);
@@ -286,18 +277,10 @@ function Thread({ convId, onActivity }) {
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     lastH.current = el.clientHeight;
     const pin = () => { if (stick.current) el.scrollTop = el.scrollHeight; };
-    const ro = new ResizeObserver(() => { pin(); requestAnimationFrame(pin); setTimeout(pin, 120); });
+    const ro = new ResizeObserver(pin);
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasConv]);
-  // iOS keyboard animation resizes the viewport over several frames; re-pin after it settles.
-  const onComposerFocus = () => {
-    stick.current = true;
-    [0, 120, 300, 600].forEach((ms) => setTimeout(() => {
-      const el = scrollRef.current;
-      if (el && stick.current) el.scrollTop = el.scrollHeight;
-    }, ms));
-  };
   const markRead = () => api.post(`/conversations/${convId}/read`).then(() => activity.current?.()).catch(() => {});
 
   useEffect(() => {
@@ -451,7 +434,6 @@ function Thread({ convId, onActivity }) {
           value={text}
           rows={1}
           onChange={(e) => setText(e.target.value)}
-          onFocus={onComposerFocus}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); } }}
           placeholder="Message…"
           className="flex-1 resize-none max-h-32 bg-[#0B101D] border border-white/10 text-white text-base sm:text-sm px-4 py-2.5 rounded-2xl focus:outline-none focus:border-[#0066FF] placeholder:text-[#64748B]"
