@@ -1036,3 +1036,7 @@ Owner screenshot showed Detect Studio queued while the floating panel used the s
 - Removed react-scripts, craco, cra-template, @emergentbase/visual-edits, the CRA babel plugin, and the npm overrides/resolutions. Also removed zod, which nothing imported, instead of migrating it to v4. npm audit of production frontend dependencies: 0 vulnerabilities, both in `frontend/` and in the generated production frontend (axios 1.22.0 and react-router-dom 7.18.7 are pinned there).
 - paramiko requirement raised to >=5.0.0,<6 in the container requirements. The seedbox SFTP code uses only APIs that still exist in paramiko 5, so no code change was needed.
 - Knip: removed only dependencies with no references in src, public or configs: @hookform/resolvers, date-fns, dayjs, lodash, swr, @types/lodash, dotenv, eslint-plugin-import, eslint-plugin-jsx-a11y. No source files were deleted.
+
+## Removed unused vulnerable Python pins (Dec 16)
+
+- Removed `ecdsa`, `python-jose`, `oauthlib` and `requests-oauthlib` from `backend/requirements.txt`. Nothing in `backend/` or `cloudflare/` imports them, and no other pinned package requires them except through each other (`requests-oauthlib` needs oauthlib, `python-jose` needs ecdsa). They are not in the container requirements. pip-audit on `backend/requirements.txt` now reports no known vulnerabilities. `emergentintegrations` and `litellm` still can't be audited by pip-audit.

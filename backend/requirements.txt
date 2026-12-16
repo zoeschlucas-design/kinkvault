@@ -21,7 +21,6 @@ cryptography==51.0.1
 discord.py==2.7.1
 distro==1.9.0
 dnspython==2.9.2
-ecdsa==0.19.2
 email-validator==2.3.0
 emergentintegrations==0.2.0
 fastapi==0.168.1
@@ -76,7 +75,6 @@ mypy==2.1.0
 mypy_extensions==1.1.0
 networkx==3.6.1
 numpy==2.4.6
-oauthlib==3.3.1
 openai==1.99.9
 packaging==26.2
 pandas==3.0.3
@@ -111,7 +109,6 @@ pytest==9.1.1
 python-dateutil==2.9.0.post0
 python-docx==1.2.0
 python-dotenv==1.2.2
-python-jose==3.5.0
 python-multipart==0.0.32
 pytokens==0.4.1
 pywebpush==2.5.0
@@ -119,7 +116,6 @@ PyYAML==6.0.3
 referencing==0.37.0
 regex==2026.5.9
 requests==2.34.2
-requests-oauthlib==2.0.0
 requests-toolbelt==1.0.0
 resend==2.35.0
 rich==15.0.0
