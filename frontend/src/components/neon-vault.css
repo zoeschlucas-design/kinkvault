@@ -869,3 +869,27 @@ html .kv-notification-panel [data-testid="notif-mark-all"] { min-height: 44px; c
 .kv-bulk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .kv-bulk-progress { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; font-size: 13px; color: var(--nv-text-2, #BFD0EA); }
 .kv-bulk-progress progress { width: 100%; height: 8px; accent-color: var(--nv-accent, #1E90FF); }
+
+/* ===== iOS SAFE-AREA TOP FIX (Dec 16 2026) =====
+   The mockup header rule reset padding to 0, which dropped .safe-header's env(safe-area-inset-top),
+   so on iPhone (viewport-fit=cover) the logo/header sat under the status bar and notch.
+   --kv-safe-top mirrors the inset so it can be simulated in headless checks. */
+:root { --kv-safe-top: env(safe-area-inset-top, 0px); }
+@media (max-width: 639px) {
+  html .kv-community[data-mock] .kv-header { height: calc(56px + var(--kv-safe-top)); min-height: calc(56px + var(--kv-safe-top)); padding: var(--kv-safe-top) 12px 0 15px; }
+  html .kv-community:is([data-mock="home"], [data-mock="foryou"], [data-mock="members"], [data-mock="media"]) main { padding-top: calc(56px + var(--kv-safe-top)) !important; }
+  html .kv-community[data-mock="chat"] [data-testid="chat-page"] { padding-top: calc(56px + var(--kv-safe-top)); }
+  .mx-explore > .mx-hero { padding-top: calc(66px + var(--kv-safe-top)); height: calc(154px + var(--kv-safe-top)); }
+  .mx-archive > .mx-archive-hero { padding-top: calc(57px + var(--kv-safe-top)); height: calc(154px + var(--kv-safe-top)); }
+  .mx-studios > .mx-studios-hero { padding-top: calc(81px + var(--kv-safe-top)); height: calc(165px + var(--kv-safe-top)); }
+  html .kv-community[data-mock] .mx-page-hero { padding-top: calc(60px + var(--kv-safe-top)); height: calc(154px + var(--kv-safe-top)); }
+  html .kv-community[data-mock="settings"] [data-testid="settings-page"] > div:first-child { padding-top: calc(66px + var(--kv-safe-top)); height: calc(154px + var(--kv-safe-top)); }
+  html .kv-community[data-mock="auth"] .kv-auth-redesign { margin-top: calc(170px + var(--kv-safe-top)); }
+  .mx-profile-hero { height: calc(282px + var(--kv-safe-top)); }
+  html .kv-community .mx-profile .mx-profile-hero { height: calc(283px + var(--kv-safe-top)); }
+  .mx-profile[data-view="media"] .mx-profile-hero { height: calc(255px + var(--kv-safe-top)); }
+  html .kv-community .mx-profile[data-view="media"] .mx-profile-hero { height: calc(265px + var(--kv-safe-top)); }
+  html .kv-age-panel, [data-testid="age-gate-modal"] { padding-top: max(0px, var(--kv-safe-top)); }
+}
+/* Non-mockup pages (Admin, imports, etc.): the announcement ticker sits above the header, so it takes the top inset. */
+.kv-community .announce-bar[data-testid="announcement-bar"] { padding-top: var(--kv-safe-top); }
