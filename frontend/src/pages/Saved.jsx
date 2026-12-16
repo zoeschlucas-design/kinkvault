@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api from "../lib/api";
-import PostCard from "../components/PostCard";
-import { RightRail } from "../components/Layout";
+import { WindowedMediaGrid } from "./Explore";
+import { MxHero } from "../components/kv-ui";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, Bookmark } from "lucide-react";
 
@@ -31,34 +31,23 @@ function SavedContent({ cacheKey }) {
   useFeedCache(cacheKey, items);
 
   return (
-    <div className="flex justify-center gap-6 px-2 sm:px-4 py-4">
-      <div className="kv-saved-library w-full max-w-[900px]" data-testid="saved-column">
-        <div className="flex items-center gap-3 mb-4 px-1">
-          <span className="w-10 h-10 rounded-full flex items-center justify-center bg-[rgb(0_102_255_/_0.15)]">
-            <Bookmark size={20} className="text-[var(--kv-link)]" fill="#6AA8FF" />
-          </span>
-          <div>
-            <h1 className="text-[#FFFFFF] font-heading text-2xl uppercase tracking-tight leading-none">Saved for later</h1>
-            <p className="text-[#52525B] text-xs mt-1">Only you can see this collection.</p>
-          </div>
-        </div>
-
+    <div className="mx-saved max-w-[1200px] mx-auto px-3 sm:px-6 pb-10" data-testid="saved-column">
+      <MxHero title="Saved" crumbs={[{ label: "KinkVault", to: "/" }, { label: "Saved" }]}
+        sub={loading ? "Loading your saved posts…" : `${items.length.toLocaleString()} saved post${items.length === 1 ? "" : "s"} · only you can see this`} />
+      <div className="kv-saved-library">
         {loading ? (
           <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#0066FF]" size={30} /></div>
         ) : items.length === 0 ? (
-          <div data-testid="saved-empty" className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-10 text-center">
-            <Bookmark size={30} className="text-[var(--kv-link)] mx-auto mb-3" />
-            <p className="text-[#FFFFFF] font-semibold text-lg mb-1">Nothing saved yet</p>
-            <p className="text-[#A1A1AA] text-sm mb-5">Tap the bookmark on any post to stash it here for later.</p>
-            <Link to="/" className="inline-block px-6 py-2.5 rounded-md bg-[#0066FF] hover:bg-[#0052D6] text-white font-semibold text-sm transition-colors">Browse the feed</Link>
+          <div data-testid="saved-empty" className="nv-card mx-empty">
+            <Bookmark size={30} className="text-[var(--nv-accent-2)] mx-auto mb-3" />
+            <p className="text-white font-bold text-lg mb-1">Nothing saved yet</p>
+            <p className="text-[var(--nv-text-2)] text-sm mb-5">Tap the bookmark on any post to stash it here for later.</p>
+            <Link to="/explore" className="mx-btn mx-btn-primary mx-btn-lg">Browse Explore</Link>
           </div>
         ) : (
-          items.map((item) => <PostCard key={item.id} item={item} />)
+          <WindowedMediaGrid items={items} testId="saved-grid" />
         )}
       </div>
-      <aside className="hidden xl:block w-[320px] shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto custom-scrollbar">
-        <RightRail />
-      </aside>
     </div>
   );
 }

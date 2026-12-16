@@ -7,7 +7,7 @@ import { ReadReceipt } from "../components/ActivityStatus";
 import { useFitHeight } from "../lib/useFitHeight";
 import NewChatModal from "../components/NewChatModal";
 import { VerifiedBadge } from "../components/VerifiedBadge";
-import { Plus, Send, ImagePlus, Loader2, ArrowLeft, Users, MessageCircle, Search } from "lucide-react";
+import { Send, ImagePlus, Loader2, ArrowLeft, Users, MessageCircle, Search, SquarePen, MessageSquare, Mail, Ban, SlidersHorizontal, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
 function shortTime(iso) {
@@ -125,6 +125,12 @@ export default function Chat() {
   const [showNew, setShowNew] = useState(false);
   const [filter, setFilter] = useState("");
   const [inbox, setInbox] = useState("all");
+  const [unreadFirst, setUnreadFirst] = useState(false);
+  const [blocked, setBlocked] = useState(null);
+  useEffect(() => {
+    if (inbox !== "blocked" || blocked) return;
+    api.get("/me/blocks").then(({ data }) => setBlocked(Array.isArray(data) ? data : [])).catch(() => setBlocked([]));
+  }, [inbox, blocked]);
   const pendingList = useRef(false);
 
   const loadList = useCallback(async () => {
@@ -144,6 +150,8 @@ export default function Chat() {
   }, [loadList]);
 
   const shown = convos.filter(c => (inbox === "all" || (inbox === "unread" ? c.unread > 0 : c.type === "group")) && (!filter || (c.title || "").toLowerCase().includes(filter.trim().toLowerCase())));
+  if (unreadFirst) shown.sort((a, b) => (b.unread > 0) - (a.unread > 0));
+  const unreadChats = convos.filter((c) => c.unread > 0).length;
   const [fitRef, boxH] = useFitHeight();
   const chatBoxRef = useRef(null);
   const boxRef = useCallback((node) => { chatBoxRef.current = node; fitRef(node); }, [fitRef]);
@@ -153,19 +161,37 @@ export default function Chat() {
     <div className="max-w-[1200px] mx-auto px-0 sm:px-6 lg:px-8 sm:pt-4 sm:pb-6" data-testid="chat-page">
       <div ref={boxRef} style={boxH ? { height: boxH } : undefined} className={`kv-message-shell ${id ? "kv-message-thread" : "kv-message-inbox"} flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-6.5rem)] sm:border sm:border-white/10 sm:rounded-2xl bg-[#03070D] overflow-hidden`}>
         <aside className={`kv-message-sidebar w-full sm:w-[320px] shrink-0 border-r border-white/10 flex flex-col bg-[#08192D] ${id ? "hidden sm:flex" : "flex"}`}>
-          <div className="kv-message-heading flex items-center justify-between px-4 h-14 shrink-0">
-            <h1 className="font-heading text-2xl font-bold text-white">Messages</h1>
-            <button data-testid="new-chat-btn" onClick={() => setShowNew(true)} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0052CC] text-white flex items-center justify-center transition-colors" aria-label="New chat"><Plus size={18} /></button>
+          <div className="kv-message-heading mx-msg-head">
+            <h1 className="mx-title">Messages</h1>
+            <button data-testid="new-chat-btn" onClick={() => setShowNew(true)} className="mx-compose" aria-label="New chat"><SquarePen size={19} /></button>
           </div>
-          <div className="px-3 py-2.5 border-b border-white/10">
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
-              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search conversations" aria-label="Search conversations" className="w-full bg-[#0B101D] border border-white/10 rounded-full pl-8 pr-3 py-2 text-sm text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0066FF]" />
-            </div>
+          <div className="kv-inbox-filters mx-msg-tabs" role="group" aria-label="Conversation filters">
+            {[["all", "Chats", MessageSquare], ["unread", "Unread", Mail], ["group", "Groups", Users], ["blocked", "Blocked", Ban]].map(([key, label, Ic]) => (
+              <button type="button" key={key} aria-pressed={inbox === key} onClick={() => setInbox(key)} data-testid={"inbox-tab-" + key}>
+                <Ic size={14} aria-hidden="true" />{label}
+                {key === "unread" && unreadChats > 0 && <span className="mx-tab-badge" aria-label={unreadChats + " unread"}>{unreadChats}</span>}
+              </button>
+            ))}
           </div>
-          <div className="kv-inbox-filters" aria-label="Conversation filters">{[["all","All"],["unread","Unread"],["group","Groups"]].map(([key,label])=><button type="button" key={key} aria-pressed={inbox===key} onClick={()=>setInbox(key)}>{label}{key==="unread" && convos.some(c=>c.unread>0) ? ` (${convos.filter(c=>c.unread>0).length})` : ""}</button>)}</div>
+          <div className="mx-msg-search">
+            <label className="mx-search">
+              <Search size={15} aria-hidden="true" />
+              <input data-testid="chat-search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search messages..." aria-label="Search conversations" />
+            </label>
+            <button type="button" className={"mx-sq" + (unreadFirst ? " is-active" : "")} aria-pressed={unreadFirst} aria-label="Show unread conversations first" onClick={() => setUnreadFirst((v) => !v)} data-testid="chat-unread-first"><SlidersHorizontal size={16} /></button>
+          </div>
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar" data-testid="conversation-list">
-            {loadingList ? (
+            {inbox === "blocked" ? (
+              blocked === null ? <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
+              : blocked.length === 0 ? <div className="text-center py-16 px-4" data-testid="chat-blocked-empty"><Ban size={30} className="mx-auto text-[#334155] mb-3" /><p className="text-white font-semibold">You haven’t blocked anyone</p></div>
+              : blocked.map((b) => (
+                <Link key={b.id} to={"/u/" + b.username} className="aurora-conversation mx-conv" data-testid={"blocked-user-" + b.id}>
+                  {b.avatar_url ? <img src={avatarSrc(b.avatar_url)} alt="" className="mx-conv-avatar" /> : <span className="mx-conv-avatar mx-conv-fallback">{(b.username || "?")[0].toUpperCase()}</span>}
+                  <span className="mx-conv-body"><span className="mx-conv-name">{b.display_name || b.username}</span><span className="mx-conv-preview">@{b.username} · Blocked</span></span>
+                  <ChevronRight size={18} className="mx-conv-chev" aria-hidden="true" />
+                </Link>
+              ))
+            ) : loadingList ? (
               <div className="flex justify-center py-10"><Loader2 className="animate-spin text-[#0066FF]" size={24} /></div>
             ) : shown.length === 0 ? (
               <div className="text-center py-16 px-4" data-testid="chat-empty">
@@ -175,20 +201,19 @@ export default function Chat() {
               </div>
             ) : shown.map((c) => (
               <Link key={c.id} to={`/chat/${c.id}`} data-testid={`conversation-item-${c.id}`}
-                className={`aurora-conversation ${c.unread > 0 ? "kv-conversation-unread" : ""} flex items-center gap-3 px-4 py-3 transition-colors ${id === c.id ? "bg-[#0066FF]/15 border-l-2 border-[#0066FF]" : "hover:bg-white/[0.04] border-l-2 border-transparent"}`}>
-                <ConvAvatar c={c} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className={`text-sm truncate flex items-center gap-1 ${c.unread > 0 ? "text-white font-bold" : "text-[#E2E8F0] font-semibold"}`}>
-                      <span className="truncate">{c.title}</span>{c.type === "group" && <Users size={12} className="text-[#64748B] shrink-0" />}
-                    </p>
-                    <span className="text-[11px] text-[#64748B] shrink-0">{shortTime(c.last_message_at)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className={`text-xs truncate ${c.unread > 0 ? "text-[#CBD5E1]" : "text-[#64748B]"}`}>{c.last_message_preview || "No messages yet"}</p>
-                    {c.unread > 0 && <span className="min-w-[20px] h-5 px-1.5 bg-[#0066FF] text-white text-[10px] font-bold flex items-center justify-center rounded-full" data-testid={`conversation-unread-${c.id}`}>{c.unread}</span>}
-                  </div>
-                </div>
+                className={`aurora-conversation mx-conv ${c.unread > 0 ? "kv-conversation-unread" : ""} ${id === c.id ? "is-current" : ""}`}>
+                <ConvAvatar c={c} size="mx-conv-avatar" />
+                <span className="mx-conv-body">
+                  <span className="mx-conv-top">
+                    <span className="mx-conv-name"><span className="truncate">{c.title}</span>{c.type === "group" && <Users size={12} className="shrink-0 text-[var(--nv-accent-2)]" aria-label="Group" />}</span>
+                    <span className="mx-conv-time">{shortTime(c.last_message_at)}</span>
+                  </span>
+                  <span className="mx-conv-bottom">
+                    <span className="mx-conv-preview">{c.last_message_preview || "No messages yet"}</span>
+                    {c.unread > 0 && <span className="mx-conv-badge" data-testid={`conversation-unread-${c.id}`}>{c.unread}</span>}
+                  </span>
+                </span>
+                <ChevronRight size={18} className="mx-conv-chev" aria-hidden="true" />
               </Link>
             ))}
           </div>

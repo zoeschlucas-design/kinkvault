@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { Play, Layers, Lock } from "lucide-react";
+import { Play, Layers, Lock, BarChart3, TrendingUp, CalendarDays } from "lucide-react";
+import { GlassCard } from "./kv-ui";
 import { mediaSrc } from "../lib/api";
 import { SaveButton } from "./SaveButton";
 
@@ -9,23 +10,23 @@ const thumbOf = (m) => mediaSrc(m.thumb_url || (m.media_type === "image" ? m.url
 
 export const ArchiveTile = ({ m }) => (
   <Link to={`/media/${m.id}`} data-testid={`archive-tile-${m.id}`}
-    className="group relative block aspect-square overflow-hidden rounded-lg bg-[#111] ring-1 ring-[rgb(var(--kv-glow)/calc(0.25*var(--kv-glow-i)))] hover:ring-[rgb(var(--kv-glow)/calc(0.8*var(--kv-glow-i)))] transition-shadow">
+    className="nv-tile group">
     {thumbOf(m) ? <img src={thumbOf(m)} alt={m.title || ""} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-      : <div className="w-full h-full flex items-center justify-center text-[#52525B]"><Play size={22} /></div>}
+      : <span className="mx-poster"><span className="mx-poster-ring"><Play size={18} fill="currentColor" aria-hidden="true" /></span><span className="mx-poster-title">{m.title || "Video"}</span></span>}
     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
     <SaveButton item={m} />
     <span className="absolute bottom-1.5 left-2 right-2 text-[11px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity">{m.title}</span>
-    <span className="absolute top-1.5 right-1.5 flex gap-1">
-      {m.media_type === "video" && <Play size={13} className="text-white drop-shadow" fill="white" />}
-      {m.is_set && <Layers size={13} className="text-white drop-shadow" />}
-      {m.is_private && <Lock size={13} className="text-[#F1A817] drop-shadow" />}
+    <span className="nv-tile-badges">
+      {m.media_type === "video" && <span title="Video"><Play size={11} fill="white" aria-hidden="true" /><span className="sr-only">Video</span></span>}
+      {m.is_set && <span title="Set"><Layers size={11} aria-hidden="true" /><span className="sr-only">Set</span></span>}
+      {m.is_private && <span title="Draft"><Lock size={11} className="text-[#F1A817]" aria-hidden="true" /><span className="sr-only">Draft</span></span>}
     </span>
   </Link>
 );
 
 export const ArchiveRow = ({ m }) => (
   <Link to={`/media/${m.id}`} data-testid={`archive-row-${m.id}`}
-    className="flex gap-4 items-center p-3 rounded-xl border border-white/[0.06] bg-[#0D0E12] hover:border-[rgb(var(--kv-glow)/0.5)] hover:bg-white/[0.03] transition-colors">
+    className="nv-card flex gap-4 items-center p-3 hover:border-[var(--nv-border-hi)] transition-colors">
     <div className="w-20 h-20 sm:w-24 sm:h-24 shrink-0 rounded-lg overflow-hidden bg-[#111]">
       {thumbOf(m) ? <img src={thumbOf(m)} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
         : <div className="w-full h-full flex items-center justify-center text-[#52525B]"><Play size={20} /></div>}
@@ -45,29 +46,43 @@ export const ArchiveRow = ({ m }) => (
   </Link>
 );
 
-export const Timeline = ({ months, sel, onPick }) => {
-  const chron = [...months].reverse();
+export const Timeline = ({ months, sel, onPick, selectedCount }) => {
+  const all = [...months].reverse();
+  const chron = all.slice(-7);
   const max = Math.max(1, ...chron.map((x) => x.count));
   if (!chron.length) return null;
+  const total = months.reduce((a, x) => a + x.count, 0);
+  // Real growth: items added in the latest six archive months relative to everything before them.
+  const recent = all.slice(-6).reduce((a, x) => a + x.count, 0);
+  const before = total - recent;
+  const growth = before > 0 ? Math.round((recent / before) * 100) : null;
   return (
-    <div data-testid="archive-timeline" className="mb-6 rounded-2xl border border-white/[0.06] bg-[#0D0E12] p-4">
-      <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-[#71717A] mb-3">Archive growth</p>
-      <div className="flex items-end gap-[3px] h-24 overflow-x-auto pb-1">
-        {chron.map((x) => {
-          const on = sel.y === x.year && sel.m === x.month;
-          return (
-            <button key={`${x.year}-${x.month}`} data-testid={`timeline-bar-${x.year}-${x.month}`} onClick={() => onPick(x.year, x.month)}
-              title={`${MONTHS[x.month - 1]} ${x.year}: ${x.count}`}
-              style={{ height: `${Math.max(6, (x.count / max) * 100)}%` }}
-              className={`min-w-[10px] flex-1 max-w-[28px] rounded-t transition-colors ${on ? "bg-[rgb(var(--kv-glow))]" : "bg-[rgb(var(--kv-glow)/0.35)] hover:bg-[rgb(var(--kv-glow)/0.7)]"}`} />
-          );
-        })}
+    <GlassCard data-testid="archive-timeline" className="nv-archive-chart">
+      <div className="min-w-0">
+        <p className="nv-archive-chart-title"><BarChart3 size={18} aria-hidden="true" /> Archive Growth</p>
+        <div className="nv-archive-bars">
+          {chron.map((x) => {
+            const on = sel.y === x.year && sel.m === x.month;
+            return (
+              <button type="button" key={`${x.year}-${x.month}`} data-testid={`timeline-bar-${x.year}-${x.month}`} onClick={() => onPick(x.year, x.month)}
+                title={`${MONTHS[x.month - 1]} ${x.year}: ${x.count}`} aria-label={`${MONTHS[x.month - 1]} ${x.year}, ${x.count} items`} aria-pressed={on}
+                style={{ height: `${Math.max(6, (x.count / max) * 100)}%` }} />
+            );
+          })}
+        </div>
+        <div className="nv-archive-axis">
+          <span>{MONTHS[chron[0].month - 1].slice(0, 3)} {chron[0].year}</span>
+          <span>{MONTHS[chron[chron.length - 1].month - 1].slice(0, 3)} {chron[chron.length - 1].year}</span>
+        </div>
       </div>
-      <div className="flex justify-between font-mono text-[10px] text-[#52525B] mt-1">
-        <span>{MONTHS[chron[0].month - 1].slice(0, 3)} {chron[0].year}</span>
-        <span>{MONTHS[chron[chron.length - 1].month - 1].slice(0, 3)} {chron[chron.length - 1].year}</span>
+      <div className="nv-archive-side" aria-label="Archive statistics">
+        <div><span className="mx-stat-ic"><Play size={13} aria-hidden="true" /></span><p><strong>{total.toLocaleString()}</strong><small>Items</small></p></div>
+        <div><span className="mx-stat-ic"><CalendarDays size={13} aria-hidden="true" /></span><p><strong>{months.length}</strong><small>Months</small></p></div>
+        {growth !== null
+          ? <div><span className="mx-stat-ic mx-stat-ic-plain"><TrendingUp size={16} aria-hidden="true" /></span><p><strong>+{growth.toLocaleString()}%</strong><small>6-mo growth</small></p></div>
+          : typeof selectedCount === "number" && <div><span className="mx-stat-ic"><Layers size={13} aria-hidden="true" /></span><p><strong>{selectedCount.toLocaleString()}</strong><small>Selected</small></p></div>}
       </div>
-    </div>
+    </GlassCard>
   );
 };
 

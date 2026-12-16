@@ -973,6 +973,8 @@ def perf_shell(out):
         shutil.copyfile(ROOT / "frontend/public" / filename, out / "frontend/public" / filename)
     fonts_dir = ROOT / "frontend/public/static/fonts"
     shutil.copytree(fonts_dir, out / "frontend/public/static/fonts", dirs_exist_ok=True)
+    # Mockup hero art (Dec 16 2026 redesign): served as static files from /heroes/.
+    shutil.copytree(ROOT / "frontend/public/heroes", out / "frontend/public/heroes", dirs_exist_ok=True)
     preload = "".join(
         '<link rel="preload" as="font" type="font/woff2" crossorigin href="/static/fonts/%s" />\n        ' % f.name
         for f in sorted(fonts_dir.glob("*.woff2"))
@@ -1059,6 +1061,7 @@ def prepare(mongo_only=False):
     for component in (
         "frontend/src/index.css",
         "frontend/src/components/AgeGate.jsx",
+        "frontend/src/components/CommentThread.jsx",
         "frontend/src/components/ActivityStatus.jsx",
         "frontend/src/components/PushControls.jsx",
         "frontend/src/components/VerifiedSpotlight.jsx",
@@ -1068,6 +1071,9 @@ def prepare(mongo_only=False):
         "frontend/src/components/community.css",
         "frontend/src/lib/useFitHeight.js",
         "frontend/src/components/editorial-leather.webp",
+        # Neon Vault redesign (Dec 16 2026): shared UI primitives and the design layer Layout.jsx imports.
+        "frontend/src/components/kv-ui.jsx",
+        "frontend/src/components/neon-vault.css",
         "frontend/src/components/Layout.jsx",
         "frontend/src/components/MediaCard.jsx",
         "frontend/src/components/PostCard.jsx",

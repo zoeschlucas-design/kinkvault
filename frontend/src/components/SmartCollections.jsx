@@ -1,44 +1,52 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Clock, TrendingUp } from "lucide-react";
-import api from "../lib/api";
-import MediaCard from "./MediaCard";
+import api, { mediaSrc } from "../lib/api";
 
-// Auto-built rows from KSI concepts: "New this week in <concept>" and "Trending <concept>".
-// Renders nothing until rows arrive (no skeletons) and nothing if there are none.
+// Featured collections, auto-built from KSI concepts ("New this week in <concept>", "Trending <concept>").
+// One image card per concept: the row's first real upload as the cover, the concept's real post count.
+// Renders nothing until rows arrive and nothing if there are none.
 export default function SmartCollections() {
   const [rows, setRows] = useState([]);
+  const [counts, setCounts] = useState({});
   useEffect(() => {
     const controller = new AbortController();
     api.get("/home/smart-collections", { signal: controller.signal })
       .then(({ data }) => setRows((data && data.collections) || []))
       .catch(() => {});
+    api.get("/concepts", { signal: controller.signal })
+      .then(({ data }) => setCounts(Object.fromEntries(((data && data.concepts) || []).map((c) => [c.key, c.count]))))
+      .catch(() => {});
     return () => controller.abort();
   }, []);
-  if (!rows.length) return null;
+  const seen = new Set();
+  const cards = rows.filter((row) => row.items && row.items.length && !seen.has(row.key) && seen.add(row.key));
+  if (!cards.length) return null;
   return (
-    <section className="mb-6 space-y-5" data-testid="smart-collections">
-      {rows.map((row) => (
-        <div key={row.type + row.key} data-testid={"smart-row-" + row.type}>
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="kv-results-title flex items-center gap-2">
-              {row.type === "trending" ? <TrendingUp size={16} /> : <Clock size={16} />}
-              {row.title}
-            </h2>
-            <Link to={"/c/" + encodeURIComponent(row.key)}
-              className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[var(--kv-link)]">
-              See all
+    <section className="nv-section" aria-labelledby="featured-collections-title" data-testid="smart-collections">
+      <div className="nv-section-head">
+        <h2 id="featured-collections-title">Featured Collections</h2>
+        <Link to="/concepts" className="nv-see-all">See All</Link>
+      </div>
+      <div className="nv-collection-row">
+        {cards.map((row) => {
+          const cover = row.items.find((it) => it.thumb_url);
+          const count = counts[row.key];
+          return (
+            <Link key={row.type + row.key} to={"/c/" + encodeURIComponent(row.key)} className="nv-collection-card" data-testid={"smart-row-" + row.type}>
+              {cover && <img src={mediaSrc(cover.thumb_url)} alt="" loading="lazy" decoding="async" />}
+              <span className="nv-collection-fade" aria-hidden="true" />
+              <span className="nv-collection-copy">
+                <strong>{row.label}</strong>
+                <small>
+                  {row.type === "trending" ? <TrendingUp size={12} aria-hidden="true" /> : <Clock size={12} aria-hidden="true" />}
+                  {typeof count === "number" ? count.toLocaleString() + " items" : (row.type === "trending" ? "Trending" : row.items.length + " new")}
+                </small>
+              </span>
             </Link>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
-            {row.items.map((it, i) => (
-              <div key={it.id} className="shrink-0 w-40 sm:w-48 snap-start">
-                <MediaCard item={it} index={i} />
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
+          );
+        })}
+      </div>
     </section>
   );
 }
