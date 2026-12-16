@@ -277,7 +277,7 @@ export default function StudioPage() {
             const selected = kind === key || (collection && kind === "all" && key === (collection.videos ? "video" : "photo"));
             return <button key={key} type="button" onClick={() => setListing(sort, key, 1)}
               aria-pressed={selected} data-testid={"studio-kind-" + key}
-              className={pageButton + (selected ? " bg-white text-black" : "")}>{label}{count !== null ? ` (${count})` : ""}</button>;
+              className={pageButton + (selected ? " bg-[#0066FF]" : "")}>{label}{count !== null ? ` (${count})` : ""}</button>;
           })}
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sort posts">
