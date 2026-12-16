@@ -17,6 +17,16 @@
 - scripts/thumbnail_backfill.py: dry run by default, resumable state file, conditional writes, --time-local timing mode. Not run against production.
 - Tests: tests/test_media_perf.py (17). Suite 150 -> 167 with the new module. Local build passed. Branch media-perf, not deployed.
 
+
+## iPhone Messages composer
+
+- The mobile thread follows Safari’s visual viewport without resetting document scroll during keyboard changes. Removed delayed message-list scrolls and kept resize-based bottom anchoring for members reading the latest messages.
+- Changed `frontend/src/pages/Chat.jsx` and `frontend/src/components/community.css`. JSX parsing and generated frontend wiring passed locally. Physical iPhone verification and deployment are pending.
+
+## Facebook configuration check
+
+- Account linking and the public Meta pages are deployed at `efbd4fd` (release 49784929645). A read-only check in `c7802a9` reported that the production `kinkvault-cloud-preview` Worker's secret list has no `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, or `SOCIAL_LINK_ENCRYPTION_KEY` (run 49787719803). Secret values were not retrieved. Facebook linking is pending configuration and a signed-in test.
+
 ## Meta app submission assets
 
 - Added public privacy and linked social account deletion pages at `/privacy.html` and `/data-deletion.html`. The deletion instructions describe the existing owner-only Disconnect control. The existing 1024 × 1024 logo is `frontend/public/icon_src.png`.

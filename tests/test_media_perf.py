@@ -1,4 +1,4 @@
-"""Media pipeline performance patches: thumbnail-first uploads, cheaper posters, retry caps, AI skip."""
+"""Media pipeline performance patches: thumbnail-first uploads, cheaper posters, retry caps, archive restart."""
 import pathlib
 import subprocess
 import threading
@@ -76,6 +76,7 @@ def runtime(docs=(), **overrides):
         "COMPRESS_ENABLED": True, "NEEDS_TRANSCODE_EXTS": {"wmv"},
         "_dup_queue_upload": lambda mid: None, "_sr_queue_upload": lambda mid: None,
         "object_exists": lambda path: True,
+        "admin_process_archive": None,
         "_queue_single_data_config": lambda mid: None,
         "compress_video": lambda mid, uid, path, ext: (path, ext),
     }
@@ -203,38 +204,49 @@ class RetryCapTests(unittest.TestCase):
         self.assertNotIn("thumb_attempts", media.docs["m1"])
 
 
-class AiSkipTests(unittest.TestCase):
+class NoAiSkipTests(unittest.TestCase):
     complete = {"_id": "m1", "storage_path": "v.mp4", "title": "Rope scene", "ai_analyzed": True,
-                "ai_metadata_status": "complete", "ai_tags": ["rope"]}
+                "ai_metadata_status": "complete", "ai_tags": ["rope"], "title_locked": True, "studio_locked": True}
 
-    def test_complete_metadata_skips_call(self):
+    def test_complete_or_locked_metadata_still_runs_ai(self):
         ns, _, calls = runtime([self.complete])
-        self.assertIs(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4"), True)
-        self.assertFalse([c for c in calls if c[0] == "ai"])
-
-    def test_generic_title_or_unanalyzed_still_runs(self):
-        ns, _, calls = runtime([{**self.complete, "title": "IMG_1234"}])
+        self.assertNotIn("_kv_ai_skip_reason", ns)
         self.assertEqual(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4"), "ran")
-        ns, _, calls = runtime([{**self.complete, "ai_analyzed": False}])
-        self.assertEqual(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4"), "ran")
+        self.assertEqual(len([c for c in calls if c[0] == "ai"]), 1)
 
-    def test_locked_and_tagged_skips(self):
-        doc = {**self.complete, "title": "IMG_1", "title_locked": True, "studio_locked": True}
-        ns, _, calls = runtime([doc])
-        self.assertIs(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4"), True)
+    def test_no_skip_code_in_patch(self):
+        self.assertNotIn("_kv_ai_skip_reason", media_perf.RUNTIME)
+        self.assertNotIn("force=True", media_perf.RUNTIME)
 
-    def test_forced_paths_run(self):
-        ns, _, calls = runtime([self.complete])
-        self.assertEqual(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4", refresh_metadata=True), "ran")
-        self.assertEqual(ns["analyze_media_ai"]("m1", "v.mp4", "video", "mp4", archive=True), "ran")
-        item = {"id": "m1", "storage_path": "v.mp4"}
-        self.assertEqual(ns["_ai_retag_worker"](item), "ran")
-        self.assertEqual(ns["_ai_force_worker"](item), "ran")
-        self.assertIs(ns["_ai_worker"](item), True)
+
+class ArchiveAbandonedTests(unittest.TestCase):
+    def test_abandoned_running_job_detected(self):
+        from datetime import datetime, timedelta, timezone
+        ns, _, _ = runtime()
+        now = datetime(2026, 12, 16, 12, 40, tzinfo=timezone.utc)
+        old = {"status": "running", "updated_at": datetime(2026, 12, 14, 21, 42, tzinfo=timezone.utc),
+               "execution_claim": "x"}
+        self.assertTrue(ns["_kv_archive_job_abandoned"](old, now))
+        self.assertTrue(ns["_kv_archive_job_abandoned"]({**old, "updated_at": "2026-12-14T21:42:10.491000+00:00"}, now))
+        fresh = {"status": "running", "updated_at": now - timedelta(minutes=2)}
+        self.assertFalse(ns["_kv_archive_job_abandoned"](fresh, now))
+        self.assertFalse(ns["_kv_archive_job_abandoned"]({**old, "status": "done"}, now))
+        self.assertFalse(ns["_kv_archive_job_abandoned"](None, now))
+
+    def test_endpoint_patch_retires_abandoned_run(self):
+        patched = media_perf.patch_server(InstallTests.source)
+        self.assertIn("if _kv_archive_job_abandoned(previous):", patched)
+        self.assertIn('previous = {**previous, "status": "stopped"}', patched)
+
+    source = (
+        '    previous = await db.backfill_jobs.find_one({"kind": "archive-processing"},\n'
+        '        {"job_id": 1, "status": 1}, sort=[("created_at", -1), ("_id", -1)])\n' )
 
 
 class InstallTests(unittest.TestCase):
-    source = ('            analyze_media_ai(media_id, sp, mt, ext)\n'
+    source = ('    previous = await db.backfill_jobs.find_one({"kind": "archive-processing"},\n'
+              '        {"job_id": 1, "status": 1}, sort=[("created_at", -1), ("_id", -1)])\n'
+              '            analyze_media_ai(media_id, sp, mt, ext)\n'
               '    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}\n'
               'target=_fetch_and_backfill, args=(job_id, q, _ai_worker, limit,\n'
               '        "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path")),\n')
@@ -242,7 +254,7 @@ class InstallTests(unittest.TestCase):
     def test_patch_applies_once(self):
         patched = media_perf.patch_server(self.source)
         self.assertIn('"thumb_status": {"$ne": "failed"}', patched)
-        self.assertIn("_ai_force_worker if force", patched)
+        self.assertNotIn("_ai_force_worker", patched)
         self.assertIn('"thumb_status": m.get("thumb_status")', patched)
         with self.assertRaises(RuntimeError):
             media_perf.patch_server(patched)
@@ -251,7 +263,7 @@ class InstallTests(unittest.TestCase):
     def test_built_server_overrides_last(self):
         text = BUILT.read_text(encoding="utf-8")
         marker = text.index("# --- Media pipeline performance (media_perf.install) ---")
-        for name in ("def pick_video_poster_bytes(", "def _thumb_worker(", "def analyze_media_ai(",
+        for name in ("def pick_video_poster_bytes(", "def _thumb_worker(", "def compress_video(",
                      "def process_video_media(", "def process_image_media("):
             self.assertGreater(text.rindex(name), marker, name)
 
@@ -323,17 +335,6 @@ class ThreadBudgetTests(unittest.TestCase):
         self.assertEqual(ns["_kv_add_threads"](fixed), fixed)
         ns["os"].cpu_count = lambda: 1
         self.assertEqual(ns["_kv_thread_budget"](), 1)
-
-
-class DataConfigForceTests(unittest.TestCase):
-    def test_single_item_button_forces_ai(self):
-        queued = []
-        ns, _, _ = runtime(_queue_media_selection=lambda *a, **k: queued.append(a[1].__name__))
-        ns["_queue_single_data_config"]("m1")
-        self.assertEqual(queued, ["_thumb_worker", "_ai_data_config_worker"])
-        source = InstallTests.source
-        patched = media_perf.patch_server(source)
-        self.assertIn("analyze_media_ai(media_id, sp, mt, ext, force=True)", patched)
 
 
 if __name__ == "__main__":
