@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams, useLocation, useNavigate, Link } from "react-router-dom";
-import api from "../lib/api";
+import api, { mediaSrc } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
 import SmartCollections from "../components/SmartCollections";
-import { Loader2, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle } from "lucide-react";
+import { Loader2, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle, Star, Layers, Gem, SlidersHorizontal } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -91,6 +91,7 @@ function ExploreGrid({ viewer }) {
   };
   const { hash, key: locationKey } = useLocation();
   const searchArea = useRef(null);
+  const [showFilters, setShowFilters] = useState(false);
   useEffect(() => {
     if (hash === "#archive-search") searchArea.current?.querySelector("input")?.focus();
   }, [hash, locationKey]);
@@ -179,7 +180,7 @@ function ExploreGrid({ viewer }) {
   }, [cacheKey]);
 
   useEffect(() => {
-    if (user && !sortInit) { if (!sessionStorage.getItem("ex_sort")) setSort("foryou"); setSortInit(true); }
+    if (user && !sortInit) { setSortInit(true); }
   }, [user, sortInit]);
   useEffect(() => { sessionStorage.setItem("ex_sort", sort); }, [sort]);
   useEffect(() => {
@@ -246,38 +247,66 @@ function ExploreGrid({ viewer }) {
     );
   }
 
+  const heroSrc = (() => { const it = items.find((i) => i.thumb_url); return it ? mediaSrc(it.thumb_url) : null; })();
+  const showSearch = searching || hash === "#archive-search";
   return (
-    <div className="kv-explore">
-      <header className="kv-explore-heading kv-explore-masthead">
-        <div>
-          <h1>Explore</h1>
-          <p>Browse photos, videos, and tags from the archive.</p>
-        </div>
-        <div id="archive-search" ref={searchArea} className="kv-explore-search">
-          <SearchBox key={q} variant="hero" initialValue={q} />
+    <div className="kv-explore nv-explore mx-explore">
+      <header className="mx-hero">
+        {heroSrc && <img src={heroSrc} alt="" aria-hidden="true" className="mx-hero-img" decoding="async" fetchPriority="high" />}
+        <div className="mx-hero-fade" aria-hidden="true" />
+        <div className="mx-hero-copy">
+          <h1 className="mx-title">Explore</h1>
+          <p className="mx-sub">Discover new uploads, members and collections.</p>
         </div>
       </header>
+      {showSearch && (
+        <div id="archive-search" ref={searchArea} className="kv-explore-search nv-slim-search mx-explore-search">
+          <SearchBox key={q} variant="hero" initialValue={q} />
+        </div>
+      )}
       <div className="kv-explore-results">
-        {!q&&!tag&&<nav className="kv-discovery-filters" aria-label="Explore sections"><button type="button" aria-pressed={sort==="trending"} onClick={()=>setSort("trending")}>Trending</button><button type="button" aria-pressed={sort==="popular"} onClick={()=>setSort("popular")}>Popular</button><button type="button" aria-pressed={sort==="recent"} onClick={()=>setSort("recent")}>Recent</button><Link to="/members">Members</Link><Link to="/concepts">Collections</Link></nav>}
-        {!searching && <div className="aurora-discovery-actions"><button type="button" className="kv-button kv-button-primary" disabled={randomBusy} onClick={()=>discoverRandom(false)}>{randomBusy ? <Loader2 size={18} className="animate-spin"/> : <Shuffle size={18}/>} Random discovery</button><button type="button" className="kv-button" disabled={randomBusy} onClick={()=>discoverRandom(true)}>Hidden gems</button><Link to="/explore?view=fyp" className="kv-button"><Sparkles size={18}/> Fullscreen feed</Link><Link to="/concepts" className="kv-button"><LayoutGrid size={18}/> Collections</Link></div>}
-        {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
-        {user && !q && !tag && (
-          <div className="kv-explore-tabs">
-            <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={14} /> Explore</Tab>
-            <Tab active={feed === "following"} onClick={() => setFeed("following")} testid="feed-tab-following"><Users size={14} /> Following</Tab>
-          </div>
+        {!searching && (
+          <nav className="nv-quick-tiles mx-quick" aria-label="Explore sections">
+            <button type="button" aria-pressed={sort === "trending"} onClick={() => setSort("trending")} data-testid="explore-quick-trending"><TrendingUp size={22} aria-hidden="true" /><span>Trending</span></button>
+            <button type="button" aria-pressed={sort === "popular"} onClick={() => setSort("popular")} data-testid="explore-quick-popular"><Star size={22} aria-hidden="true" /><span>Popular</span></button>
+            <button type="button" aria-pressed={sort === "recent"} onClick={() => setSort("recent")} data-testid="explore-quick-recent"><Clock size={22} aria-hidden="true" /><span>Recent</span></button>
+            <Link to="/members" data-testid="explore-quick-members"><Users size={22} aria-hidden="true" /><span>Members</span></Link>
+            <Link to="/concepts" data-testid="explore-quick-collections"><Layers size={22} aria-hidden="true" /><span>Collections</span></Link>
+          </nav>
         )}
+        {randomError && <p role="status" className="text-sm mb-3">{randomError}</p>}
 
-        {!q && !tag && feed === "all" && <><section className="aurora-categories"><h2>Categories</h2><div>{tags.slice(0,12).map(t=><Link key={t.tag} to={`/explore?tag=${encodeURIComponent(t.tag)}`}><Hash size={20}/><strong>{t.tag}</strong><small>{t.count} posts</small></Link>)}</div></section><SmartCollections /></>}
-        <div className="kv-explore-toolbar">
+        {!searching && feed === "all" && <><ExploreCategories /><SmartCollections /></>}
+        <div className="kv-explore-toolbar mx-section-head">
           <div className="flex items-center gap-3">
-            <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? "All media" : heading}</h2>
+            <h2 data-testid="feed-heading" className="kv-results-title">{heading === "Explore" ? ({ recent: "New Uploads", trending: "Trending", popular: "Popular", foryou: "For You" }[sort] || "New Uploads") : heading}</h2>
             {(q || tag) && (
               <button data-testid="clear-search-btn" onClick={() => setParams({})} className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA] hover:text-[var(--kv-link)] border border-white/10 hover:border-[var(--kv-link)] px-3 py-1.5 rounded-full transition-colors">
                 Clear ✕
               </button>
             )}
           </div>
+          {!searching && (
+            <div className="mx-head-actions">
+              <button type="button" className="mx-filter-btn" aria-expanded={showFilters} aria-controls="explore-filters" aria-label="Feed filters" onClick={() => setShowFilters((v) => !v)} data-testid="explore-filters-toggle"><SlidersHorizontal size={16} aria-hidden="true" /></button>
+              <Link to="/archive" className="nv-see-all" data-testid="explore-see-all">See All</Link>
+            </div>
+          )}
+          {(searching || showFilters) && (
+            <div id="explore-filters" className="mx-filters">
+              {!searching && (
+                <div className="nv-pill-row nv-explore-shortcuts" role="group" aria-label="Feed and discovery shortcuts">
+                  {user && (
+                    <>
+                      <Tab active={feed === "all"} onClick={() => setFeed("all")} testid="feed-tab-all"><Globe size={15} /> Everyone</Tab>
+                      <Tab active={feed === "following"} onClick={() => setFeed("following")} testid="feed-tab-following"><Users size={15} /> Following</Tab>
+                    </>
+                  )}
+                  <button type="button" className="nv-pill" disabled={randomBusy} onClick={() => discoverRandom(false)} data-testid="explore-random">{randomBusy ? <Loader2 size={15} className="animate-spin" /> : <Shuffle size={15} />} Random</button>
+                  <button type="button" className="nv-pill" disabled={randomBusy} onClick={() => discoverRandom(true)} data-testid="explore-hidden-gems"><Gem size={15} /> Hidden gems</button>
+                  <Link to="/explore?view=fyp" className="nv-pill" data-testid="explore-swipe-feed"><Sparkles size={15} /> Swipe feed</Link>
+                </div>
+              )}
           <div className="flex items-center gap-2 flex-wrap">
             {!searching && <Filter active={false} onClick={() => setViewMode("fyp")} testid="view-fyp-from-grid"><Sparkles size={13} /> Swipe view</Filter>}
             <Filter active={verifiedOnly} onClick={() => changeFilter("verified", verifiedOnly ? "" : "1")} testid="filter-verified"><BadgeCheck size={14} /> Verified only</Filter>
@@ -303,6 +332,8 @@ function ExploreGrid({ viewer }) {
               ]}
             />
           </div>
+            </div>
+          )}
         </div>
 
         {tags.length > 0 && feed === "all" && (
@@ -450,11 +481,45 @@ function Tab({ active, onClick, children, testid }) {
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`flex items-center gap-2 px-5 py-2.5 font-heading uppercase tracking-widest text-sm transition-colors border-b-2 ${
-        active ? "text-white border-[#0066FF]" : "text-[#52525B] border-transparent hover:text-[#A1A1AA]"
-      }`}
+      className={"nv-pill" + (active ? " is-active" : "")}
     >
       {children}
     </button>
+  );
+}
+
+// Categories row: the most-used concepts, each shown with its newest real upload as the cover.
+function ExploreCategories() {
+  const [cats, setCats] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/concepts", { signal: controller.signal })
+      .then(async ({ data }) => {
+        const top = ((data && data.concepts) || []).filter((c) => c.count > 0).slice(0, 8);
+        const covers = await Promise.all(top.map((c) => api.get("/media", { params: { tag: c.key, limit: 1 }, signal: controller.signal })
+          .then(({ data: list }) => (Array.isArray(list) && list[0] && list[0].thumb_url ? mediaSrc(list[0].thumb_url) : null)).catch(() => null)));
+        setCats(top.map((c, i) => ({ ...c, cover: covers[i] })));
+      })
+      .catch(() => setCats([]));
+    return () => controller.abort();
+  }, []);
+  if (cats && !cats.length) return null;
+  return (
+    <section className="nv-section" aria-labelledby="explore-categories-title" data-testid="explore-categories">
+      <div className="nv-section-head">
+        <h2 id="explore-categories-title">Categories</h2>
+        <Link to="/concepts" className="nv-see-all">See All</Link>
+      </div>
+      <div className="nv-cat-row">
+        {(cats || Array.from({ length: 5 }, (_, i) => ({ key: "s" + i, skeleton: true }))).map((c) => c.skeleton
+          ? <span key={c.key} className="nv-cat-tile nv-skeleton" aria-hidden="true" />
+          : (
+            <Link key={c.key} to={"/c/" + encodeURIComponent(c.key)} className="nv-cat-tile" data-testid={"explore-category-" + c.key}>
+              {c.cover ? <img src={c.cover} alt="" loading="lazy" decoding="async" /> : <Hash size={22} aria-hidden="true" />}
+              <span className="nv-cat-label">{c.label}<span className="sr-only">, {c.count.toLocaleString()} posts</span></span>
+            </Link>
+          ))}
+      </div>
+    </section>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useSearchParams } from "react-router-dom";
 import api, { avatarSrc, mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { OnlineDot } from "../components/OnlineDot";
@@ -11,7 +11,7 @@ import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { WindowedMediaGrid } from "./Explore";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Bookmark, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown, Users, Heart, SquarePlay, CloudUpload, Clock, Layers, Ban, ChevronRight, UserRound, LayoutGrid, Crown } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -69,7 +69,26 @@ function ProfileContent({ username, user, setUser }) {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarRef = useRef();
   const restored = useRef(false);
-  const [tab, setTab] = useState("posts");
+  const [sp, setSp] = useSearchParams();
+  const ownView = !!(user && profile && user.id === profile.id);
+  const tab = sp.get("tab") || (ownView ? "menu" : "posts");
+  const setTab = (k, push) => setSp(k === "menu" ? {} : { tab: k }, { replace: !push });
+  const [mine, setMine] = useState({});
+  const [showBlocks, setShowBlocks] = useState(false);
+  useEffect(() => {
+    if (!ownView) return undefined;
+    let alive = true;
+    Promise.allSettled([api.get("/saved", { params: { limit: 200 } }), api.get("/me/viewing-history"), api.get("/me/collections"), api.get("/me/blocks")]).then(([sv, hi, co, bl]) => {
+      if (!alive) return;
+      setMine({
+        favorites: sv.status === "fulfilled" && Array.isArray(sv.value.data) ? sv.value.data.length : null,
+        history: hi.status === "fulfilled" && hi.value.data && hi.value.data.enabled ? (hi.value.data.entries || []).length : null,
+        collections: co.status === "fulfilled" && co.value.data ? (co.value.data.rows || []).length : null,
+        blocks: bl.status === "fulfilled" && Array.isArray(bl.value.data) ? bl.value.data : null,
+      });
+    });
+    return () => { alive = false; };
+  }, [ownView]);
   const [tagged, setTagged] = useState(null);
   const [reblogs, setReblogs] = useState(null);
   const [bookmarks, setBookmarks] = useState(null);
@@ -78,7 +97,6 @@ function ProfileContent({ username, user, setUser }) {
     const controller = new AbortController();
     const { signal } = controller;
     restored.current = false;
-    setTab("posts");
     setTagged(null);
     setReblogs(null);
     setBookmarks(null);
@@ -204,101 +222,113 @@ function ProfileContent({ username, user, setUser }) {
   const bannerItem = items.find((i) => i.thumb_url || i.url);
   const bannerSrc = bannerItem ? mediaSrc(bannerItem.thumb_url || bannerItem.url) : null;
 
+  const fmt = (n) => (typeof n === "number" ? n.toLocaleString() : null);
+  const favLabel = mine.favorites === 200 ? "200+" : fmt(mine.favorites);
+  const stats = [
+    { icon: SquarePlay, value: profile.media_count ?? 0, label: "Uploads", testId: "profile-stat-uploads", onClick: () => setTab("posts", true) },
+    ...(isMe ? [{ icon: Heart, value: favLabel ?? "—", label: "Favorites", testId: "profile-stat-favorites", onClick: () => setTab("bookmarks", true) }] : []),
+    { icon: Users, value: profile.following ?? 0, label: "Following", testId: "following-btn", onClick: () => setConnKind("following") },
+    { icon: Users, value: profile.followers ?? 0, label: "Followers", testId: "followers-btn", onClick: () => setConnKind("followers") },
+  ];
+  const menu = [
+    { key: "posts", icon: CloudUpload, label: "My Uploads", count: fmt(profile.media_count), go: () => setTab("posts", true) },
+    { key: "bookmarks", icon: Heart, label: "Favorites", count: favLabel, go: () => setTab("bookmarks", true) },
+    { key: "history", icon: Clock, label: "Watch History", count: mine.history ? fmt(mine.history) : null, go: () => setTab("history", true) },
+    { key: "collections", icon: Layers, label: "Collections", count: mine.collections ? fmt(mine.collections) : null, go: () => setTab("collections", true) },
+    { key: "following", icon: UserPlus, label: "Following", count: fmt(profile.following ?? 0), go: () => setConnKind("following") },
+    { key: "followers", icon: Users, label: "Followers", count: fmt(profile.followers ?? 0), go: () => setConnKind("followers") },
+    { key: "blocks", icon: Ban, label: "Block List", count: mine.blocks ? fmt(mine.blocks.length) : null, go: () => setShowBlocks((v) => !v), expanded: showBlocks },
+  ];
+  const tabs = isMe
+    ? [["posts", "My Media", LayoutGrid], ["bookmarks", "Favorites", Heart], ["collections", "Collections", Layers], ["history", "History", Clock], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ["achievements", "Achievements", Grid3x3], ["recap", "Recap", Archive], ["preferences", "Display", SettingsIcon]]
+    : [["posts", "Media", LayoutGrid], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive]];
+
   return (
-    <div className="kv-profile">
-      <div className="kv-profile-cover relative overflow-hidden" data-testid="profile-banner">
+    <div className="kv-profile mx-profile" data-view={tab === "menu" ? "menu" : "media"}>
+      <div className="kv-profile-cover mx-profile-hero" data-testid="profile-banner">
         {profile.cover_url ? (
-          <img data-testid="profile-cover-img" src={avatarSrc(profile.cover_url)} alt="" className="absolute inset-0 w-full h-full object-cover" />
+          <img data-testid="profile-cover-img" src={avatarSrc(profile.cover_url)} alt="" className="mx-hero-img" fetchPriority="high" />
         ) : bannerSrc ? (
-          <img src={bannerSrc} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-[2px] opacity-60" />
+          <img src={bannerSrc} alt="" className="mx-hero-img" fetchPriority="high" />
         ) : (
           <div className="absolute inset-0 kv-profile-default-cover" />
         )}
-        <div className="absolute inset-0 kv-profile-cover-fade" />
-        {isMe && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
+        <div className="mx-hero-fade" aria-hidden="true" />
+        {isMe && editing && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
         {profile.profile_song && <ProfileSongPlayer key={profile.profile_song.url} song={profile.profile_song} />}
       </div>
 
-      <div className="kv-profile-intro relative z-10">
-        <div className="kv-profile-identity">
-          <div className="relative shrink-0">
-            {profile.avatar_url ? (
-              <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="kv-profile-avatar object-cover" />
-            ) : (
-              <div data-testid="profile-avatar" className="kv-profile-avatar kv-avatar-fallback flex items-center justify-center">{profile.username[0].toUpperCase()}</div>
-            )}
-            <OnlineDot username={profile.username} size={20} className="-bottom-1 -right-1 ring-4 ring-[#08090C]" />
-            {isMe && editing && (
-              <>
-                <button data-testid="avatar-upload-btn" onClick={() => avatarRef.current?.click()} disabled={uploadingAvatar} className="absolute inset-0 rounded-2xl bg-black/70 flex items-center justify-center text-white hover:bg-black/85 transition-colors">
-                  {uploadingAvatar ? <Loader2 size={22} className="animate-spin" /> : <Camera size={22} />}
-                </button>
-                <input ref={avatarRef} type="file" accept="image/*" className="hidden" data-testid="avatar-file-input" onChange={(e) => uploadAvatar(e.target.files[0])} />
-              </>
-            )}
-          </div>
-
-          <div className="flex-1 w-full pb-1">
-            {editing ? (
-              <div className="space-y-2 max-w-md">
-                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" placeholder="Display name" className="w-full bg-[#161922] border border-white/10 text-white text-2xl font-heading px-3 py-1.5 focus:outline-none focus:border-[#0066FF] rounded-xl" />
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#0066FF] font-mono text-sm">@</span>
-                  <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" className="w-full bg-[#161922] border border-white/10 text-white font-mono text-sm pl-7 pr-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl" />
-                </div>
-              </div>
-            ) : (
-              <>
-                <h1 data-testid="profile-name" className="kv-profile-name">{profile.display_name}<VerifiedBadge show={profile.verified} size={26} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={24} testId="profile-donor-badge" /></h1>
-                <p className="kv-profile-handle mt-1.5">@{profile.username}<ActiveText username={profile.username} /></p>
-              </>
-            )}
-            {editing ? (
-              <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" className="mt-2 w-full max-w-md bg-[#161922] border border-white/10 text-white text-sm px-3 py-2 focus:outline-none focus:border-[#0066FF] rounded-xl resize-none" />
-            ) : profile.bio ? (
-              <p className="text-[#9CA3AF] text-sm mt-3 max-w-md leading-relaxed">{profile.bio}</p>
-            ) : null}
-            <div className="kv-profile-stats">
-              <span className="text-white font-semibold">{profile.media_count ?? "—"} <span className="text-[#6B7280] font-normal">Uploads</span></span>
-              <button data-testid="followers-btn" onClick={() => setConnKind("followers")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.followers} <span className="text-[#6B7280] font-normal">Followers</span></button>
-              <button data-testid="following-btn" onClick={() => setConnKind("following")} className="text-white font-semibold hover:text-[var(--kv-link)] transition-colors">{profile.following} <span className="text-[#6B7280] font-normal">Following</span></button>
-              <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
+      <div className="mx-profile-head">
+        <div className="mx-avatar-wrap">
+          {profile.avatar_url ? (
+            <img data-testid="profile-avatar" src={avatarSrc(profile.avatar_url)} alt={profile.username} className="mx-avatar" />
+          ) : (
+            <div data-testid="profile-avatar" className="mx-avatar kv-avatar-fallback flex items-center justify-center">{profile.username[0].toUpperCase()}</div>
+          )}
+          {!isMe && <OnlineDot username={profile.username} size={14} className="bottom-1 right-1 ring-2 ring-[#02060F]" />}
+          {isMe && (
+            <>
+              <button type="button" data-testid="avatar-upload-btn" aria-label="Change profile photo" onClick={() => avatarRef.current?.click()} disabled={uploadingAvatar} className="mx-avatar-camera">
+                {uploadingAvatar ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
+              </button>
+              <input ref={avatarRef} type="file" accept="image/*" className="hidden" data-testid="avatar-file-input" onChange={(e) => uploadAvatar(e.target.files[0])} />
+            </>
+          )}
+        </div>
+        <div className="mx-name-row">
+          {editing ? (
+            <div className="mx-edit-fields">
+              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} data-testid="edit-displayname" placeholder="Display name" aria-label="Display name" className="mx-input" />
+              <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" aria-label="Username" className="mx-input" />
             </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pb-1">
+          ) : (
+            <h1 data-testid="profile-name" className="mx-name"><span className="truncate">{profile.display_name}</span><VerifiedBadge show={profile.verified} size={18} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={16} testId="profile-donor-badge" /></h1>
+          )}
+          <div className="mx-actions">
             {isMe ? (
               editing ? (
                 <>
-                  <button data-testid="save-profile-btn" onClick={saveProfile} disabled={saving} className="flex items-center gap-2 bg-[#0066FF] text-white font-semibold text-sm px-5 py-2.5 rounded-lg hover:bg-[#0055CC] transition-colors disabled:opacity-50">{saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Save</button>
-                  <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white transition-colors"><X size={15} /></button>
+                  <button data-testid="save-profile-btn" onClick={saveProfile} disabled={saving} className="mx-btn mx-btn-primary disabled:opacity-50">{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Save</button>
+                  <button data-testid="cancel-profile-btn" onClick={() => { setEditing(false); setDisplayName(profile.display_name); setUname(profile.username); setBio(profile.bio || ""); }} aria-label="Cancel editing" className="mx-btn mx-btn-icon"><X size={15} /></button>
                 </>
               ) : (
                 <>
-                  <button data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-5 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><Pencil size={14} /> Edit</button>
-                  <Link to="/settings" data-testid="profile-settings-link" className="flex items-center gap-2 border border-white/10 text-white font-semibold text-sm px-4 py-2.5 rounded-lg hover:border-[#0066FF] transition-colors"><SettingsIcon size={14} /> Settings</Link>
-                  <Link to="/import" data-testid="profile-import-link" className="flex items-center gap-2 border border-[#0066FF]/40 text-[#93c5fd] font-semibold text-sm px-4 py-2.5 rounded-lg hover:bg-[#0066FF]/10 hover:border-[#0066FF] transition-colors"><Download size={14} /> Import</Link>
-                  {!profile.verified && <VerificationRequest />}
-                  <ProfilePrivacy user={user} setUser={setUser} />
-                  <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
-                  {(user.role === "admin" || user.role === "moderator") && (
-                    <Link to="/admin" data-testid="profile-admin-link" className="flex items-center gap-2 border border-white/10 text-[#9CA3AF] font-semibold text-sm px-4 py-2.5 rounded-lg hover:text-white hover:border-[#0066FF] transition-colors"><Shield size={14} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
-                  )}
+                  <button type="button" data-testid="edit-profile-btn" onClick={() => setEditing(true)} className="mx-btn"><Pencil size={13} /> Edit Profile</button>
+                  <Link to="/settings" data-testid="profile-settings-link" aria-label="Settings" className="mx-btn mx-btn-icon"><SettingsIcon size={16} /></Link>
                 </>
               )
             ) : user ? (
-              <div className="flex items-center gap-2">
-                <button data-testid="follow-btn" onClick={follow} className={`flex items-center gap-2 font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors border ${profile.is_following ? "border-white/10 text-white hover:border-[#0066FF]" : "bg-[#0066FF] border-[#0066FF] text-white hover:bg-[#0055CC]"}`}>
-                  {profile.is_following ? <><UserCheck size={15} /> Following</> : <><UserPlus size={15} /> Follow</>}
+              <>
+                <button type="button" data-testid="follow-btn" onClick={follow} className={"mx-btn" + (profile.is_following ? "" : " mx-btn-primary")}>
+                  {profile.is_following ? <><UserCheck size={13} /> Following</> : <><UserPlus size={13} /> Follow</>}
                 </button>
-                <button data-testid="message-btn" onClick={message} disabled={opening} className="flex items-center gap-2 font-semibold text-sm px-5 py-2.5 rounded-lg border border-white/10 text-white hover:border-[#0066FF] transition-colors disabled:opacity-50">
-                  {opening ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={15} />} Message
+                <button type="button" data-testid="message-btn" onClick={message} disabled={opening} aria-label="Message" className="mx-btn mx-btn-icon disabled:opacity-50">
+                  {opening ? <Loader2 size={15} className="animate-spin" /> : <MessageCircle size={16} />}
                 </button>
-              </div>
+              </>
             ) : null}
           </div>
         </div>
+        <p className="mx-since">
+          {!isMe && <span className="mx-handle">@{profile.username}<ActiveText username={profile.username} /></span>}
+          {isMe && <span className="sr-only">@{profile.username}</span>}
+          {profile.created_at && <span data-testid="profile-member-since">Member since {new Date(profile.created_at).toLocaleDateString([], { month: "short", year: "numeric" })}</span>}
+          {profile.donor_tier ? <span className="mx-premium"><Crown size={11} aria-hidden="true" /> Supporter</span> : null}
+        </p>
+        {editing && <textarea value={bio} onChange={(e) => setBio(e.target.value)} data-testid="edit-bio" rows={2} placeholder="Bio" aria-label="Bio" className="mx-input mx-bio-input" />}
+        {!isMe && !editing && profile.bio ? <p className="mx-bio">{profile.bio}</p> : null}
       </div>
+
+      <div className="mx-stats" style={{ "--cols": stats.length }} data-testid="profile-stats">
+        {stats.map((st) => (
+          <button key={st.label} type="button" className="mx-stat" onClick={st.onClick} data-testid={st.testId}>
+            <st.icon size={19} aria-hidden="true" />
+            <strong>{typeof st.value === "number" ? st.value.toLocaleString() : st.value}</strong>
+            <span>{st.label}</span>
+          </button>
+        ))}
+      </div>
+      <ConnectionsModal userId={profile.id} kind={connKind} onClose={() => setConnKind(null)} />
 
       {postsStatus === "restricted" ? (
         <div className="kv-profile-gallery">
@@ -310,13 +340,61 @@ function ProfileContent({ username, user, setUser }) {
             {!user && <Link to="/login" className="underline">Sign in</Link>}
           </p>
         </div>
+      ) : tab === "menu" && isMe ? (
+        <div className="mx-menu-view">
+          <section className="mx-about" aria-labelledby="profile-about-title">
+            <UserRound size={20} aria-hidden="true" className="mx-about-icon" />
+            <div className="min-w-0 flex-1">
+              <h2 id="profile-about-title">About Me</h2>
+              <p>{profile.bio || "Add a short bio so members know you."}</p>
+            </div>
+            {!editing && <button type="button" className="mx-btn" onClick={() => setEditing(true)} data-testid="about-edit-btn"><Pencil size={12} /> Edit</button>}
+          </section>
+          <nav className="mx-menu" aria-label="Your profile">
+            {menu.map((it) => (
+              <div key={it.key}>
+                <button type="button" className="mx-menu-row" onClick={it.go} data-testid={"profile-menu-" + it.key} aria-expanded={it.expanded}>
+                  <it.icon size={19} aria-hidden="true" />
+                  <span className="mx-menu-label">{it.label}</span>
+                  {it.count != null && <span className="mx-menu-count">{it.count}</span>}
+                  <ChevronRight size={16} aria-hidden="true" className="mx-menu-chev" />
+                </button>
+                {it.key === "blocks" && showBlocks && (
+                  <div className="mx-blocks" data-testid="profile-block-list">
+                    {mine.blocks && mine.blocks.length ? mine.blocks.map((b) => (
+                      <Link key={b.id} to={"/u/" + b.username} className="mx-block-row">@{b.username}</Link>
+                    )) : <p>{mine.blocks ? "You haven’t blocked anyone." : "Block list unavailable right now."}</p>}
+                  </div>
+                )}
+              </div>
+            ))}
+            <Link to="/settings" className="mx-menu-row" data-testid="profile-menu-settings">
+              <SettingsIcon size={19} aria-hidden="true" />
+              <span className="mx-menu-label">Account &amp; Settings</span>
+              <ChevronRight size={16} aria-hidden="true" className="mx-menu-chev" />
+            </Link>
+          </nav>
+          {!editing && (
+            <div className="nv-profile-secondary mx-secondary" data-testid="profile-secondary-actions">
+              <div className="nv-pill-row" role="group" aria-label="Profile shortcuts">
+                <Link to="/import" data-testid="profile-import-link" className="nv-pill"><Download size={15} /> Import</Link>
+                {(user.role === "admin" || user.role === "moderator") && (
+                  <Link to="/admin" data-testid="profile-admin-link" className="nv-pill"><Shield size={15} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
+                )}
+                <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
+                {!profile.verified && <VerificationRequest />}
+              </div>
+              <ProfilePrivacy user={user} setUser={setUser} />
+            </div>
+          )}
+        </div>
       ) : (
       <div className="kv-profile-gallery">
-        <div className="kv-profile-tabs" data-testid="profile-tabs" role="tablist">
-          {[["posts", "Posts", Grid3x3], ["reblogs", "Reblogs", Repeat2], ["tagged", "Tagged", UserSquare], ["archive", "Archive", Archive], ...(isMe ? [["bookmarks", "Bookmarks", Bookmark], ["history", "History", Archive], ["collections", "Collections", Bookmark], ["achievements", "Achievements", Grid3x3], ["recap", "Recap", Archive], ["preferences", "Settings", Grid3x3]] : [])].map(([k, label, Ic]) => (
+        <div className="kv-profile-tabs mx-tabs" data-testid="profile-tabs" role="tablist">
+          {tabs.map(([k, label, Ic]) => (
             <button key={k} role="tab" aria-selected={tab === k} data-testid={`profile-tab-${k}`} onClick={() => (k === "archive" ? nav(`/archive?user=${profile.username}`) : setTab(k))}
-              className={`flex-1 sm:flex-none sm:px-4 min-w-0 flex items-center justify-center gap-1.5 sm:gap-2 pb-3 -mb-px border-b-2 text-[12px] sm:text-sm font-semibold transition-colors ${tab === k ? "border-[#0066FF] text-white" : "border-transparent text-[#8A8D91] hover:text-white"}`}>
-              <Ic size={16} className="hidden sm:block shrink-0" /> <span className="truncate">{label}</span>
+              className={tab === k ? "is-active" : ""}>
+              <Ic size={15} className="shrink-0" aria-hidden="true" /> <span>{label}</span>
             </button>
           ))}
         </div>

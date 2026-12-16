@@ -1066,6 +1066,9 @@ def prepare(mongo_only=False):
         "frontend/src/components/community.css",
         "frontend/src/lib/useFitHeight.js",
         "frontend/src/components/editorial-leather.webp",
+        # Neon Vault redesign (Dec 16 2026): shared UI primitives and the design layer Layout.jsx imports.
+        "frontend/src/components/kv-ui.jsx",
+        "frontend/src/components/neon-vault.css",
         "frontend/src/components/Layout.jsx",
         "frontend/src/components/MediaCard.jsx",
         "frontend/src/components/PostCard.jsx",

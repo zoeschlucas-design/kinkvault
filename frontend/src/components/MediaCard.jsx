@@ -21,8 +21,8 @@ function MediaCard({ item }) {
           <div className="kv-topper" data-testid={`card-topper-${item.id}`} />
           <div data-testid={`card-vignette-${item.id}`} className="kv-gallery-vignette" />
           {item.asset_count > 1 ? (
-            <span className="kv-gallery-badge" data-testid={`set-badge-${item.id}`}><Layers size={13} /> {item.asset_count}</span>
-          ) : video ? <span className="kv-gallery-badge"><Play size={13} fill="currentColor" /> Video</span> : null}
+            <span className="kv-gallery-badge" data-testid={`set-badge-${item.id}`}><Layers size={13} aria-hidden="true" /> {item.asset_count}<span className="sr-only"> items</span></span>
+          ) : video ? <span className="kv-gallery-badge"><Play size={13} fill="currentColor" aria-hidden="true" /> <span className="kv-badge-text">Video</span></span> : null}
           {item.is_private && <span className="kv-gallery-draft" data-testid={`draft-badge-${item.id}`}><Lock size={12} /> Draft</span>}
         </div>
         <div className="kv-gallery-caption">

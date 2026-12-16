@@ -10,6 +10,7 @@ import { PushPrompt, PushToggle } from "./PushControls";
 import { ActivityToggle } from "./ActivityStatus";
 import InstallPrompt from "./InstallPrompt";
 import "./community.css";
+import "./neon-vault.css";
 import {
   Archive as ArchiveIcon, Home, Compass, MessageCircle, Flame, User, Shield, LogOut,
   Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck, Film,
@@ -420,6 +421,7 @@ export default function Layout({ children }) {
 function CommunityLayout({ children, user, personal = {}, allowMinimal = false }) {
   useKeyboardNavGuard();
   const [unread, setUnread] = useState(0);
+  const mockLoc = useLocation();
   useEffect(() => {
     if (!user) { setUnread(0); return; }
     let alive = true;
@@ -439,8 +441,10 @@ function CommunityLayout({ children, user, personal = {}, allowMinimal = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  const mockPath = mockLoc.pathname.replace(/\/+$/, "") || "/";
+  const mockPage = { "/explore": "explore", "/archive": "archive", "/chat": "chat", "/studios": "studios" }[mockPath] || (mockPath.startsWith("/u/") ? "profile" : undefined);
   return (
-    <div className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&allowMinimal&&personal.hideFeatured?" kv-personal-minimal":"")}>
+    <div data-mock={mockPage} className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&allowMinimal&&personal.hideFeatured?" kv-personal-minimal":"")}>
       <a href="#main-content" className="kv-skip">Skip to content</a>
       <AnnouncementBar />
       <SiteTheme />

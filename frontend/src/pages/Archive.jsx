@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { LayoutGrid, List, Search, ArrowDownUp, Loader2, BarChart3, X } from "lucide-react";
-import api from "../lib/api";
+import { LayoutGrid, List, Search, ArrowDownUp, Loader2, BarChart3, X, SlidersHorizontal, ChevronDown } from "lucide-react";
+import api, { mediaSrc } from "../lib/api";
 import { ArchiveTile, ArchiveRow, Timeline, MonthNav, MONTHS } from "../components/ArchiveParts";
+import { Pill, PillRow } from "../components/kv-ui";
+import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 const PAGE = 60;
 const monthKey = (iso) => iso?.slice(0, 7);
@@ -21,6 +24,8 @@ export default function Archive() {
   const [more, setMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState(q);
+  const [showScope, setShowScope] = useState(false);
+  const { user: me } = useAuth();
   const sentinel = useRef(null);
   const req = useRef(0);
 
@@ -64,55 +69,73 @@ export default function Archive() {
     if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, list: [] });
     groups[groups.length - 1].list.push(it);
   });
-  const periodLabel = y ? `${m ? MONTHS[m - 1] + " " : ""}${y}` : "All time";
+  const periodLabel = y ? `${m ? MONTHS[m - 1] + " " : ""}${y}` : "All Time";
   const periodCount = y ? months.filter((x) => x.year === y && (!m || x.month === m)).reduce((a, x) => a + x.count, 0) : months.reduce((a, x) => a + x.count, 0);
-  const tbtn = (on) => `p-2 rounded-lg border transition-colors ${on ? "border-[rgb(var(--kv-glow)/0.6)] text-white bg-[rgb(var(--kv-glow)/0.12)]" : "border-white/10 text-[#A1A1AA] hover:text-white"}`;
+  const heroItem = items.find((it) => it.thumb_url || (it.media_type === "image" && it.url));
+  const heroSrc = heroItem ? mediaSrc(heroItem.thumb_url || heroItem.url) : null;
 
   return (
-    <div data-testid="archive-page" className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="aurora-archive-heading mb-6">
-        <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-[rgb(var(--kv-glow))]">{user ? `@${user}` : "KinkVault"} · Archive</p>
-        <h1 className="font-heading text-4xl sm:text-5xl text-white tracking-tight mt-1">{periodLabel}</h1>
-        <p data-testid="archive-period-count" className="font-mono text-xs text-[#71717A] mt-2">{periodCount} items
-          {user && <button data-testid="archive-all-users" onClick={() => patch({ user: "" })} className="ml-3 text-[rgb(var(--kv-glow))] hover:underline">View the entire site archive →</button>}
-        </p>
-      </div>
-
-      {months.length > 0 && <section className="aurora-archive-stats" aria-label="Archive statistics"><div><small>Total media</small><strong>{months.reduce((a,x)=>a+x.count,0).toLocaleString()}</strong></div><div><small>Active months</small><strong>{months.length}</strong></div><div><small>Selected period</small><strong>{periodCount.toLocaleString()}</strong></div></section>}
-      <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 mb-5 py-2 aurora-archive-toolbar">
-        <div className="relative flex-1 min-w-[180px]">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#52525B]" />
-          <input data-testid="archive-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${periodLabel.toLowerCase()}…`}
-            className="w-full bg-[#111] border border-white/10 rounded-lg pl-9 pr-8 py-2 text-sm text-white focus:outline-none focus:border-[rgb(var(--kv-glow)/0.6)]" />
-          {search && <button data-testid="archive-search-clear" onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-white"><X size={14} /></button>}
+    <div data-testid="archive-page" className="mx-archive max-w-7xl mx-auto sm:px-6">
+      <header className="mx-hero mx-archive-hero">
+        {heroSrc && <img src={heroSrc} alt="" aria-hidden="true" className="mx-hero-img" decoding="async" fetchPriority="high" />}
+        <div className="mx-hero-fade" aria-hidden="true" />
+        <div className="mx-hero-copy aurora-archive-heading">
+          <nav aria-label="Breadcrumb" className="mx-crumbs">
+            <Link to={user ? `/u/${user}` : "/"}>{user ? `@${user}` : "KinkVault"}</Link><span aria-hidden="true">›</span><span>Archive</span>
+          </nav>
+          <h1 className="mx-title">{periodLabel}</h1>
+          <p className="mx-sub" data-testid="archive-period-count">{periodCount.toLocaleString()} items</p>
         </div>
-        <button data-testid="archive-sort-toggle" onClick={() => patch({ sort: sort === "asc" ? "" : "asc" })} className={`${tbtn(false)} flex items-center gap-1.5 text-xs`}>
-          <ArrowDownUp size={14} /> {sort === "asc" ? "Oldest first" : "Newest first"}
+      </header>
+      <div className="mx-archive-toolbar aurora-archive-toolbar">
+        <label className="mx-search">
+          <Search size={15} aria-hidden="true" />
+          <input data-testid="archive-search" type="search" aria-label={`Search ${periodLabel.toLowerCase()}`} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${periodLabel.toLowerCase()}…`} />
+          {search && <button type="button" data-testid="archive-search-clear" aria-label="Clear search" onClick={() => setSearch("")}><X size={14} /></button>}
+        </label>
+        <button type="button" data-testid="archive-sort-toggle" onClick={() => patch({ sort: sort === "asc" ? "" : "asc" })} className="mx-sort">
+          <ArrowDownUp size={13} aria-hidden="true" /> <span>{sort === "asc" ? "Oldest First" : "Newest First"}</span> <ChevronDown size={13} aria-hidden="true" />
         </button>
-        <button data-testid="archive-timeline-toggle" onClick={() => setShowTl((v) => !v)} className={tbtn(showTl)} title="Timeline"><BarChart3 size={16} /></button>
-        <button data-testid="archive-view-grid" onClick={() => setView("grid")} className={tbtn(view === "grid")} title="Grid view"><LayoutGrid size={16} /></button>
-        <button data-testid="archive-view-list" onClick={() => setView("list")} className={tbtn(view === "list")} title="List view"><List size={16} /></button>
+        <button type="button" data-testid="archive-timeline-toggle" onClick={() => setShowTl((v) => !v)} className={"mx-sq" + (showTl ? " is-active" : "")} aria-label="Show archive growth" aria-pressed={showTl}><BarChart3 size={16} /></button>
+        <button type="button" data-testid="archive-view-grid" onClick={() => setView(view === "grid" ? "list" : "grid")} className="mx-sq" aria-label={view === "grid" ? "Switch to list view" : "Switch to grid view"}>{view === "grid" ? <LayoutGrid size={16} /> : <List size={16} />}</button>
       </div>
 
-      <div className="lg:hidden flex gap-2 overflow-x-auto pb-3 mb-3" data-testid="archive-month-chips">
-        <button onClick={() => pick(null, null)} className={`shrink-0 px-3 py-1.5 rounded-full text-xs border ${!y ? "border-[rgb(var(--kv-glow)/0.6)] text-white" : "border-white/10 text-[#A1A1AA]"}`}>All</button>
-        {months.map((x) => (
-          <button key={`${x.year}-${x.month}`} onClick={() => pick(x.year, x.month)} className={`shrink-0 px-3 py-1.5 rounded-full text-xs border ${y === x.year && m === x.month ? "border-[rgb(var(--kv-glow)/0.6)] text-white" : "border-white/10 text-[#A1A1AA]"}`}>
-            {MONTHS[x.month - 1].slice(0, 3)} {x.year} · {x.count}
-          </button>
-        ))}
+      <div className="mx-chip-row">
+        <button type="button" className={"mx-sq mx-sq-sm" + (showScope || user ? " is-active" : "")} aria-label="Archive scope" aria-expanded={showScope} onClick={() => setShowScope((v) => !v)} data-testid="archive-scope-toggle"><SlidersHorizontal size={14} /></button>
+        <PillRow label="Archive months" className="mx-chips" data-testid="archive-month-chips">
+          <Pill active={!y} onClick={() => pick(null, null)}>All</Pill>
+          {months.map((x) => (
+            <Pill key={`${x.year}-${x.month}`} active={y === x.year && m === x.month} onClick={() => pick(x.year, x.month)}>
+              {MONTHS[x.month - 1].slice(0, 3)} {x.year} · {x.count.toLocaleString()}
+            </Pill>
+          ))}
+        </PillRow>
       </div>
+      {showScope && (
+        <div className="mx-scope" role="group" aria-label="Archive scope">
+          <button type="button" aria-pressed={!user} className={"nv-pill" + (!user ? " is-active" : "")} onClick={() => patch({ user: "" })} data-testid="archive-all-users">Entire site</button>
+          {me?.username && <button type="button" aria-pressed={user === me.username} className={"nv-pill" + (user === me.username ? " is-active" : "")} onClick={() => patch({ user: me.username })} data-testid="archive-my-uploads">My uploads</button>}
+        </div>
+      )}
 
       <div className="flex gap-8">
         <aside className="hidden lg:block w-56 shrink-0"><div className="sticky top-32 max-h-[calc(100vh-9rem)] overflow-y-auto pr-1"><MonthNav months={months} sel={{ y, m }} onPick={pick} /></div></aside>
         <div className="flex-1 min-w-0">
-          {showTl && <Timeline months={months} sel={{ y, m }} onPick={pick} />}
-          {groups.map((g) => (
-            <section key={g.k} className="mb-8" data-testid={`archive-group-${g.k}`}>
-              <h2 className="font-heading text-base md:text-lg text-white mb-3 flex items-baseline gap-3">
-                {MONTHS[Number(g.k.slice(5, 7)) - 1]} {g.k.slice(0, 4)}
-                <span className="font-mono text-[10px] text-[#52525B]">{months.find((x) => `${x.year}-${String(x.month).padStart(2, "0")}` === g.k)?.count ?? ""} items</span>
-              </h2>
+          {showTl && <Timeline months={months} sel={{ y, m }} onPick={pick} selectedCount={periodCount} />}
+          {groups.map((g, gi) => (
+            <section key={g.k} className="mx-month" data-testid={`archive-group-${g.k}`}>
+              <div className="mx-month-head">
+                <h2 className="nv-month-title">
+                  {MONTHS[Number(g.k.slice(5, 7)) - 1]} {g.k.slice(0, 4)}
+                  <span>{(months.find((x) => `${x.year}-${String(x.month).padStart(2, "0")}` === g.k)?.count ?? 0).toLocaleString()} items</span>
+                </h2>
+                {gi === 0 && (
+                  <div className="mx-seg" role="group" aria-label="Layout">
+                    <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")} data-testid="archive-seg-grid"><LayoutGrid size={15} /></button>
+                    <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")} data-testid="archive-view-list"><List size={15} /></button>
+                  </div>
+                )}
+              </div>
               {view === "grid" ? (
                 <div className="aurora-archive-grid">{g.list.map((it) => <ArchiveTile key={it.id} m={it} />)}</div>
               ) : (

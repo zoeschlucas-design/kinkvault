@@ -311,7 +311,7 @@ function MediaDetailView({ id, user }) {
             <div className="flex items-start justify-between gap-3 mb-3 min-w-0">
               <h1 data-testid="detail-title" className="font-heading text-2xl sm:text-4xl tracking-tight text-white leading-tight min-w-0 break-words [overflow-wrap:anywhere]">{media.title}</h1>
               {canEdit && (
-                <button data-testid="edit-media-btn" onClick={startEdit} className="shrink-0 text-[#52525B] hover:text-[#0066FF] transition-colors p-1.5 border border-[#1C1C1F] hover:border-[#0066FF]"><Pencil size={15} /></button>
+                <button type="button" data-testid="edit-media-btn" aria-label="Edit post details" onClick={startEdit} className="nv-icon-btn shrink-0"><Pencil size={16} /></button>
               )}
             </div>
           )}
@@ -388,7 +388,7 @@ function MediaDetailView({ id, user }) {
               </button>
             )}
             {canEdit && (
-              <button data-testid="delete-btn" onClick={del} className={`${media.is_private ? "" : "ml-auto "}text-[#52525B] hover:text-[#FF2A5F] transition-colors p-2`}><Trash2 size={16} /></button>
+              <button type="button" data-testid="delete-btn" aria-label="Delete post" onClick={del} className={`${media.is_private ? "" : "ml-auto "}nv-icon-btn hover:text-[#FF7B97] hover:border-[#FF7B97]`}><Trash2 size={16} /></button>
             )}
             {!canEdit && <span className="ml-auto"><PostMenu item={media} testid="media-menu" /></span>}
           </div>
