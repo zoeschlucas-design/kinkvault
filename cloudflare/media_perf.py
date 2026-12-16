@@ -11,8 +11,8 @@ background tasks, generate_and_store_thumb -> pick_video_poster_bytes) resolve a
    thumb_status="failed" and the job item becomes permanent.
 4. Large videos: remote signed-URL reads use bounded probes and fail fast; a per-job
    deadline (KV_MEDIA_JOB_TIMEOUT) caps every FFmpeg run inside upload processing.
-5. AI: skip the vision call for items whose metadata is already complete or locked,
-   unless the call is forced (refresh, archive, retag, forced backfill).
+5. (Removed Dec 16 6:38 AM CT: no AI skip; every path runs AI as before.)
+   Bulk Process Archive also retires an abandoned earlier archive run that blocked new runs.
 """
 
 RUNTIME = r'''
@@ -287,60 +287,6 @@ def _thumb_worker(m):
     return KV_THUMB_FAILED_REASON
 
 
-def _kv_ai_skip_reason(doc):
-    """Why an automatic vision call is unnecessary for this record, or None."""
-    title = doc.get("title", "")
-    generic = _is_generic_title(title) or is_raw_filename_title(title)
-    analyzed = doc.get("ai_analyzed") is True and doc.get("ai_metadata_status") in (None, "complete")
-    has_tags = bool(doc.get("ai_tags") or doc.get("tags"))
-    if analyzed and has_tags and not generic:
-        return "complete"
-    if doc.get("title_locked") is True and doc.get("studio_locked") is True and analyzed and has_tags:
-        return "locked"
-    return None
-
-
-_kv_mp_analyze_orig = analyze_media_ai
-
-
-def analyze_media_ai(media_id: str, storage_path: str, media_type: str, ext: str, raise_errors: bool = False,
-                     refresh_metadata: bool = False, archive: bool = False, force: bool = False):
-    if not (force or refresh_metadata or archive or getattr(_kv_mp_local, "force_ai", False)):
-        try:
-            doc = sync_db().media.find_one(
-                {"_id": ObjectId(media_id), "storage_path": storage_path, "is_deleted": {"$ne": True}},
-                {"title": 1, "ai_analyzed": 1, "ai_metadata_status": 1, "ai_tags": 1, "tags": 1,
-                 "title_locked": 1, "studio_locked": 1})
-        except PyMongoError:
-            doc = None
-        reason = _kv_ai_skip_reason(doc) if doc else None
-        if reason:
-            logger.info("Vision call skipped for %s: metadata %s", media_id, reason)
-            return True
-    return _kv_mp_analyze_orig(media_id, storage_path, media_type, ext, raise_errors=raise_errors,
-                               refresh_metadata=refresh_metadata, archive=archive)
-
-
-_kv_mp_retag_orig = _ai_retag_worker
-
-
-def _ai_retag_worker(m, refresh_metadata=False):
-    """Retag is an explicit re-run: never skipped as already complete."""
-    _kv_mp_local.force_ai = True
-    try:
-        return _kv_mp_retag_orig(m, refresh_metadata=refresh_metadata)
-    finally:
-        _kv_mp_local.force_ai = False
-
-
-def _ai_force_worker(m):
-    """Forced AI backfill: re-run even when metadata is already complete."""
-    _kv_mp_local.force_ai = True
-    try:
-        return _ai_worker(m)
-    finally:
-        _kv_mp_local.force_ai = False
-
 # --- Upload MP4 skip, forced single-item AI, and thread sharing (Dec 16 2026) ---
 KV_BROWSER_VIDEO = {"h264": ({"yuv420p", "yuvj420p"},
                              {"baseline", "constrained baseline", "main", "high"})}
@@ -455,21 +401,6 @@ def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
     return _kv_mp_compress_video_orig(media_id, user_id, storage_path, ext)
 
 
-def _ai_data_config_worker(m):
-    """Single-item AI Data Config: the thumbnail job, then a forced AI re-run."""
-    return _ai_force_worker(m)
-
-
-_kv_mp_single_config_orig = _queue_single_data_config
-
-
-def _queue_single_data_config(media_id):
-    _queue_media_selection("thumbnails", _thumb_worker,
-        {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}, 1, 1, 0)
-    _queue_media_selection("media-analysis", _ai_data_config_worker,
-        {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}, 1, 1, 0)
-
-
 def _kv_thread_budget():
     """Threads per FFmpeg encode so two parallel runs share the container's CPUs."""
     cpus = os.cpu_count() or 1
@@ -494,18 +425,47 @@ def _run_ffmpeg(*args, **kwargs):
         kwargs["args"] = _kv_add_threads(kwargs["args"])
     return _kv_mp_run_ffmpeg_threads_prev(*args, **kwargs)
 
+KV_ARCHIVE_ABANDONED_SECONDS = 15 * 60
+
+
+def _kv_archive_job_abandoned(job, now=None):
+    """A running archive job whose heartbeat stopped long ago (dead executor claim)."""
+    if not job or job.get("status") not in ("running", "retrying"):
+        return False
+    now = now or datetime.now(timezone.utc)
+    beat = job.get("updated_at")
+    if isinstance(beat, str):
+        try:
+            beat = datetime.fromisoformat(beat)
+        except ValueError:
+            beat = None
+    if not isinstance(beat, datetime):
+        return False
+    if beat.tzinfo is None:
+        beat = beat.replace(tzinfo=timezone.utc)
+    return (now - beat).total_seconds() > KV_ARCHIVE_ABANDONED_SECONDS
+
+
+
 '''
 
 PATCHES = (
-    ('            analyze_media_ai(media_id, sp, mt, ext)\n',
-     '            analyze_media_ai(media_id, sp, mt, ext, force=True)\n',
-     "single-item AI Data Config forces a re-run"),
+    ('    previous = await db.backfill_jobs.find_one({"kind": "archive-processing"},\n'
+     '        {"job_id": 1, "status": 1}, sort=[("created_at", -1), ("_id", -1)])\n',
+     '    previous = await db.backfill_jobs.find_one({"kind": "archive-processing"},\n'
+     '        sort=[("created_at", -1), ("_id", -1)])\n'
+     '    if _kv_archive_job_abandoned(previous):\n'
+     '        kv_now = datetime.now(timezone.utc)\n'
+     '        await db.backfill_jobs.update_one(\n'
+     '            {"job_id": previous["job_id"], "status": previous["status"], "updated_at": previous.get("updated_at")},\n'
+     '            {"$set": {"status": "stopped", "interrupted": True, "interrupted_at": kv_now,\n'
+     '                      "paused_reason": "abandoned_claim", "retry_pending": 0, "updated_at": kv_now},\n'
+     '             "$unset": {"execution_claim": "", "execution_started_at": "", "dispatch_state": ""}})\n'
+     '        previous = {**previous, "status": "stopped"}\n',
+     "bulk Process Archive retires an abandoned earlier run"),
     ('    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}\n',
      '    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}, "thumb_status": {"$ne": "failed"}}\n',
      "thumbnail backfill skips failed items"),
-    ('target=_fetch_and_backfill, args=(job_id, q, _ai_worker, limit,',
-     'target=_fetch_and_backfill, args=(job_id, q, (_ai_force_worker if force else _ai_worker), limit,',
-     "forced AI backfill bypasses the complete-metadata skip"),
     ('        "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path")),\n',
      '        "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path") and m.get("thumb_status") != "failed"),\n'
      '        "thumb_status": m.get("thumb_status"),\n',
