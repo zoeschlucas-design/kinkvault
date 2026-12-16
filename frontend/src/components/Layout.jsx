@@ -11,8 +11,8 @@ import { ActivityToggle } from "./ActivityStatus";
 import InstallPrompt from "./InstallPrompt";
 import "./community.css";
 import {
-  Archive as ArchiveIcon, Home, Compass, PlusSquare, MessageCircle, Flame, User, Shield, LogOut,
-  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Hash, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck, Film,
+  Archive as ArchiveIcon, Home, Compass, MessageCircle, Flame, User, Shield, LogOut,
+  Link2, Cloud, HardDrive, Users, Upload as UploadIcon, Menu, Search, UserPlus, Bookmark, MailWarning, X, Wand2, BookOpen, Sparkles, Network, Heart, ShieldCheck, Film,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -379,7 +379,7 @@ function Header({ unread }) {
 }
 
 function VerifyBanner() {
-  const { user, refresh } = useAuth();
+  const { user } = useAuth();
   const [dismissed, setDismissed] = useState(false);
   const [sending, setSending] = useState(false);
   if (!user || user.email_verified || dismissed) return null;
@@ -435,6 +435,8 @@ function CommunityLayout({ children, user, personal = {}, allowMinimal = false }
     const t = setInterval(poll, 45000);
     document.addEventListener("visibilitychange", poll);
     return () => { alive = false; controller.abort(); clearInterval(t); document.removeEventListener("visibilitychange", poll); };
+    // Restart polling only when the signed-in account changes, not on every user object refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
   return (

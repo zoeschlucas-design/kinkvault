@@ -75,7 +75,10 @@ class Backends:
         after = self.get(doc)
         self.assertEqual(after["studio_watermark"], "Manual Studio")
         self.assertEqual(after["studio_key"], "manualstudio")
-        self.assertTrue(after["title"].startswith("Manual Studio:"))
+        # Filename-only studio titles (Dec 13 owner rule): the studio stays metadata and a tag,
+        # and the unlocked title is not prefixed with the studio name.
+        self.assertEqual(after["title"], "Training Session")
+        self.assertFalse(after["title"].startswith("Manual Studio:"))
         self.assertIn("manual studio", after["tags"])
         self.assertIn("studio", skipped)
         self.assertNotIn("FratX", after["description"])

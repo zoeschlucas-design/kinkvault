@@ -173,8 +173,13 @@ def upgrade_block(block):
         '    except Exception:\n        logger.exception("file_hash index creation failed")\n')
     block = _sub(block, '    job_oid = ObjectId(job_id)\n',
         '    job_oid = ObjectId(job_id)\n'
-        '    job = sync.import_jobs.find_one({"_id": job_oid, "status": "running"}, {"remote_run": 1})\n'
+        '    job = sync.import_jobs.find_one({"_id": job_oid, "status": {"$in": ["running", "cancelling"]}}, {"remote_run": 1, "status": 1})\n'
         '    if not job:\n'
+        '        return\n'
+        '    if job.get("status") == "cancelling":\n'
+        '        # Cancelled before this worker started: nothing is transferred, so close the cancellation now.\n'
+        '        sync.import_jobs.update_one({"_id": job_oid, "status": "cancelling", "remote_run": job.get("remote_run")},\n'
+        '            {"$set": {"status": "cancelled", "current_file": None, "updated_at": datetime.now(timezone.utc).isoformat()}})\n'
         '        return\n'
         '    run = {"_id": job_oid, "remote_run": job.get("remote_run")}\n')
     block = _sub(block, 'reset = {"status": "running", "cancel_requested": False, "failed": 0,',

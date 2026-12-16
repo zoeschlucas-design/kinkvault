@@ -657,6 +657,11 @@ async def native_startup():
         "        if database_backend == 'd1':\n            await run_in_threadpool(_refresh_legacy_embeddings)")
     replace_once(out / "backend/requirements-test.txt", "pymongo>=4,<5\n",
         "pymongo>=4,<5\nmotor>=3.7.1,<4\n")
+    # Security floors (Dec 16 2026): keep the container on patched releases.
+    replace_once(out / "backend/requirements-test.txt", "Pillow>=10,<13\n", "Pillow>=13.0.0,<14\n")
+    replace_once(out / "backend/requirements-test.txt", "fastapi>=0.110,<1\n", "fastapi>=0.110,<1\nstarlette>=1.3.1\n")
+    with (out / "backend/requirements-test.txt").open("a", encoding="utf-8") as fh:
+        fh.write("PyJWT>=2.15.0,<3\naiohttp>=3.14.5\nurllib3>=2.8.0\nrequests>=2.34.2\ncryptography>=50.0.0\n")
     replace_once(out / "worker.mjs", "KV_CLOUD_PREVIEW:'1',",
         "KV_CLOUD_PREVIEW:'1',KV_DISTRIBUTED_JOBS:env.KV_DISTRIBUTED_JOBS||'0',KV_JOB_QUERY_INDEXES:env.KV_JOB_QUERY_INDEXES||'0',KV_DATABASE_BACKEND:env.KV_DATABASE_BACKEND||'d1',MONGO_URL:env.MONGO_URL||'',DB_NAME:env.DB_NAME||'',")
 

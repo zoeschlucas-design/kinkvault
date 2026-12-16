@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Trash2, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, Tag, StopCircle, FileCode2, UploadCloud } from "lucide-react";
+import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, StopCircle, FileCode2, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 function fmtDur(s) {

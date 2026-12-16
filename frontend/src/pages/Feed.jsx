@@ -81,7 +81,7 @@ function FeedPosts({ following, beforePosts }) {
   const touchStart = useRef(null);
   const heroRef = useRef(null);
   const [heroVisible,setHeroVisible] = useState(false);
-  useEffect(()=>{const el=heroRef.current;if(!el)return;const observer=new IntersectionObserver(([entry])=>setHeroVisible(entry.isIntersecting),{threshold:0.15});observer.observe(el);return()=>observer.disconnect()},[items.length>0]);
+  const hasItems=items.length>0;useEffect(()=>{const el=heroRef.current;if(!el)return;const observer=new IntersectionObserver(([entry])=>setHeroVisible(entry.isIntersecting),{threshold:0.15});observer.observe(el);return()=>observer.disconnect()},[hasItems]);
   const picks = items.filter(p => !p.is_private && (p.thumb_url || (p.media_type !== "video" && p.url))).slice(0,8);
   const count = picks.length;
   const advance = direction => setFeatured(i => (i + direction + count) % Math.max(count,1));

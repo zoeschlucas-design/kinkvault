@@ -4,15 +4,14 @@ import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import {
   Trash2, Users, Film, ImageIcon, MessageCircle, Layers, Loader2, Shield, ShieldCheck,
-  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Type, Files, CheckSquare, Square, RefreshCw,
-  AlertTriangle, ExternalLink, Moon,
-  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, TrendingUp, BarChart3, Heart,
-  Download, FileText, BookOpen, X, Maximize2, ImagePlus, Megaphone,
+  Star, EyeOff, Eye, Lock, LockOpen, Search, UserX, UserCheck, Crown, Ban, Hammer, Sparkles, Files, CheckSquare, Square, RefreshCw,
+  AlertTriangle, ExternalLink,
+  Cpu, Server, HardDrive, Clock, Network, Activity, Archive, Check, Wand2, StopCircle, Pencil, BarChart3, Heart,
+  Download, BookOpen, X, Maximize2, ImagePlus, Megaphone,
   BadgeCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ThemeEditor } from "../components/ThemeEditor";
-import { Switch } from "../components/ui/switch";
 import { AdminNav } from "../components/AdminNav";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { AreaChart, Area, LineChart, Line, ResponsiveContainer, YAxis, Tooltip } from "recharts";
@@ -775,12 +774,6 @@ function BackfillProgress({ jobs, onStop }) {
       <p className="text-[#52525B] text-[11px] mt-3 leading-relaxed">You can leave this page — it keeps running on the server.</p>
     </div>
   );
-}
-
-function barColor(p) {
-  if (p >= 90) return "#ff3b5c";
-  if (p >= 70) return "#f0a020";
-  return "#6AA8FF";
 }
 
 function fmtUptime(s) {

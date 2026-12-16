@@ -6,7 +6,7 @@ import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
 import SmartCollections from "../components/SmartCollections";
-import { Loader2, Flame, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle } from "lucide-react";
+import { Loader2, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -169,6 +169,8 @@ function ExploreGrid({ viewer }) {
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }
     return () => controller.abort();
+    // viewer is part of cacheKey and changing it remounts the grid (key={viewer}), so it is not listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildParams, cacheKey, retry, showFYP]);
   useEffect(() => {
     const onScroll = () => { if(SCROLL_CACHE[cacheKey]) SCROLL_CACHE[cacheKey].scrollY = window.scrollY; };

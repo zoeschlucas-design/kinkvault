@@ -11,7 +11,7 @@ import AdBanner from "../components/AdBanner";
 import CommentThread from "../components/CommentThread";
 import MediaCard from "../components/MediaCard";
 import MediaCarousel from "../components/MediaCarousel";
-import { Heart, MessageCircle, Eye, Trash2, Send, Loader2, ArrowLeft, Pencil, Check, X, Lock, Unlock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
+import { Heart, MessageCircle, Eye, Trash2, Loader2, ArrowLeft, Pencil, Check, X, Lock, Unlock, Sparkles, EyeOff, Globe, Maximize2 } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";

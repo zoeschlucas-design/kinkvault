@@ -54,7 +54,7 @@ export default function Upload() {
   const folderRef = useRef();
   const [items, setItems] = useState([]); // {id, file, preview, isVideo, title, status, progress, mediaId, error}
   const [description, setDescription] = useState("");
-  const [tags, setTags] = useState("");
+  const [tags] = useState("");
   const [people, setPeople] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [asSet, setAsSet] = useState(false);
@@ -442,7 +442,7 @@ export default function Upload() {
           </div>
         )}
         <input ref={fileRef} type="file" accept="image/*,video/*" multiple className="hidden" data-testid="file-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <input ref={folderRef} type="file" webkitdirectory="" directory="" multiple className="hidden" data-testid="folder-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+        <input ref={folderRef} type="file" {...{ webkitdirectory: "", directory: "" }} multiple className="hidden" data-testid="folder-input" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
         <div className="bg-[#0A0A0A] border border-[#1C1C1F] rounded-xl p-4">
           <button

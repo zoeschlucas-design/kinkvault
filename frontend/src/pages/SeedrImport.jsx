@@ -31,7 +31,7 @@ export default function SeedrImport() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { if (configured) browse(folderId); /* eslint-disable-next-line */ }, [configured, folderId]);
+  useEffect(() => { if (configured) browse(folderId); }, [configured, folderId]);
 
   const openFolder = (f) => { setSelected(new Set()); setPath((p) => [...p, { id: f.id, name: f.name }]); };
   const crumb = (i) => { setSelected(new Set()); setPath((p) => p.slice(0, i + 1)); };

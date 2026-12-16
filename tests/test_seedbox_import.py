@@ -28,7 +28,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILT = ROOT / ".cloud-native" / "backend" / "server.py"
 BUILT_JSX = ROOT / ".cloud-native" / "frontend" / "src" / "pages" / "RemoteImport.jsx"
 NAMES = {"_RemoteImportCancelled", "_remote_target_name", "_remote_job_summary", "_REMOTE_ACTIVE",
-         "rapidseedbox_cancel", "_rapidseedbox_import_job", "require_admin", "_serialize_job"}
+         "rapidseedbox_cancel", "_rapidseedbox_import_job", "require_admin", "_serialize_job",
+         "_remote_cancel_is_stale", "_remote_settle_cancellation"}
 
 
 class HTTPException(Exception):

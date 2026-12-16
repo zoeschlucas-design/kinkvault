@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import api from "../lib/api";
-import { Flame, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
 
 // Shows a friendly full-screen "we'll be right back" overlay when the backend
 // is unreachable (network error / 502 / 503 / 504) — e.g. a paused deployment —

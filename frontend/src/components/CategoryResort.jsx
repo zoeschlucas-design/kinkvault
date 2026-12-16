@@ -43,7 +43,6 @@ export default function CategoryResort() {
       const j = data.find((x) => x.kind === "categoryresort");
       if (j) follow(j.job_id);
     }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
   if (!isAdmin) return null;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
-import { ShieldCheck, ShieldX, Loader2, AlertTriangle, ExternalLink, BookOpen } from "lucide-react";
+import { ShieldCheck, ShieldX, Loader2, AlertTriangle, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 
 export default function StoryReview() {

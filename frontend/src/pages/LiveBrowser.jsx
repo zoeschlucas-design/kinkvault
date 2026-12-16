@@ -21,7 +21,6 @@ export default function LiveBrowser() {
   const [sid, setSid] = useState(null);
   const sidRef = useRef(null);
   const [frame, setFrame] = useState("");
-  const [curUrl, setCurUrl] = useState("");
   const [addr, setAddr] = useState("");
   const [starting, setStarting] = useState(true);
   const [startErr, setStartErr] = useState("");
@@ -44,7 +43,7 @@ export default function LiveBrowser() {
   const applyFrame = (d) => {
     if (!d) return;
     if (d.image) setFrame(`data:image/jpeg;base64,${d.image}`);
-    if (d.url) { setCurUrl(d.url); setAddr(d.url); }
+    if (d.url) { setAddr(d.url); }
   };
 
   // ---- session lifecycle ----
