@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api, { formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Loader2, Search, Film, Image as ImageIcon, Check, ChevronDown, Download, Link2, ShieldCheck, Globe, EyeOff, Eye, HardDrive, LogIn, CheckCircle2, XCircle, Clock, StopCircle, FileCode2, UploadCloud } from "lucide-react";
@@ -19,11 +19,112 @@ function fmtSize(b) {
 
 const POPULAR = ["xhamster", "pornhub", "xvideos", "redtube", "spankbang", "youporn", "reddit", "youtube", "vimeo", "+1800 more"];
 
+const SOCIAL_PLATFORMS = [
+  ["YouTube", ["youtube.com", "youtu.be"]],
+  ["Instagram", ["instagram.com"]],
+  ["TikTok", ["tiktok.com"]],
+  ["Facebook", ["facebook.com", "fb.watch", "fb.com"]],
+  ["X", ["x.com", "twitter.com", "t.co"]],
+  ["Reddit", ["reddit.com", "redd.it"]],
+  ["Threads", ["threads.com", "threads.net"]],
+  ["Bluesky", ["bsky.app"]],
+  ["Snapchat", ["snapchat.com"]],
+  ["Pinterest", ["pinterest.com", "pin.it"]],
+  ["Twitch", ["twitch.tv"]],
+  ["Vimeo", ["vimeo.com"]],
+];
+
+function matchesDomain(host, domains) {
+  return domains.some((domain) => host === domain || host.endsWith("." + domain));
+}
+
+function socialLink(value) {
+  let url;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    throw new Error("Enter a full HTTPS social post link.");
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) {
+    throw new Error("Enter a full HTTPS social post link without credentials.");
+  }
+  const platform = SOCIAL_PLATFORMS.find(([, domains]) => matchesDomain(url.hostname, domains));
+  if (!platform) throw new Error("Choose a link from one of the listed social platforms.");
+  return url.href;
+}
+
+function LinkedSocialAccounts({ result }) {
+  const [accounts, setAccounts] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get("/social-accounts", { signal: controller.signal })
+      .then(({ data }) => setAccounts(data))
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Could not load your linked accounts.");
+      });
+    return () => controller.abort();
+  }, []);
+
+  async function updateAccount(provider) {
+    const connection = accounts[provider];
+    const endpoint = "/social-accounts/" + provider;
+    setBusy(true);
+    setError("");
+    try {
+      if (connection.account) {
+        await api.delete(endpoint);
+        setAccounts({ ...accounts, [provider]: { ...connection, account: null } });
+        toast.success("Account disconnected.");
+      } else {
+        const { data } = await api.post(endpoint + "/start");
+        window.location.assign(data.url);
+      }
+    } catch {
+      setError("Could not update your connection.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="kv-panel space-y-2 rounded-xl p-4" aria-label="Linked social accounts">
+      <h2 className="text-base font-semibold text-white">Your linked accounts</h2>
+      <p>Only you can view and manage accounts you connect here.</p>
+      {result === "failed" && <p role="alert">The account could not be connected. Try again.</p>}
+      {error && <p role="alert">{error}</p>}
+      {result === "linked" && <p role="status">Account connected.</p>}
+      {accounts ? Object.entries({ facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", vimeo: "Vimeo" })
+        .map(([provider, label]) => {
+          const connection = accounts[provider];
+          if (!connection) return null;
+          return (
+            <div key={provider} className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span>{connection.account ? `${label} · ${connection.account.display_name}` : label}</span>
+                {provider === "instagram" && <p className="text-xs">For Business and Creator accounts</p>}
+              </div>
+              {connection.available || connection.account ? (
+                <button className="kv-button min-h-11" type="button" disabled={busy}
+                  aria-label={(connection.account ? "Disconnect " : "Connect ") + label}
+                  onClick={() => updateAccount(provider)}>
+                  {connection.account ? "Disconnect" : "Connect"}
+                </button>
+              ) : <span>Account linking unavailable</span>}
+            </div>
+          );
+        }) : !error && <p role="status">Loading linked accounts…</p>}
+    </section>
+  );
+}
+
 export default function ImportUrl() {
   const nav = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const [mode, setMode] = useState(searchParams.get("mode") === "drive" ? "drive" : "url"); // "url" | "drive" | "page"
+  const [mode, setMode] = useState(["drive", "social"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "url"); // "url" | "drive" | "page"
   const [url, setUrl] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
@@ -93,7 +194,7 @@ export default function ImportUrl() {
   };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
-  const switchMode = (m) => { setMode(m); reset(); setHtmlFiles([]); setCrawl(null); };
+  const switchMode = (m) => { setMode(m); setCookies(""); setShowConnect(false); reset(); setHtmlFiles([]); setCrawl(null); };
 
   // poll the active deep-crawl, streaming discovered media into the grid
   useEffect(() => {
@@ -144,9 +245,15 @@ export default function ImportUrl() {
     try {
       let norm = [];
       let srcTitle = "", isPlaylist = false;
-      if (mode === "url") {
+      if (mode === "url" || mode === "social") {
         if (!url.trim()) { toast.error("Paste a URL to scan"); return; }
-        const { data } = await api.post("/scrape/preview", { url, limit: 200, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
+        let social = null;
+        if (mode === "social") {
+          try { social = socialLink(url); }
+          catch (error) { toast.error(error.message); return; }
+        }
+        const { data } = await api.post("/scrape/preview", social ? { url: social, limit: 200 } :
+          { url, limit: 200, cookies: cookies || null, username: siteUser || null, password: sitePass || null });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: `u${it.index}`, title: it.title || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: it.duration, sub: it.uploader, raw: it }));
         srcTitle = (data.source_title || "").replace(/,/g, " ").trim();
@@ -231,7 +338,9 @@ export default function ImportUrl() {
     setImporting(true);
     try {
       let data;
-      if (mode === "url" || mode === "html") {
+      if (mode === "social") {
+        ({ data } = await api.post("/scrape/import", { items: chosen, tags, private: privateImport }));
+      } else if (mode === "url" || mode === "html") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport, username: siteUser || null, password: sitePass || null }));
       } else if (mode === "page") {
         ({ data } = await api.post("/scrape/import-urls", { urls: chosen.map((c) => c.url), tags, cookies: cookies || null, private: privateImport, source_url: url }));
@@ -261,22 +370,33 @@ export default function ImportUrl() {
         <h1 className="font-heading text-4xl sm:text-5xl uppercase tracking-tighter text-white">Import <span className="text-[#0066FF]">media</span></h1>
       </div>
 
-      <div className="flex gap-2 mb-6">
-        <button data-testid="import-mode-url" onClick={() => switchMode("url")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "url" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+      <div className="flex flex-wrap gap-2 mb-6">
+        <button type="button" disabled={scanning || importing} onClick={() => switchMode("social")} aria-pressed={mode === "social"}
+          data-testid="import-mode-social" className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border ${mode === "social" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+          <Globe size={14} /> Social media
+        </button>
+        <button data-testid="import-mode-url" disabled={scanning || importing} onClick={() => switchMode("url")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "url" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Link2 size={14} /> From URL
         </button>
-        <button data-testid="import-mode-drive" onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+        <button data-testid="import-mode-drive" disabled={scanning || importing} onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <HardDrive size={14} /> Google Drive folder
         </button>
-        <button data-testid="import-mode-page" onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+        <button data-testid="import-mode-page" disabled={scanning || importing} onClick={() => switchMode("page")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "page" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Globe size={14} /> Scan page
         </button>
-        <button data-testid="import-mode-html" onClick={() => switchMode("html")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "html" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+        <button data-testid="import-mode-html" disabled={scanning || importing} onClick={() => switchMode("html")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "html" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <FileCode2 size={14} /> HTML file
         </button>
       </div>
 
-      {mode === "url" ? (
+      {mode === "social" ? (
+        <div className="mb-6 space-y-2 text-sm text-[#A1A1AA]">
+          <LinkedSocialAccounts result={searchParams.get("connection")} />
+          <p>Paste a public social post link, preview available media, and choose what to import.</p>
+          <p>{SOCIAL_PLATFORMS.map(([name]) => name).join(" · ")}</p>
+          <p>For media that requires sign-in, sign in on the platform and use its download or export option if available. Then <Link className="text-[var(--kv-link)] underline" to="/upload">upload the files</Link>.</p>
+        </div>
+      ) : mode === "url" ? (
         <>
           <p className="text-[#A1A1AA] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#FFFFFF]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
           <div className="flex flex-wrap items-center gap-1.5 mb-6" data-testid="import-url-supported">
@@ -316,7 +436,7 @@ export default function ImportUrl() {
           {mode === "drive" ? (
             <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
           ) : (
-            <input data-testid="import-url-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
+            <input data-testid="import-url-input" value={url} disabled={scanning || importing} onChange={(e) => { setUrl(e.target.value); if (mode === "social") { setCookies(""); reset(); } }} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
           )}
           <button data-testid="import-url-scan-btn" disabled={scanning} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-6 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">
             {scanning ? <Loader2 className="animate-spin" size={16} /> : <Search size={16} />} Scan
@@ -374,8 +494,8 @@ export default function ImportUrl() {
             {showConnect && (
               <div className="border border-[#1C1C1F] bg-[#0A0A0A] p-4 space-y-3" data-testid="import-url-connect-panel">
                 <div className="flex items-center gap-2 text-[#FFFFFF] text-sm font-heading uppercase tracking-widest"><ShieldCheck size={15} className="text-[#0066FF]" /> Cookies (cookies.txt)</div>
-                <p className="text-[#A1A1AA] text-xs">Export your browser cookies for the site in Netscape <span className="font-mono text-[#FFFFFF]">cookies.txt</span> format and paste them here. Used only for this import, never stored.</p>
-                <textarea data-testid="import-url-cookies" value={cookies} onChange={(e) => setCookies(e.target.value)} placeholder="# Netscape HTTP Cookie File" rows={4} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-[11px] resize-none" />
+                <p className="text-[#A1A1AA] text-xs">Sign in on the social platform or source site, then export its cookies in Netscape <span className="font-mono text-[#FFFFFF]">cookies.txt</span> format and paste them here. Used only for this import, never stored.</p>
+                <textarea data-testid="import-url-cookies" value={cookies} disabled={scanning || importing} onChange={(e) => setCookies(e.target.value)} placeholder="# Netscape HTTP Cookie File" rows={4} className="w-full bg-[#141414] border border-[#1C1C1F] text-white px-3 py-2 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-[11px] resize-none" />
                 <button type="button" onClick={() => setShowHelp((h) => !h)} data-testid="import-url-help-toggle" className="flex items-center gap-1.5 text-[#52525B] hover:text-[#A1A1AA] font-mono text-[10px] uppercase tracking-wider transition-colors"><ChevronDown size={12} className={`transition-transform ${showHelp ? "rotate-180" : ""}`} /> How do I export cookies.txt?</button>
                 {showHelp && (<ol className="text-[#A1A1AA] text-[11px] leading-relaxed list-decimal pl-4 space-y-1"><li>Install a browser extension like <span className="font-mono text-[#FFFFFF]">Get cookies.txt LOCALLY</span>.</li><li>Log in to the site and confirm you can view the content.</li><li>Open the extension on that tab and export.</li><li>Paste the whole text above.</li></ol>)}
               </div>
@@ -521,7 +641,7 @@ export default function ImportUrl() {
       {!scanning && items.length === 0 && mode !== "html" && (
         <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="import-url-empty">
           {mode === "url" ? <Link2 className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#1C1C1F] mx-auto mb-3" size={40} />}
-          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{mode === "url" ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
+          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{(mode === "url" || mode === "social") ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
         </div>
       )}
     </div>

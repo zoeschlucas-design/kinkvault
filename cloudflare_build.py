@@ -1133,7 +1133,7 @@ def prepare(mongo_only=False):
     auth_source = auth_source.replace('const Shell = ({ children })', 'const Shell = ({ children })')
     auth_page.write_text(auth_source, encoding="utf-8")
     import_page = OUT / "frontend/src/pages/ImportUrl.jsx"
-    import_source = import_page.read_text(encoding="utf-8")
+    import_source = (ROOT / "frontend/src/pages/ImportUrl.jsx").read_text(encoding="utf-8")
     import_source = import_source.replace('className="max-w-[1200px] mx-auto', 'className="kv-create-redesign max-w-[1200px] mx-auto', 1)
     import_page.write_text(import_source, encoding="utf-8")
     # Operational monitoring patch against the native source, preserving native admin handlers.
@@ -1321,6 +1321,16 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
     discovery_start = '@api_router.get("/search/suggest")'
     discovery_end = '@api_router.get("/media/{media_id}")'
     authored_server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
+    oauth_start = '@api_router.get("/auth/{provider}/start")'
+    social_routes = authored_server[authored_server.index("_SOCIAL_LINK_PROVIDERS ="):authored_server.index(oauth_start)]
+    replace_once(server, oauth_start, social_routes + oauth_start)
+    replace_once(OUT / "worker.mjs", "SESSION_SECRET:env.SESSION_SECRET,",
+                 "SESSION_SECRET:env.SESSION_SECRET,VIMEO_CLIENT_ID:env.VIMEO_CLIENT_ID||'',"
+                 "VIMEO_CLIENT_SECRET:env.VIMEO_CLIENT_SECRET||'',"
+                 "FACEBOOK_CLIENT_ID:env.FACEBOOK_CLIENT_ID||'',FACEBOOK_CLIENT_SECRET:env.FACEBOOK_CLIENT_SECRET||'',"
+                 "INSTAGRAM_CLIENT_ID:env.INSTAGRAM_CLIENT_ID||'',INSTAGRAM_CLIENT_SECRET:env.INSTAGRAM_CLIENT_SECRET||'',"
+                 "TIKTOK_CLIENT_ID:env.TIKTOK_CLIENT_ID||'',TIKTOK_CLIENT_SECRET:env.TIKTOK_CLIENT_SECRET||'',"
+                 "SOCIAL_LINK_ENCRYPTION_KEY:env.SOCIAL_LINK_ENCRYPTION_KEY||'',")
     native_server = server.read_text(encoding="utf-8")
     discovery = authored_server[authored_server.index("def _public_discovery_media"):
                                 authored_server.index(discovery_end, authored_server.index(discovery_start))]

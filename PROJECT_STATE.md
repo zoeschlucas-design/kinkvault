@@ -1,5 +1,18 @@
 # KinkVault — project state
 
+## Private social account linking
+
+- Added Facebook, Instagram, TikTok, and Vimeo OAuth linking and disconnect in Social Media import. Each connection belongs to its signed-in KinkVault member. Provider-specific callbacks use owner-scoped, single-use OAuth state with ten-minute expiry. Tokens are encrypted and excluded from browser responses.
+- Enable each provider with its `FACEBOOK`, `INSTAGRAM`, `TIKTOK`, or `VIMEO` `_CLIENT_ID` and `_CLIENT_SECRET` secrets and a shared Fernet `SOCIAL_LINK_ENCRYPTION_KEY`. Register `https://kinkvault.online/api/social-accounts/{provider}/callback` separately with each provider. For TikTok use the Login Kit client key as the client ID. Instagram linking uses the Business and Creator account API.
+- The current scopes support account identity. Connected-library browsing and import require additional API capabilities and remain pending.
+- Changed `backend/server.py`, `cloudflare_build.py`, and `frontend/src/pages/ImportUrl.jsx`. Generated server compilation, Worker syntax, JSX parsing, and simulated owner scoping and provider redirects passed. Provider setup, live sign-in, and deployment remain pending.
+
+## Social media import
+
+- Import URL now includes a Social media tab for YouTube, Instagram, TikTok, Facebook, X, Reddit, Threads, Bluesky, Snapchat, Pinterest, Twitch, and Vimeo. It uses the existing preview, selection, private draft, and import job flows. Providers that block extraction can be handled through their download features and KinkVault’s file upload.
+- Social links use credential-free requests. For account-only media, users can sign in on the provider’s website, download or export media where supported, and use KinkVault’s file uploader. Direct account linking requires separate provider integrations.
+- Changed `frontend/src/pages/ImportUrl.jsx`. JSX parsing and URL validation checks passed locally. Production deployment remains pending.
+
 ## RapidSeedbox stale cancellation recovery
 
 - The import detail poll and recent-job list now finalize RapidSeedbox cancellations after five minutes without progress. The MongoDB update checks the observed status and timestamp to avoid overwriting a fresh heartbeat. Completed files, duplicate counts, and stored media remain intact.
