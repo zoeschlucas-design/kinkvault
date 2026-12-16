@@ -42,6 +42,11 @@ class NearMergeTests(unittest.TestCase):
         self.assertTrue(near_close("slider", "sliders"))
         self.assertTrue(near_close("jock strap", "jockstrap"))
         self.assertTrue(near_close("locker room", "lockr room"))
+        self.assertTrue(near_close("aftr match", "after match"))
+        self.assertTrue(near_close("office invsion", "office invasion"))
+        for a, b in (("barefoot gag", "barefoot dad"), ("boxer bound", "biker bound"), ("duct taped", "duct tape"),
+                     ("smart dresser", "sharp dresser"), ("wrestler roped", "wrestler ripped"), ("track tied", "tracked tied")):
+            self.assertFalse(near_close(a, b), (a, b))
         self.assertFalse(near_close("4 on 1 sliders", "3 on 1 sliders"))
         self.assertFalse(near_close("jock", "jocks2"))
         self.assertFalse(near_close("camp", "cams"))  # short keys never typo-merge
@@ -50,8 +55,10 @@ class NearMergeTests(unittest.TestCase):
         self.assertEqual(merge_near_keys({"sliders": 9, "slider": 2})["slider"], "sliders")
 
     def test_word_prefix_folds_only_when_unambiguous(self):
-        one = merge_near_keys({"sliders": 6, "sliders locker room": 1})
+        one = merge_near_keys({"sliders": 6, "sliders locker room": 1}, {"sliders": {"image"}, "sliders locker room": {"video"}})
         self.assertEqual(one["sliders locker room"], "sliders")
+        videos = merge_near_keys({"clear tape": 3, "clear tape gag": 1}, {"clear tape": {"video"}, "clear tape gag": {"video"}})
+        self.assertEqual(videos["clear tape gag"], "clear tape gag")
         two = merge_near_keys({"wrestling": 6, "wrestling match": 2, "wrestling practice": 2})
         self.assertEqual(two, {"wrestling": "wrestling", "wrestling match": "wrestling match",
                                "wrestling practice": "wrestling practice"})

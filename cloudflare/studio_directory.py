@@ -180,7 +180,7 @@ _GENERIC_COLLECTION = {"photo", "image", "video", "clip", "movie", "scene", "unt
 # Grouping v2 (Dec 16 2026): photos and videos of one set often carry different filenames
 # ("sliders-(78).jpg" next to "SUG_sliders_720p.mp4"). Keys are normalized before grouping and
 # near-identical keys within one studio are folded. Saved state still wins: see studio_collections.view.
-GROUPING_V2 = False
+GROUPING_V2 = True
 
 _QUALITY = re.compile(r"(?:\d{3,4}p|\d{1,2}k|uhd|fhd|fullhd|hd|sd|hq|lq|web|webrip|webdl|dl|x26[45]|h26[45]|hevc|avc"
                       r"|mp4|wmv|mov|avi|mkv|m4v|flv|mpg|mpeg|jpe?g|png|gif|webp|heic)")
@@ -273,23 +273,43 @@ def _digits(key):
     return re.findall(r"\d+", key)
 
 
+def _one_letter_typo(a, b):
+    """One inserted, dropped or swapped letter in a word of 5+ letters ("aftr"/"after",
+    "invsion"/"invasion"). Substitutions ("gag"/"dad", "boxer"/"biker") and verb endings
+    ("tape"/"taped", "track"/"tracked") do not count."""
+    short, long = sorted((a, b), key=len)
+    if len(long) < 5 or short[0] != long[0]:
+        return False
+    if len(long) == len(short):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]]
+    if len(long) - len(short) != 1 or long.startswith(short) and long[len(short):] in ("d", "s"):
+        return False
+    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
 def near_close(a, b):
-    """Plural/singular, spacing, or a small typo (typo_close rules on 6+ letters). Digits must match."""
+    """Plural/singular, spacing, or one small typo in one word. Digits must match."""
     if a == b:
         return True
     if _digits(a) != _digits(b):
         return False
-    if _singular_key(a) == _singular_key(b):
+    sa, sb = _singular_key(a), _singular_key(b)
+    if sa == sb or sa.replace(" ", "") == sb.replace(" ", ""):
         return True
-    ca, cb = a.replace(" ", ""), b.replace(" ", "")
-    if ca == cb or _singular_key(a).replace(" ", "") == _singular_key(b).replace(" ", ""):
-        return True
-    return min(len(ca), len(cb)) >= 6 and typo_close(ca, cb)
+    wa, wb = sa.split(), sb.split()
+    if len(wa) != len(wb) or len(sa.replace(" ", "")) < 6:
+        return False
+    diff = [(x, y) for x, y in zip(wa, wb) if x != y]
+    return len(diff) == 1 and _one_letter_typo(*diff[0])
 
 
-def merge_near_keys(sizes):
-    """{key: size} -> {key: canonical key}. Smaller keys fold into a near-identical larger one; a
-    key whose words are the leading words of exactly one other key (and vice versa) folds too."""
+def merge_near_keys(sizes, kinds=None):
+    """{key: size} -> {key: canonical key}. Smaller keys fold into a near-identical larger one. A key
+    whose words lead exactly one other key (and vice versa) folds too, but only when one side is
+    photos and the other videos ("hazed jock" pics + "hazed jock assault" video) or the shorter key
+    has 4+ words (a truncated filename); "clear tape" and "clear tape gag" videos stay apart."""
+    kinds = kinds or {}
     order = sorted(sizes, key=lambda k: (-sizes[k], k))
     target, canon, by_singular, by_compact, buckets = {}, [], {}, {}, {}
     for key in order:
@@ -329,6 +349,10 @@ def merge_near_keys(sizes):
         if prefixes.get(long) != {short} or extensions.get(long) or prefixes.get(short):
             continue
         if _digits(short) != _digits(long):
+            continue
+        ks, kl = kinds.get(short, set()), kinds.get(long, set())
+        cross = len(ks) == 1 and len(kl) == 1 and ks != kl
+        if not cross and len(short.split()) < 4:
             continue
         small, big = sorted((short, long), key=lambda k: (sizes[k], k == short))
         for key, value in target.items():
@@ -382,10 +406,11 @@ def collection_groups(rows, *, filenames_only=False, v2=None):
     if v2:
         normal = {key: normalize_key(key, max(entry["studios"], key=lambda s: (entry["studios"][s], str(s))))
                   for key, entry in legacy.items()}
-        sizes = {}
+        sizes, kinds = {}, {}
         for key, value in normal.items():
             sizes[value] = sizes.get(value, 0) + len(legacy[key]["rows"])
-        folded = merge_near_keys(sizes)
+            kinds.setdefault(value, set()).update(kind for kind, _ in legacy[key]["rows"])
+        folded = merge_near_keys(sizes, kinds)
         canonical = {key: folded[value] for key, value in normal.items()}
     else:
         canonical = {key: key for key in legacy}
