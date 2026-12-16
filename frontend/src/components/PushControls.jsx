@@ -56,7 +56,7 @@ export const PushPrompt = () => {
   };
   return (
     <div data-testid="push-prompt" className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[rgb(var(--kv-glow)/0.4)] bg-[#0F1014]/95 backdrop-blur-xl p-4 shadow-[0_0_30px_-6px_rgb(var(--kv-glow)/0.5)] fade-up">
-      <button data-testid="push-prompt-close" onClick={close} className="absolute top-3 right-3 text-[#71717A] hover:text-white"><X size={16} /></button>
+      <button type="button" data-testid="push-prompt-close" aria-label="Dismiss notification prompt" onClick={close} className="absolute top-3 right-3 text-[#71717A] hover:text-white"><X size={16} /></button>
       <div className="flex gap-3 items-start pr-6">
         <BellRing className="text-[rgb(var(--kv-glow))] shrink-0 mt-0.5" size={20} />
         <div>

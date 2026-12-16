@@ -61,7 +61,7 @@ export default function NewChatModal({ onClose, onCreated }) {
       <div data-testid="new-chat-modal" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#0A0A0A] border border-[#1C1C1F] fade-up">
         <div className="flex items-center justify-between px-5 h-14 border-b border-[#1C1C1F]">
           <h2 className="font-heading uppercase tracking-widest text-sm text-white">New Conversation</h2>
-          <button data-testid="new-chat-close" onClick={onClose} className="text-[#A1A1AA] hover:text-[#0066FF] transition-colors"><X size={18} /></button>
+          <button type="button" data-testid="new-chat-close" aria-label="Close new conversation" onClick={onClose} className="text-[#A1A1AA] hover:text-[#0066FF] transition-colors"><X size={18} /></button>
         </div>
 
         <div className="p-5 space-y-4">

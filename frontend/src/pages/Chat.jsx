@@ -236,9 +236,10 @@ export default function Chat() {
 }
 
 function ConvAvatar({ c, size = "w-11 h-11" }) {
+  const [broken, setBroken] = useState(false);
   const { user: me } = useAuth();
   const other = c.type !== "group" ? c.members?.find((m) => m.id !== me?.id)?.username : null;
-  const img = c.avatar_url ? <img src={avatarSrc(c.avatar_url)} alt={c.title} loading="lazy" decoding="async" className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />
+  const img = c.avatar_url && !broken ? <img src={avatarSrc(c.avatar_url)} alt={c.title} loading="lazy" decoding="async" onError={() => setBroken(true)} className={`${size} rounded-full object-cover bg-[#0B101D] shrink-0`} />
     : c.type === "group" ? <div className={`${size} rounded-full bg-[#0B101D] border border-white/10 flex items-center justify-center text-[#0066FF] shrink-0`}><Users size={18} /></div>
     : <div className={`${size} rounded-full bg-[#0066FF] flex items-center justify-center font-semibold text-white shrink-0`}>{c.title?.[0]?.toUpperCase()}</div>;
   return <span className="relative shrink-0">{img}{other && <OnlineDot username={other} size={11} />}</span>;

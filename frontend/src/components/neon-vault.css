@@ -893,3 +893,75 @@ html .kv-notification-panel [data-testid="notif-mark-all"] { min-height: 44px; c
 }
 /* Non-mockup pages (Admin, imports, etc.): the announcement ticker sits above the header, so it takes the top inset. */
 .kv-community .announce-bar[data-testid="announcement-bar"] { padding-top: var(--kv-safe-top); }
+
+/* ===== WATCHDOG mobile QA fixes (Dec 16 2026) ===== */
+/* WD-KV-13: chat threads are not mockup pages, so the ticker showed over the thread header */
+.kv-community[data-kv-chat="thread"] .announce-bar[data-testid="announcement-bar"] { display: none !important; }
+/* WD-KV-06: keep the install / alerts banners off Messages (list, threads, new conversation) */
+.kv-community[data-kv-chat] :is([data-testid="pwa-install-banner"], [data-testid="push-prompt"]) { display: none !important; }
+/* WD-KV-09: inputs stay >= 16px so iOS does not zoom when focusing (zoom itself is now allowed) */
+@media (max-width: 1023px) {
+  html .kv-community :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), textarea, select) { font-size: 16px !important; }
+}
+@media (max-width: 639px) {
+  /* WD-KV-01: profile menu rows 44px tap height */
+  .mx-menu-row { height: 44px; border-radius: 11px; }
+  .mx-menu { gap: 6px; }
+  /* WD-KV-02 / WD-KV-10: 44px hit areas, visuals unchanged */
+  html .kv-community .mx-chip-row .mx-chips > .nv-pill { position: relative; }
+  html .kv-community .mx-chip-row .mx-chips > .nv-pill::after { content: ""; position: absolute; inset: -8px 0; }
+  html .kv-community .mx-archive-toolbar .mx-search,
+  html .kv-community .mx-studios .mx-studio-search,
+  html .kv-community .mx-msg-search .mx-search { position: relative; }
+  html .kv-community .mx-archive-toolbar .mx-search::after,
+  html .kv-community .mx-studios .mx-studio-search::after,
+  html .kv-community .mx-msg-search .mx-search::after { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+  html .kv-community .mx-archive-toolbar .mx-search > input,
+  html .kv-community .mx-studios .mx-studio-search > input,
+  html .kv-community .mx-msg-search .mx-search > input,
+  html .kv-community .mx-search > button { position: relative; z-index: 1; }
+  html .kv-community .mx-studios .mx-studio-sorts > .nv-pill::after { content: ""; position: absolute; inset: -8px 0; }
+  html .kv-community .mx-msg-search .mx-sq { position: relative; }
+  html .kv-community .mx-msg-search .mx-sq::after { content: ""; position: absolute; inset: -6px 0; }
+  html .kv-community [data-testid="new-chat-btn"] { position: relative; }
+  html .kv-community [data-testid="new-chat-btn"]::after { content: ""; position: absolute; inset: -2px; }
+  html .kv-community .mx-archive .nv-archive-bars > button { position: relative; }
+  html .kv-community .mx-archive .nv-archive-bars > button::after { content: ""; position: absolute; left: -3px; right: -3px; top: -40px; bottom: -6px; }
+  html .kv-community .mx-archive .nv-archive-bars { padding-top: 0; }
+  html .kv-community :is(.kv-gallery-card, .nv-tile) > [data-testid^="save-btn-"] { position: absolute; }
+  html .kv-community :is(.kv-gallery-card, .nv-tile) > [data-testid^="save-btn-"]::after { content: ""; position: absolute; inset: -10px; }
+  html .kv-community .mx-profile .mx-tabs > button { position: relative; }
+  html .kv-community .mx-profile .mx-tabs > button::after { content: ""; position: absolute; inset: -8px 0; }
+  html .kv-community [data-testid="notif-bell"] { min-width: 44px; min-height: 44px; }
+  html [data-testid="pwa-install-dismiss"], html [data-testid="push-prompt-close"] { position: relative; }
+  html [data-testid="pwa-install-dismiss"]::after, html [data-testid="push-prompt-close"]::after { content: ""; position: absolute; inset: -6px; }
+  html [data-testid="push-prompt-close"]::after { inset: -14px; }
+  /* WD-KV-12: clear button stays inside the pill, clear of the text */
+  html .kv-community .mx-archive-toolbar .mx-search { overflow: visible; }
+  html .kv-community .mx-archive-toolbar .mx-search > button { flex: 0 0 28px; width: 28px; height: 28px; margin-right: -4px; }
+}
+/* WD-KV-11: 320px nav labels */
+@media (max-width: 359px) {
+  html .kv-community .kv-mobile-nav .kv-nav-shortcut { font-size: 10px; letter-spacing: -.03em; padding-left: 0; padding-right: 0; }
+  html .kv-community .kv-mobile-nav .kv-nav-shortcut > span { white-space: nowrap; max-width: 100%; }
+  /* WD-KV-12: give Archive search its own full-width row */
+  html .kv-community .mx-archive-toolbar { flex-wrap: wrap; row-gap: 8px; }
+  html .kv-community .mx-archive-toolbar .mx-search { flex: 1 0 100%; }
+  html .kv-community .mx-archive-toolbar .mx-sort { margin-left: auto; }
+  /* WD-KV-14: profile tabs drop icons so labels do not collide */
+  html .kv-community .mx-profile .mx-tabs > button > svg { display: none; }
+  html .kv-community .mx-profile .mx-tabs > button { padding: 0 2px; }
+}
+
+/* ===== QA follow-up (Dec 16 2026) ===== */
+/* Archive search: hide WebKit's native clear button (the custom X is the only one) and the inner focus outline */
+html .kv-community .mx-archive-toolbar .mx-search > input[type="search"]::-webkit-search-cancel-button,
+html .kv-community .mx-archive-toolbar .mx-search > input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+html .kv-community .mx-archive-toolbar .mx-search > input:focus,
+html .kv-community .mx-archive-toolbar .mx-search > input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; background: transparent !important; border-radius: 0 !important; }
+html .kv-community .mx-archive-toolbar .mx-search:focus-within { border-color: var(--nv-border-hi, #6CC4FF); box-shadow: 0 0 0 3px rgba(30, 144, 255, .25); }
+/* 320px header: the scaled logo ran under the search icon; shrink the logo slightly and the icon button so both stay fully visible */
+@media (max-width: 359px) {
+  html .kv-community[data-mock] .kv-header [data-testid="logo-home-link"] { transform: scale(1.12); }
+  html .kv-community .kv-header .kv-mobile-search.kv-icon-button { width: 32px; min-width: 32px; }
+}

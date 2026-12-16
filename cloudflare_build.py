@@ -968,6 +968,19 @@ def perf_shell(out):
     after the page is interactive, and route-level code splitting. No visual or auth change."""
     html = out / "frontend/public/index.html"
     text = html.read_text(encoding="utf-8")
+    # WD-KV-09 (Dec 16 2026): allow pinch zoom. The ZIP index.html disables it; repo index.html is not copied.
+    text = text.replace(", maximum-scale=1, user-scalable=no, viewport-fit=cover", ", viewport-fit=cover")
+    html.write_text(text, encoding="utf-8")
+    text = html.read_text(encoding="utf-8")
+    zoom_js = out / "frontend/src/index.js"
+    if zoom_js.is_file():
+        js = zoom_js.read_text(encoding="utf-8")
+        start = js.find("// Block pinch-to-zoom")
+        if start != -1:
+            end = js.find("{ passive: false },", start)
+            end = js.find(");", end) + 2
+            js = js[:start] + "// Pinch-to-zoom allowed (WD-KV-09).\n" + js[end:]
+            zoom_js.write_text(js, encoding="utf-8")
     fonts_css = (ROOT / "frontend/fonts.css").read_text(encoding="utf-8").strip()
     for filename in ("privacy.html", "data-deletion.html", "policy.css"):
         shutil.copyfile(ROOT / "frontend/public" / filename, out / "frontend/public" / filename)

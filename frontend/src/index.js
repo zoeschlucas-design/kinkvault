@@ -28,12 +28,5 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// Block pinch-to-zoom (iOS Safari ignores the viewport meta alone)
-["gesturestart", "gesturechange", "gestureend"].forEach((evt) =>
-  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false }),
-);
-document.addEventListener(
-  "touchmove",
-  (e) => { if (e.touches.length > 1) e.preventDefault(); },
-  { passive: false },
-);
+// Pinch-to-zoom allowed (WD-KV-09).
+

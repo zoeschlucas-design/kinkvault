@@ -34,7 +34,7 @@ export const ProfileSongPlayer = ({ song }) => {
     <>
       <iframe ref={frame} title="Profile song" src={srcFor(song)} allow="autoplay; encrypted-media" data-testid="profile-song-frame"
         style={{ position: "fixed", width: 1, height: 1, left: -10, bottom: -10, opacity: 0, pointerEvents: "none", border: 0 }} />
-      <button data-testid="profile-song-toggle" onClick={toggle} onPointerDown={(e) => e.stopPropagation()}
+      <button data-testid="profile-song-toggle" onClick={toggle} aria-label={playing ? "Pause profile song" : "Play profile song"} aria-pressed={playing} onPointerDown={(e) => e.stopPropagation()}
         className="fixed bottom-24 md:bottom-6 left-4 z-[55] flex items-center gap-2 max-w-[60vw] bg-black/70 backdrop-blur-md border border-[rgb(var(--kv-glow)/0.4)] text-white text-xs pl-2 pr-3 py-1.5 rounded-full shadow-[0_0_16px_-4px_rgb(var(--kv-glow)/0.6)]">
         <span className="grid place-items-center w-6 h-6 rounded-full bg-[rgb(var(--kv-glow))] text-black shrink-0">{playing ? <Pause size={12} /> : <Play size={12} />}</span>
         <Music2 size={12} className={`shrink-0 ${playing ? "animate-pulse text-[rgb(var(--kv-glow))]" : "text-[#71717A]"}`} />

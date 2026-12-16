@@ -339,7 +339,7 @@ export default function Upload() {
           >
             <UploadCloud className="text-[#52525B] mb-4" size={48} />
             <p className="font-heading uppercase tracking-widest text-sm text-white">Click or drag files &amp; folders</p>
-            <p className="font-mono text-[10px] text-[#52525B] mt-2">JPG · PNG · GIF · MP4 · WEBM</p>
+            <p className="font-mono text-[12px] text-[#BFD0EA] mt-2">JPG · PNG · GIF · MP4 · WEBM</p>
             <button
               type="button"
               data-testid="upload-pick-folder"
@@ -416,7 +416,7 @@ export default function Upload() {
                   ) : it.status === "uploading" ? (
                     <span className="text-[var(--kv-link)] font-heading text-sm">{it.progress}%</span>
                   ) : (
-                    <button type="button" data-testid={`upload-remove-${it.id}`} onClick={() => removeItem(it.id)} className="text-[#52525B] hover:text-[#ff3b5c] transition-colors p-1"><X size={16} /></button>
+                    <button type="button" data-testid={`upload-remove-${it.id}`} aria-label="Remove file" onClick={() => removeItem(it.id)} className="text-[#52525B] hover:text-[#ff3b5c] transition-colors p-1"><X size={16} /></button>
                   )}
                 </div>
               </div>
