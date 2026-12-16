@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { BulkSelectControls, BulkSelectLayer, BulkSelectTile, useBulkSelect } from "../components/BulkSelect";
 import { Link } from "react-router-dom";
 import api, { mediaSrc, formatApiError } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -311,6 +312,7 @@ function Content() {
   const feature = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/feature`, { value: !m.featured }); patch(m.id, { featured: !m.featured }); toast.success(!m.featured ? "Featured" : "Unfeatured"); });
   const hide = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/hide`, { value: !m.hidden }); patch(m.id, { hidden: !m.hidden }); toast.success(!m.hidden ? "Hidden" : "Unhidden"); });
   const lock = (m) => act(m.id, async () => { await api.post(`/admin/media/${m.id}/lock-comments`, { value: !m.comments_locked }); patch(m.id, { comments_locked: !m.comments_locked }); toast.success(!m.comments_locked ? "Comments locked" : "Comments unlocked"); });
+  const bulk = useBulkSelect({ onDeleted: (ids) => { const gone = new Set(ids); setMedia((x) => x.filter((i) => !gone.has(i.id))); } });
   const remove = (m) => { if (!window.confirm("Remove this content?")) return; act(m.id, async () => { await api.delete(`/media/${m.id}`); setMedia((x) => x.filter((i) => i.id !== m.id)); toast.success("Removed"); }); };
 
   const [purgingSkipped, setPurgingSkipped] = useState(false);
@@ -438,9 +440,12 @@ function Content() {
       ) : media.length === 0 ? (
         <p className="text-[#52525B] font-mono text-sm py-10 text-center">No media found.</p>
       ) : (
+        <>
+        <BulkSelectControls bulk={bulk} items={media} className="mb-4" />
+        <BulkSelectLayer bulk={bulk} />
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" data-testid="admin-media-grid">
           {media.map((m) => (
-            <div key={m.id} className={`border bg-[#0A0A0A] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#0066FF]" : "border-[#1C1C1F]"}`}>
+            <BulkSelectTile key={m.id} bulk={bulk} id={m.id} label={m.title}><div className={`border bg-[#0A0A0A] ${m.hidden ? "border-[#553300] opacity-70" : m.featured ? "border-[#0066FF]" : "border-[#1C1C1F]"}`}>
               <Link to={`/media/${m.id}`} className="block relative">
                 {m.media_type === "video" ? <video src={mediaSrc(m.url)} poster={m.thumb_url ? mediaSrc(m.thumb_url) : undefined} preload="none" className="w-full h-36 object-cover bg-[#0A0A0A]" muted /> : <img src={mediaSrc(m.thumb_url || m.url)} alt={m.title} className="w-full h-36 object-cover bg-[#0A0A0A]" />}
                 <div className="absolute top-1 left-1 flex gap-1">
@@ -476,9 +481,10 @@ function Content() {
                 <button data-testid={`admin-lock-${m.id}`} onClick={() => lock(m)} title="Lock comments" className={`flex items-center justify-center py-2 hover:bg-[#1C1C1F] transition-colors ${m.comments_locked ? "text-[#FFB300]" : "text-[#52525B]"}`}>{m.comments_locked ? <Lock size={14} /> : <LockOpen size={14} />}</button>
                 <button data-testid={`admin-delete-${m.id}`} onClick={() => remove(m)} title="Delete" className="flex items-center justify-center py-2 text-[#52525B] hover:text-[#0066FF] hover:bg-[#1C1C1F] transition-colors"><Trash2 size={14} /></button>
               </div>
-            </div>
+            </div></BulkSelectTile>
           ))}
         </div>
+        </>
       )}
     </div>
   );

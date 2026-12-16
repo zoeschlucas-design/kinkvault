@@ -1074,6 +1074,8 @@ def prepare(mongo_only=False):
         # Neon Vault redesign (Dec 16 2026): shared UI primitives and the design layer Layout.jsx imports.
         "frontend/src/components/kv-ui.jsx",
         "frontend/src/components/neon-vault.css",
+        # Bulk delete select mode (Dec 16 2026).
+        "frontend/src/components/BulkSelect.jsx",
         "frontend/src/components/Layout.jsx",
         "frontend/src/components/MediaCard.jsx",
         "frontend/src/components/PostCard.jsx",
@@ -1756,6 +1758,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.media_perf import install as install_media_perf
 
         install_media_perf(ROOT, OUT)
+        from cloudflare.bulk_delete import install as install_bulk_delete, install_admin as install_bulk_delete_admin
+
+        install_bulk_delete(ROOT, OUT)
+        install_bulk_delete_admin(OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.
