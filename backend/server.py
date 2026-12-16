@@ -179,6 +179,10 @@ VIDEO_CRF = "28"
 CHUNK_DIR = Path("/tmp/kv_chunk_uploads")
 CHUNK_DIR.mkdir(parents=True, exist_ok=True)
 
+
+def _valid_upload_id(upload_id: str) -> bool:
+    return re.fullmatch(r"[0-9a-f]{32}", upload_id or "") is not None
+
 def _cache_name(storage_path: str) -> str:
     return storage_path.replace("/", "__")
 
@@ -1257,7 +1261,7 @@ def _parse_song(url: str) -> Optional[dict]:
     host = (u.hostname or "").lower().removeprefix("www.").removeprefix("m.")
     if host in ("youtu.be",):
         vid = u.path.strip("/").split("/")[0]
-    elif host.endswith("youtube.com"):
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
         vid = parse_qs(u.query).get("v", [None])[0] or (u.path.split("/")[2] if u.path.startswith(("/shorts/", "/embed/", "/live/")) else None)
     else:
         vid = None
@@ -1613,6 +1617,8 @@ async def upload_chunk(upload_id: str, request: Request, index: int = 0, user: d
 
 @api_router.post("/upload/complete/{upload_id}")
 async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user)):
+    if not _valid_upload_id(upload_id):
+        raise HTTPException(status_code=404, detail="Upload session not found")
     session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"])})
     if not session:
         raise HTTPException(status_code=404, detail="Upload session not found")
@@ -3476,7 +3482,8 @@ async def admin_ai_models(staff: dict = Depends(require_staff)):
     try:
         return await run_in_threadpool(own_gemini.list_models)
     except Exception as e:
-        return {"text": [], "image": [], "error": str(e)[:240]}
+        logger.error("Failed to list Gemini AI models: %s", e)
+        return {"text": [], "image": [], "error": "Unable to list AI models."}
 
 
 @api_router.get("/admin/ai/health")
@@ -5697,7 +5704,8 @@ async def admin_r2_stats(staff: dict = Depends(require_staff)):
     try:
         return _cache_set("r2_stats", await run_in_threadpool(_r2_stats_blocking))
     except Exception as e:
-        return {"objects": None, "bytes": None, "error": str(e)}
+        logger.error("Failed to collect R2 storage stats: %s", e)
+        return {"objects": None, "bytes": None, "error": "Unable to collect storage statistics."}
 
 def _r2_scan_blocking():
     kind = "r2_scan"

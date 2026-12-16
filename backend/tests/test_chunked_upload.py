@@ -172,6 +172,15 @@ class TestChunkedUploadRegression:
         assert r.status_code == 404
         assert "not found" in r.text.lower()
 
+    def test_malformed_complete_upload_id_returns_404(self, admin_token):
+        r = requests.post(
+            f"{API}/upload/complete/does-not-exist-xyz",
+            headers=_auth(admin_token),
+            timeout=30,
+        )
+        assert r.status_code == 404
+        assert "not found" in r.text.lower()
+
     def test_cross_user_ownership_rejected(self, admin_token, creator_token):
         # admin inits an upload; creator tries to add a chunk -> 404
         init = requests.post(
