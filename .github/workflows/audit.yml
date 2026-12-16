@@ -47,13 +47,8 @@ jobs:
         id: eslint
         working-directory: frontend
         continue-on-error: true
-        run: |
-          if ls eslint.config.* .eslintrc .eslintrc.* >/dev/null 2>&1 || node -e "process.exit(require('./package.json').eslintConfig ? 0 : 1)"; then
-            npx eslint src --quiet
-          else
-            echo "::notice::No ESLint config file or package.json eslintConfig found (CRA only lints inside webpack). Skipping ESLint."
-            echo "skipped=true" >> "$GITHUB_OUTPUT"
-          fi
+        # Uses frontend/eslint.config.js (ESLint 9 flat config).
+        run: npx eslint . --quiet
 
       - name: Unused files and dependencies (Knip)
         id: knip
@@ -111,7 +106,6 @@ jobs:
         env:
           R_INSTALL: ${{ steps.frontend_install.outcome }}
           R_ESLINT: ${{ steps.eslint.outcome }}
-          R_ESLINT_SKIPPED: ${{ steps.eslint.outputs.skipped }}
           R_KNIP: ${{ steps.knip.outcome }}
           R_NPM_AUDIT: ${{ steps.npm_audit.outcome }}
           R_PY_INSTALL: ${{ steps.py_install.outcome }}
@@ -122,7 +116,6 @@ jobs:
         run: |
           icon() { case "$1" in success) echo "✅ success";; failure) echo "❌ failure";; skipped) echo "⏭️ skipped";; cancelled) echo "⚪ cancelled";; *) echo "$1";; esac; }
           eslint="$(icon "$R_ESLINT")"
-          if [ "$R_ESLINT_SKIPPED" = "true" ]; then eslint="⏭️ skipped (no ESLint config)"; fi
           {
             echo "## KinkVault Code & Cloudflare Audit"
             echo

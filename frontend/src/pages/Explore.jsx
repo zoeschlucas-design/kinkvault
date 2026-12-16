@@ -341,7 +341,7 @@ function ExploreGrid({ viewer }) {
               <div data-testid="verified-empty">
                 <p className="text-xl font-semibold text-slate-100 mb-3">No verified archives here yet</p>
                 <p className="text-slate-400 text-sm mb-6">Nothing from verified archivists matches these filters.</p>
-                <button data-testid="verified-empty-show-all" onClick={() => setVerifiedOnly(false)} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
+                <button data-testid="verified-empty-show-all" onClick={() => changeFilter("verified", "")} className="inline-block bg-[#0066FF] text-white font-heading uppercase tracking-widest text-sm px-8 py-3 rounded-full hover:bg-[#0055CC] transition-colors">Show everyone</button>
               </div>
             ) : feed === "following" ? (
               <>
