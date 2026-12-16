@@ -10,6 +10,7 @@ import { ProfileSongPlayer, ProfileSongEditor } from "../components/ProfileSong"
 import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { WindowedMediaGrid } from "./Explore";
+import { BulkSelectControls, BulkSelectLayer, useBulkSelect } from "../components/BulkSelect";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
 import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown, Users, Heart, SquarePlay, Upload as UploadTray, Clock, Layers, Ban, ChevronRight, UserRound, LayoutGrid, Crown } from "lucide-react";
 import { toast } from "sonner";
@@ -76,6 +77,9 @@ function ProfileContent({ username, user, setUser }) {
   const [mine, setMine] = useState({});
   const [showBlocks, setShowBlocks] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
+  const bulk = useBulkSelect({ onDeleted: (ids) => { const gone = new Set(ids); setItems((list) => list.filter((it) => !gone.has(it.id))); } });
+  const bulkCancel = bulk.cancel;
+  useEffect(() => { bulkCancel(); }, [tab, bulkCancel]);
   useEffect(() => {
     if (!ownView) return undefined;
     let alive = true;
@@ -394,6 +398,10 @@ function ProfileContent({ username, user, setUser }) {
             </button>
           ))}
         </div>
+        {isMe && tab === "posts" && items.length > 0 && (
+          <BulkSelectControls bulk={bulk} items={items} className="kv-bulk-controls-profile" />
+        )}
+        {isMe && tab === "posts" && <BulkSelectLayer bulk={bulk} />}
         {tab === "preferences" && isMe ? <PersonalPreferences userId={user.id}/> : tab === "recap" && isMe ? <MemberRecap userId={user.id} username={username}/> : tab === "achievements" && isMe ? <MemberMilestones count={profile.media_count}/> : tab === "collections" && isMe ? <PersonalCollections userId={user.id}/> : tab === "history" && isMe ? <PrivateHistory userId={user.id}/> : tab !== "posts" && extra[tab] === null ? (
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-[#0066FF]" size={22} /></div>
         ) : tab === "posts" && postsStatus === "loading" ? (
@@ -403,7 +411,7 @@ function ProfileContent({ username, user, setUser }) {
         ) : shown.length === 0 ? (
           <p data-testid={`profile-empty-${tab}`} className="kv-state">{EMPTY[tab]}</p>
         ) : (
-          <WindowedMediaGrid items={shown} testId={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`} />
+          <WindowedMediaGrid items={shown} testId={tab === "posts" ? "profile-media-grid" : `profile-${tab}-grid`} bulk={isMe && tab === "posts" ? bulk : null} />
         )}
       </div>
       )}

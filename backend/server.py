@@ -1346,6 +1346,138 @@ def oauth_success_redirect(request: Request, user: dict) -> RedirectResponse:
                     secure=True, samesite="lax", max_age=604800, path="/")
     return resp
 
+_SOCIAL_LINK_PROVIDERS = {
+    "vimeo": ("https://api.vimeo.com/oauth/authorize", "public"),
+    "facebook": ("https://www.facebook.com/v24.0/dialog/oauth", "public_profile"),
+    "instagram": ("https://www.instagram.com/oauth/authorize", "instagram_business_basic"),
+    "tiktok": ("https://www.tiktok.com/v2/auth/authorize/", "user.info.basic"),
+}
+
+
+def _social_link_config(provider):
+    from cryptography.fernet import Fernet
+
+    if provider not in _SOCIAL_LINK_PROVIDERS:
+        return None
+    client_id = os.getenv(provider.upper() + "_CLIENT_ID")
+    secret = os.getenv(provider.upper() + "_CLIENT_SECRET")
+    key = os.getenv("SOCIAL_LINK_ENCRYPTION_KEY")
+    origin = os.getenv("PUBLIC_APP_URL")
+    if not all((client_id, secret, key, origin)) or not origin.startswith("https://"):
+        return None
+    try:
+        cipher = Fernet(key.encode("ascii"))
+    except (ValueError, UnicodeError):
+        return None
+    return client_id, secret, cipher, f"{origin.rstrip('/')}/api/social-accounts/{provider}/callback"
+
+
+@api_router.get("/social-accounts")
+async def list_linked_social_accounts(response: Response, user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    fields = {f"{provider}.display_name": 1 for provider in _SOCIAL_LINK_PROVIDERS}
+    row = await db.social_account_links.find_one({"_id": str(user["_id"])}, fields) or {}
+    return {provider: {"available": _social_link_config(provider) is not None, "account": row.get(provider)}
+            for provider in _SOCIAL_LINK_PROVIDERS}
+
+
+@api_router.post("/social-accounts/{provider}/start")
+async def start_social_link(provider: str, response: Response, user: dict = Depends(get_current_user)):
+    import hashlib
+    import secrets
+    from urllib.parse import urlencode
+
+    config = _social_link_config(provider)
+    if not config:
+        raise HTTPException(status_code=503, detail="Account linking is unavailable for this provider.")
+    client_id, _, _, callback = config
+    state = secrets.token_urlsafe(32)
+    state_hash = hashlib.sha256(state.encode()).hexdigest()
+    await db.social_account_links.update_one({"_id": str(user["_id"])}, {"$set": {
+        f"{provider}_pending": {"state_hash": state_hash, "expires_at": time.time() + 600}
+    }}, upsert=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    endpoint, scope = _SOCIAL_LINK_PROVIDERS[provider]
+    client_field = "client_key" if provider == "tiktok" else "client_id"
+    params = {client_field: client_id, "redirect_uri": callback, "response_type": "code",
+              "scope": scope, "state": state}
+    if provider == "instagram":
+        params["enable_fb_login"] = "0"
+    return {"url": endpoint + "?" + urlencode(params)}
+
+
+async def _social_account_token(client, provider, client_id, secret, callback, code):
+    form = {"grant_type": "authorization_code", "code": code, "redirect_uri": callback}
+    if provider == "vimeo":
+        result = await client.post("https://api.vimeo.com/oauth/access_token",
+                                   data=form, auth=(client_id, secret))
+        profile_url, params, name_field = "https://api.vimeo.com/me", {}, "name"
+    elif provider == "facebook":
+        result = await client.post("https://graph.facebook.com/v24.0/oauth/access_token",
+                                   data={**form, "client_id": client_id, "client_secret": secret})
+        profile_url, params, name_field = "https://graph.facebook.com/v24.0/me", {"fields": "name"}, "name"
+    elif provider == "instagram":
+        result = await client.post("https://api.instagram.com/oauth/access_token",
+                                   data={**form, "client_id": client_id, "client_secret": secret})
+        profile_url, params, name_field = "https://graph.instagram.com/v24.0/me", {"fields": "username"}, "username"
+    else:
+        result = await client.post("https://open.tiktokapis.com/v2/oauth/token/",
+                                   data={**form, "client_key": client_id, "client_secret": secret})
+        profile_url, params, name_field = "https://open.tiktokapis.com/v2/user/info/", {"fields": "display_name"}, "display_name"
+    result.raise_for_status()
+    token = result.json()["access_token"]
+    profile = await client.get(profile_url, params=params, headers={"Authorization": "Bearer " + token})
+    profile.raise_for_status()
+    body = profile.json()
+    if provider == "tiktok":
+        body = body["data"]["user"]
+    return token, str(body[name_field])[:200]
+
+
+@api_router.get("/social-accounts/{provider}/callback")
+async def finish_social_link(provider: str, state: str = "", code: str = "",
+                             user: dict = Depends(get_current_user)):
+    import hashlib
+    import httpx
+
+    def back(status):
+        return RedirectResponse("/import?mode=social&connection=" + status, status_code=303,
+                                headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+
+    config = _social_link_config(provider)
+    if not config or not code or not state or len(state) > 128 or len(code) > 4096:
+        return back("failed")
+    client_id, secret, cipher, callback = config
+    pending = f"{provider}_pending"
+    state_hash = hashlib.sha256(state.encode()).hexdigest()
+    owner = {"_id": str(user["_id"]), f"{pending}.state_hash": state_hash}
+    claim = await db.social_account_links.update_one(
+        {**owner, f"{pending}.expires_at": {"$gt": time.time()}, f"{pending}.used": {"$ne": True}},
+        {"$set": {f"{pending}.used": True}})
+    if not claim.modified_count:
+        return back("failed")
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            token, name = await _social_account_token(client, provider, client_id, secret, callback, code)
+        account = {"display_name": name, "token": cipher.encrypt(token.encode()).decode("ascii")}
+        saved = await db.social_account_links.update_one(
+            {**owner, f"{pending}.used": True},
+            {"$set": {provider: account}, "$unset": {pending: ""}})
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        return back("failed")
+    return back("linked" if saved.modified_count else "failed")
+
+
+@api_router.delete("/social-accounts/{provider}")
+async def unlink_social_account(provider: str, response: Response, user: dict = Depends(get_current_user)):
+    if provider not in _SOCIAL_LINK_PROVIDERS:
+        raise HTTPException(status_code=404, detail="Unknown social provider.")
+    await db.social_account_links.update_one({"_id": str(user["_id"])},
+                                            {"$unset": {provider: "", f"{provider}_pending": ""}})
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"ok": True}
+
+
 @api_router.get("/auth/{provider}/start")
 async def oauth_start(provider: str, request: Request):
     if provider not in ("google", "discord") or not hasattr(oauth, provider):

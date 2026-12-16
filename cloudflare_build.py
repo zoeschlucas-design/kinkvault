@@ -969,6 +969,8 @@ def perf_shell(out):
     html = out / "frontend/public/index.html"
     text = html.read_text(encoding="utf-8")
     fonts_css = (ROOT / "frontend/fonts.css").read_text(encoding="utf-8").strip()
+    for filename in ("privacy.html", "data-deletion.html", "policy.css"):
+        shutil.copyfile(ROOT / "frontend/public" / filename, out / "frontend/public" / filename)
     fonts_dir = ROOT / "frontend/public/static/fonts"
     shutil.copytree(fonts_dir, out / "frontend/public/static/fonts", dirs_exist_ok=True)
     # Mockup hero art (Dec 16 2026 redesign): served as static files from /heroes/.
@@ -1072,6 +1074,8 @@ def prepare(mongo_only=False):
         # Neon Vault redesign (Dec 16 2026): shared UI primitives and the design layer Layout.jsx imports.
         "frontend/src/components/kv-ui.jsx",
         "frontend/src/components/neon-vault.css",
+        # Bulk delete select mode (Dec 16 2026).
+        "frontend/src/components/BulkSelect.jsx",
         "frontend/src/components/Layout.jsx",
         "frontend/src/components/MediaCard.jsx",
         "frontend/src/components/PostCard.jsx",
@@ -1139,7 +1143,7 @@ def prepare(mongo_only=False):
     auth_source = auth_source.replace('const Shell = ({ children })', 'const Shell = ({ children })')
     auth_page.write_text(auth_source, encoding="utf-8")
     import_page = OUT / "frontend/src/pages/ImportUrl.jsx"
-    import_source = import_page.read_text(encoding="utf-8")
+    import_source = (ROOT / "frontend/src/pages/ImportUrl.jsx").read_text(encoding="utf-8")
     import_source = import_source.replace('className="max-w-[1200px] mx-auto', 'className="kv-create-redesign max-w-[1200px] mx-auto', 1)
     import_page.write_text(import_source, encoding="utf-8")
     # Operational monitoring patch against the native source, preserving native admin handlers.
@@ -1327,6 +1331,16 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
     discovery_start = '@api_router.get("/search/suggest")'
     discovery_end = '@api_router.get("/media/{media_id}")'
     authored_server = (ROOT / "backend/server.py").read_text(encoding="utf-8")
+    oauth_start = '@api_router.get("/auth/{provider}/start")'
+    social_routes = authored_server[authored_server.index("_SOCIAL_LINK_PROVIDERS ="):authored_server.index(oauth_start)]
+    replace_once(server, oauth_start, social_routes + oauth_start)
+    replace_once(OUT / "worker.mjs", "SESSION_SECRET:env.SESSION_SECRET,",
+                 "SESSION_SECRET:env.SESSION_SECRET,VIMEO_CLIENT_ID:env.VIMEO_CLIENT_ID||'',"
+                 "VIMEO_CLIENT_SECRET:env.VIMEO_CLIENT_SECRET||'',"
+                 "FACEBOOK_CLIENT_ID:env.FACEBOOK_CLIENT_ID||'',FACEBOOK_CLIENT_SECRET:env.FACEBOOK_CLIENT_SECRET||'',"
+                 "INSTAGRAM_CLIENT_ID:env.INSTAGRAM_CLIENT_ID||'',INSTAGRAM_CLIENT_SECRET:env.INSTAGRAM_CLIENT_SECRET||'',"
+                 "TIKTOK_CLIENT_ID:env.TIKTOK_CLIENT_ID||'',TIKTOK_CLIENT_SECRET:env.TIKTOK_CLIENT_SECRET||'',"
+                 "SOCIAL_LINK_ENCRYPTION_KEY:env.SOCIAL_LINK_ENCRYPTION_KEY||'',")
     native_server = server.read_text(encoding="utf-8")
     discovery = authored_server[authored_server.index("def _public_discovery_media"):
                                 authored_server.index(discovery_end, authored_server.index(discovery_start))]
@@ -1740,6 +1754,14 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.private_mode import install as install_private_mode
 
         install_private_mode(ROOT, OUT)
+        # Media pipeline performance overrides run last so they replace earlier definitions.
+        from cloudflare.media_perf import install as install_media_perf
+
+        install_media_perf(ROOT, OUT)
+        from cloudflare.bulk_delete import install as install_bulk_delete, install_admin as install_bulk_delete_admin
+
+        install_bulk_delete(ROOT, OUT)
+        install_bulk_delete_admin(OUT)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.
@@ -1920,7 +1942,7 @@ def config(overlay=None):
     # Consumer attachment remains opt-in independently of infrastructure.
     result["containers"].extend([
         {"class_name":"AIBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
-        {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+        {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-4","max_instances":1},
     ])
     result["durable_objects"]["bindings"].extend([
         {"name":"AI_BACKEND","class_name":"AIBackend"},

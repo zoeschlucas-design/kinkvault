@@ -831,6 +831,45 @@ html .kv-notification-panel [data-testid="notif-mark-all"] { min-height: 44px; c
   html .kv-community .mx-explore .mx-quick > :is(a, button) { font-size: 12px; }
   .mx-btn, .mx-sort, html .kv-community .mx-chip-row .mx-chips > .nv-pill, html .kv-community .mx-msg-tabs > button, .mx-menu-count, html .kv-community .mx-archive .nv-month-title span { font-size: 12px; }
 }
+
+/* ---------- Bulk delete select mode (Dec 16 2026) ---------- */
+.kv-bulk-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.kv-bulk-controls-profile { padding: 8px 2px 10px; }
+.kv-bulk-controls .kv-bulk-btn { min-height: var(--nv-tap, 44px); cursor: pointer; }
+.kv-bulk-controls .kv-bulk-btn:disabled { opacity: .5; cursor: default; }
+.kv-bulk-tile { position: relative; min-width: 0; border-radius: var(--nv-r-sm, 12px); }
+.kv-bulk-tile > .kv-bulk-tile-inner { height: 100%; }
+.kv-bulk-tile > .kv-bulk-tile-inner > * { height: 100%; }
+.kv-bulk-hit { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; min-height: 44px; padding: 0; border: 0;
+  border-radius: inherit; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.kv-bulk-hit:focus-visible { outline: 2px solid var(--nv-accent-hi, #6CC4FF); outline-offset: 2px; }
+.kv-bulk-check { position: absolute; top: 8px; left: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .9); background: rgba(2, 6, 15, .6); color: #fff; }
+.kv-bulk-tile[data-selected="true"] .kv-bulk-check { background: var(--nv-accent-grad, #1E90FF); border-color: #fff; }
+.kv-bulk-tile[data-selected="true"] { box-shadow: 0 0 0 2px var(--nv-accent-hi, #6CC4FF), var(--nv-glow-strong, 0 0 18px rgba(30, 144, 255, .6)); }
+.kv-bulk-tile[data-selected="true"] > .kv-bulk-tile-inner { opacity: .82; }
+.kv-bulk-bar { position: fixed; z-index: 60; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+  bottom: calc(100px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px;
+  border-radius: var(--nv-r-pill, 999px); border: 1px solid var(--nv-border-hi, rgba(92, 190, 255, .75));
+  background: rgba(5, 13, 30, .97); color: var(--nv-text, #F3F7FF); box-shadow: 0 -8px 26px -14px rgba(30, 144, 255, .9), 0 10px 30px rgba(0, 0, 0, .5); }
+@media (min-width: 1024px) { .kv-bulk-bar { left: auto; right: 24px; bottom: 24px; min-width: 380px; } }
+.kv-bulk-count { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kv-bulk-delete, .kv-bulk-cancel { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px;
+  padding: 0 16px; border-radius: var(--nv-r-pill, 999px); font-size: 14px; font-weight: 700; cursor: pointer; }
+.kv-bulk-delete { border: 1px solid rgba(255, 90, 120, .7); background: #C8102E; color: #fff; }
+.kv-bulk-delete:disabled { opacity: .45; cursor: default; }
+.kv-bulk-cancel { border: 1px solid var(--nv-border, rgba(59, 160, 255, .3)); background: rgba(8, 18, 38, .9); color: var(--nv-text-2, #BFD0EA); }
+.kv-bulk-cancel:disabled { opacity: .5; cursor: default; }
+.kv-bulk-scrim { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: rgba(0, 0, 0, .66); }
+.kv-bulk-dialog { width: 100%; max-width: 360px; padding: 20px; border-radius: var(--nv-r-lg, 22px); border: 1px solid var(--nv-border-hi, rgba(92, 190, 255, .75));
+  background: var(--nv-card-solid, #07112A); color: var(--nv-text, #F3F7FF); box-shadow: var(--nv-glow-strong, 0 0 26px rgba(30, 144, 255, .5)); }
+.kv-bulk-dialog h2 { margin: 0 0 16px; font-size: 17px; font-weight: 800; line-height: 1.35; }
+.kv-bulk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.kv-bulk-progress { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; font-size: 13px; color: var(--nv-text-2, #BFD0EA); }
+.kv-bulk-progress progress { width: 100%; height: 8px; accent-color: var(--nv-accent, #1E90FF); }
+
 /* ===== iOS SAFE-AREA TOP FIX (Dec 16 2026) =====
    The mockup header rule reset padding to 0, which dropped .safe-header's env(safe-area-inset-top),
    so on iPhone (viewport-fit=cover) the logo/header sat under the status bar and notch.

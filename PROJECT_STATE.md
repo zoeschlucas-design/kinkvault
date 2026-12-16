@@ -1,5 +1,40 @@
 # KinkVault — project state
 
+## Media processor upgrade and MP4 skip (Dec 16, owner approved 6:06 AM CT)
+
+- Uploads that already play in browsers (H.264 Baseline/Main/High yuv420p in an MP4/MOV container, AAC-LC/MP3 or no audio) are no longer re-encoded. Files without faststart get a stream-copy remux. HEVC, 10-bit/4:4:4, WMV/AVI and other formats still go through the existing compression/transcode.
+- The single-item AI Data Config button always forces an AI re-run; automatic analysis keeps the complete/locked skip.
+- MediaBackend container instance type is standard-4 (4 vCPU, 12 GiB); web and AI stay standard-2. libx264 encodes without an explicit thread count use half the CPUs (2 on standard-4), so the two parallel FFmpeg slots share the cores.
+
+## Media pipeline performance (Dec 16)
+
+- New build-time module cloudflare/media_perf.py (installed last by cloudflare_build.py) replaces upload processing, poster selection, the thumbnail job worker and the automatic AI entry point in the generated server.
+- Uploads make the thumbnail or poster before compression/transcoding; a missing one is retried once on the final file, then marked thumb_status="failed" (serialized; videos stop showing as processing).
+- Posters: one duration probe, at most three input seeks, stop at the first acceptable frame (score >= KV_POSTER_MIN_SCORE, default 35), fitted inside 640x640. Local timing on 1 CPU: 0.2-0.5 s and 2 FFmpeg launches vs 0.7-2.8 s and 8 launches before.
+- Thumbnail jobs cap retries at KV_THUMB_MAX_ATTEMPTS (default 2), then fail permanently; the thumbnail backfill skips failed items.
+- Remote (over-cache) video reads use bounded ffprobe/seek timeouts, stop after a stalled read and cap at 60 s; upload processing FFmpeg runs share a KV_MEDIA_JOB_TIMEOUT deadline (default 3600 s).
+- Automatic vision calls are skipped when metadata is complete (analyzed, tagged, non-generic title) or title+studio locked and tagged; refresh, archive, retag and forced backfill still run.
+- scripts/thumbnail_backfill.py: dry run by default, resumable state file, conditional writes, --time-local timing mode. Not run against production.
+- Tests: tests/test_media_perf.py (17). Suite 150 -> 167 with the new module. Local build passed. Branch media-perf, not deployed.
+
+## Meta app submission assets
+
+- Added public privacy and linked social account deletion pages at `/privacy.html` and `/data-deletion.html`. The deletion instructions describe the existing owner-only Disconnect control. The existing 1024 × 1024 logo is `frontend/public/icon_src.png`.
+- Native build copies both pages and their stylesheet. Meta dashboard entry, category selection, and review remain pending.
+
+## Private social account linking
+
+- Added Facebook, Instagram, TikTok, and Vimeo OAuth linking and disconnect in Social Media import. Each connection belongs to its signed-in KinkVault member. Provider-specific callbacks use owner-scoped, single-use OAuth state with ten-minute expiry. Tokens are encrypted and excluded from browser responses.
+- Enable each provider with its `FACEBOOK`, `INSTAGRAM`, `TIKTOK`, or `VIMEO` `_CLIENT_ID` and `_CLIENT_SECRET` secrets and a shared Fernet `SOCIAL_LINK_ENCRYPTION_KEY`. Register `https://kinkvault.online/api/social-accounts/{provider}/callback` separately with each provider. For TikTok use the Login Kit client key as the client ID. Instagram linking uses the Business and Creator account API.
+- The current scopes support account identity. Connected-library browsing and import require additional API capabilities and remain pending.
+- Changed `backend/server.py`, `cloudflare_build.py`, and `frontend/src/pages/ImportUrl.jsx`. Generated server compilation, Worker syntax, JSX parsing, and simulated owner scoping and provider redirects passed. Provider setup, live sign-in, and deployment remain pending.
+
+## Social media import
+
+- Import URL now includes a Social media tab for YouTube, Instagram, TikTok, Facebook, X, Reddit, Threads, Bluesky, Snapchat, Pinterest, Twitch, and Vimeo. It uses the existing preview, selection, private draft, and import job flows. Providers that block extraction can be handled through their download features and KinkVault’s file upload.
+- Social links use credential-free requests. For account-only media, users can sign in on the provider’s website, download or export media where supported, and use KinkVault’s file uploader. Direct account linking requires separate provider integrations.
+- Changed `frontend/src/pages/ImportUrl.jsx`. JSX parsing and URL validation checks passed locally. Production deployment remains pending.
+
 ## RapidSeedbox stale cancellation recovery
 
 - The import detail poll and recent-job list now finalize RapidSeedbox cancellations after five minutes without progress. The MongoDB update checks the observed status and timestamp to avoid overwriting a fresh heartbeat. Completed files, duplicate counts, and stored media remain intact.

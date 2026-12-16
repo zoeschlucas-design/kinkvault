@@ -1,3 +1,4 @@
+import { BulkSelectTile } from "../components/BulkSelect";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams, useLocation, useNavigate, Link } from "react-router-dom";
 import api, { mediaSrc } from "../lib/api";
@@ -18,7 +19,7 @@ function rememberGrid(key, value) {
   SCROLL_CACHE[key] = value;
   while (Object.keys(SCROLL_CACHE).length > 4) delete SCROLL_CACHE[Object.keys(SCROLL_CACHE)[0]];
 }
-export function WindowedMediaGrid({items, testId = "media-grid"}) {
+export function WindowedMediaGrid({items, testId = "media-grid", bulk = null}) {
   const ref = useRef(null);
   const [range,setRange] = useState(null);
   useEffect(()=>{
@@ -51,7 +52,9 @@ export function WindowedMediaGrid({items, testId = "media-grid"}) {
   const start=range?range.first*range.cols:0;
   const end=range?range.last*range.cols:24;
   return <div ref={ref} className="aurora-media-grid" data-testid={testId} style={range?{paddingTop:range.first*range.step,paddingBottom:Math.max(0,Math.ceil(items.length/range.cols)-range.last)*range.step}:undefined}>
-    {items.slice(start,end).map(item=><MediaCard key={item.id} item={item}/>)}
+    {items.slice(start,end).map(item=>bulk?.active
+      ? <BulkSelectTile key={item.id} bulk={bulk} id={item.id} label={item.title}><MediaCard item={item}/></BulkSelectTile>
+      : <MediaCard key={item.id} item={item}/>)}
   </div>;
 }
 
