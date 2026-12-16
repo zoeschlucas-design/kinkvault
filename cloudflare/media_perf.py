@@ -485,4 +485,9 @@ def patch_server(source):
 
 def install(root, out):
     backend = out / "backend" / "server.py"
-    backend.write_text(patch_server(backend.read_text(encoding="utf-8")), encoding="utf-8")
+    source = patch_server(backend.read_text(encoding="utf-8"))
+    # Match frames + automatic HIGH visual links (Dec 16 2026), appended so the hooks see every worker.
+    import shutil
+    shutil.copy(root / "cloudflare" / "match_frames.py", out / "backend" / "match_frames.py")
+    source = source.rstrip("\n") + "\n\nimport match_frames  # installs Process Archive / AI hooks\n"
+    backend.write_text(source, encoding="utf-8")
