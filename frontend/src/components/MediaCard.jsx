@@ -13,7 +13,9 @@ function MediaCard({ item }) {
       <Link to={`/media/${item.id}`} data-testid={`media-card-${item.id}`} className="kv-gallery-link" aria-label={item.title || "View media"}>
         <div className="kv-gallery-art">
           {video ? (
-            <img src={item.thumb_url ? mediaSrc(item.thumb_url) : undefined} alt="" loading="lazy" decoding="async" />
+            item.thumb_url ? <img src={mediaSrc(item.thumb_url)} alt="" loading="lazy" decoding="async" /> : (
+              <span className="mx-poster" data-testid={`video-poster-${item.id}`}><span className="mx-poster-ring"><Play size={18} fill="currentColor" aria-hidden="true" /></span><span className="mx-poster-title">{item.title || "Video"}</span></span>
+            )
           ) : (
             <img src={mediaSrc(item.thumb_url || item.url)} alt={item.ai_caption || ""} loading="lazy" decoding="async" />
           )}

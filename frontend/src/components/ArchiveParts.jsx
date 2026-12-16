@@ -12,7 +12,7 @@ export const ArchiveTile = ({ m }) => (
   <Link to={`/media/${m.id}`} data-testid={`archive-tile-${m.id}`}
     className="nv-tile group">
     {thumbOf(m) ? <img src={thumbOf(m)} alt={m.title || ""} loading="lazy" decoding="async" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-      : <div className="w-full h-full flex items-center justify-center text-[#52525B]"><Play size={22} /></div>}
+      : <span className="mx-poster"><span className="mx-poster-ring"><Play size={18} fill="currentColor" aria-hidden="true" /></span><span className="mx-poster-title">{m.title || "Video"}</span></span>}
     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
     <SaveButton item={m} />
     <span className="absolute bottom-1.5 left-2 right-2 text-[11px] text-white truncate opacity-0 group-hover:opacity-100 transition-opacity">{m.title}</span>
@@ -76,11 +76,11 @@ export const Timeline = ({ months, sel, onPick, selectedCount }) => {
         </div>
       </div>
       <div className="nv-archive-side" aria-label="Archive statistics">
-        <div><span className="mx-stat-ic"><Play size={13} aria-hidden="true" /></span><p><strong>{total.toLocaleString()}</strong><small>Total Items</small></p></div>
-        <div><span className="mx-stat-ic"><CalendarDays size={13} aria-hidden="true" /></span><p><strong>{months.length}</strong><small>Active Months</small></p></div>
+        <div><span className="mx-stat-ic"><Play size={13} aria-hidden="true" /></span><p><strong>{total.toLocaleString()}</strong><small>Items</small></p></div>
+        <div><span className="mx-stat-ic"><CalendarDays size={13} aria-hidden="true" /></span><p><strong>{months.length}</strong><small>Months</small></p></div>
         {growth !== null
-          ? <div><span className="mx-stat-ic mx-stat-ic-plain"><TrendingUp size={16} aria-hidden="true" /></span><p><strong>+{growth.toLocaleString()}%</strong><small>Growth (6 Months)</small></p></div>
-          : typeof selectedCount === "number" && <div><span className="mx-stat-ic"><Layers size={13} aria-hidden="true" /></span><p><strong>{selectedCount.toLocaleString()}</strong><small>Selected Period</small></p></div>}
+          ? <div><span className="mx-stat-ic mx-stat-ic-plain"><TrendingUp size={16} aria-hidden="true" /></span><p><strong>+{growth.toLocaleString()}%</strong><small>6-mo growth</small></p></div>
+          : typeof selectedCount === "number" && <div><span className="mx-stat-ic"><Layers size={13} aria-hidden="true" /></span><p><strong>{selectedCount.toLocaleString()}</strong><small>Selected</small></p></div>}
       </div>
     </GlassCard>
   );

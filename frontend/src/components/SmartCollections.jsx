@@ -40,8 +40,7 @@ export default function SmartCollections() {
                 <strong>{row.label}</strong>
                 <small>
                   {row.type === "trending" ? <TrendingUp size={12} aria-hidden="true" /> : <Clock size={12} aria-hidden="true" />}
-                  {row.type === "trending" ? "Trending" : row.items.length + " new this week"}
-                  {typeof count === "number" ? " · " + count.toLocaleString() + " posts" : ""}
+                  {typeof count === "number" ? count.toLocaleString() + " items" : (row.type === "trending" ? "Trending" : row.items.length + " new")}
                 </small>
               </span>
             </Link>

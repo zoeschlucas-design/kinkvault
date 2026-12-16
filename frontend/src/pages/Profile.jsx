@@ -11,7 +11,7 @@ import { ActiveText, ActivityToggle } from "../components/ActivityStatus";
 import MediaCard from "../components/MediaCard";
 import { WindowedMediaGrid } from "./Explore";
 import { useFeedCache, readFeedCache, restoreScroll } from "../hooks/useFeedCache";
-import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown, Users, Heart, SquarePlay, CloudUpload, Clock, Layers, Ban, ChevronRight, UserRound, LayoutGrid, Crown } from "lucide-react";
+import { Loader2, UserPlus, UserCheck, Pencil, Check, X, Camera, Download, Shield, Grid3x3, UserSquare, MessageCircle, Repeat2, Archive, Lock, Settings as SettingsIcon, ShieldCheck, ChevronDown, Users, Heart, SquarePlay, Upload as UploadTray, Clock, Layers, Ban, ChevronRight, UserRound, LayoutGrid, Crown } from "lucide-react";
 import { toast } from "sonner";
 import { VerifiedBadge } from "../components/VerifiedBadge";
 import { DonorBadge } from "../components/DonorBadge";
@@ -75,6 +75,7 @@ function ProfileContent({ username, user, setUser }) {
   const setTab = (k, push) => setSp(k === "menu" ? {} : { tab: k }, { replace: !push });
   const [mine, setMine] = useState({});
   const [showBlocks, setShowBlocks] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
   useEffect(() => {
     if (!ownView) return undefined;
     let alive = true;
@@ -229,7 +230,7 @@ function ProfileContent({ username, user, setUser }) {
     { icon: Users, value: profile.followers ?? 0, label: "Followers", testId: "followers-btn", onClick: () => setConnKind("followers") },
   ];
   const menu = [
-    { key: "posts", icon: CloudUpload, label: "My Uploads", count: fmt(profile.media_count), go: () => setTab("posts", true) },
+    { key: "posts", icon: UploadTray, label: "My Uploads", count: fmt(profile.media_count), go: () => setTab("posts", true) },
     { key: "bookmarks", icon: Heart, label: "Favorites", count: favLabel, go: () => setTab("bookmarks", true) },
     { key: "history", icon: Clock, label: "Watch History", count: mine.history ? fmt(mine.history) : null, go: () => setTab("history", true) },
     { key: "collections", icon: Layers, label: "Collections", count: mine.collections ? fmt(mine.collections) : null, go: () => setTab("collections", true) },
@@ -364,25 +365,24 @@ function ProfileContent({ username, user, setUser }) {
                 )}
               </div>
             ))}
-            <Link to="/settings" className="mx-menu-row" data-testid="profile-menu-settings">
+            <button type="button" className="mx-menu-row" data-testid="profile-menu-settings" aria-expanded={showAccount} aria-controls="profile-account-section" onClick={() => setShowAccount((v) => !v)}>
               <SettingsIcon size={19} aria-hidden="true" />
               <span className="mx-menu-label">Account &amp; Settings</span>
-              <ChevronRight size={16} aria-hidden="true" className="mx-menu-chev" />
-            </Link>
-          </nav>
-          {!editing && (
-            <div className="nv-profile-secondary mx-secondary" data-testid="profile-secondary-actions">
-              <div className="nv-pill-row" role="group" aria-label="Profile shortcuts">
-                <Link to="/import" data-testid="profile-import-link" className="nv-pill"><Download size={15} /> Import</Link>
+              <ChevronRight size={16} aria-hidden="true" className={"mx-menu-chev" + (showAccount ? " is-open" : "")} />
+            </button>
+            {showAccount && (
+              <div id="profile-account-section" className="mx-account" data-testid="profile-secondary-actions">
+                <Link to="/settings" className="mx-sub-row" data-testid="profile-settings-page-link"><SettingsIcon size={16} aria-hidden="true" /> Settings &amp; privacy</Link>
+                <Link to="/import" data-testid="profile-import-link" className="mx-sub-row"><Download size={16} aria-hidden="true" /> Import</Link>
                 {(user.role === "admin" || user.role === "moderator") && (
-                  <Link to="/admin" data-testid="profile-admin-link" className="nv-pill"><Shield size={15} /> {user.role === "admin" ? "Admin" : "Mod"}</Link>
+                  <Link to="/admin" data-testid="profile-admin-link" className="mx-sub-row"><Shield size={16} aria-hidden="true" /> {user.role === "admin" ? "Admin" : "Moderation"}</Link>
                 )}
-                <ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} />
-                {!profile.verified && <VerificationRequest />}
+                <div className="mx-sub-wrap"><ProfileSongEditor song={profile.profile_song} onChange={(profile_song) => setProfile((p) => ({ ...p, profile_song }))} /></div>
+                {!profile.verified && <div className="mx-sub-wrap"><VerificationRequest /></div>}
+                <ProfilePrivacy user={user} setUser={setUser} />
               </div>
-              <ProfilePrivacy user={user} setUser={setUser} />
-            </div>
-          )}
+            )}
+          </nav>
         </div>
       ) : (
       <div className="kv-profile-gallery">

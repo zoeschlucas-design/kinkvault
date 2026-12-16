@@ -680,11 +680,6 @@ html .kv-community .nv-explore-shortcuts svg { width: 13px; height: 13px; }
   html .kv-community .mx-archive .nv-archive-chart .nv-archive-side p { display: grid !important; gap: 0; }
   html .kv-community .mx-archive .nv-archive-chart > .min-w-0 { min-width: 0; }
   html .kv-community .mx-archive .nv-archive-chart .nv-archive-side { border-top: 0; margin: 0; padding-top: 0; min-width: 0; }
-  html .kv-community .mx-studios .nv-studio-card { position: relative; display: block; overflow: hidden; }
-  html .kv-community .mx-studios .nv-studio-art { position: absolute; inset: 0; height: 100%; }
-  html .kv-community .mx-studios .nv-studio-art img { width: 100%; height: 100%; object-fit: cover; }
-  html .kv-community .mx-studios .nv-studio-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(2, 6, 15, .95) 0%, rgba(2, 6, 15, .6) 28%, rgba(2, 6, 15, 0) 52%); pointer-events: none; }
-  html .kv-community .mx-studios .nv-studio-body { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 0 9px 8px; background: none; }
 }
 @media (max-width: 639px) {
   /* pass 2: offsets measured from overlay/*.png */
@@ -715,7 +710,6 @@ html .kv-community .nv-explore-shortcuts svg { width: 13px; height: 13px; }
   html .kv-community .mx-archive .mx-month-head { margin-top: 16px; }
   html .kv-community .mx-msg-tabs { margin-top: 0; }
   html .kv-community .mx-conv::after, html .kv-community .mx-conv::before { display: none !important; content: none !important; }
-  html .kv-community .mx-studios .nv-studio-body { top: auto; height: auto !important; min-height: 0 !important; padding: 0 9px 9px !important; margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .mx-hero-img { transition: none; } }
 /* ===== SITE-WIDE MOCKUP LANGUAGE (Dec 16 2026, round 2) ===== */
@@ -787,4 +781,53 @@ html .kv-notification-panel [data-testid="notif-mark-all"] { min-height: 44px; c
   .mx-name-text { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   html .kv-community .mx-profile .mx-name.is-long { font-size: 20px; line-height: 23px; padding-top: 3px; }
   html .kv-community .mx-profile .mx-name > svg, html .kv-community .mx-profile .mx-name > span:not(.mx-name-text) { flex-shrink: 0; margin-top: 4px; }
+}
+/* ===== PRISM v7 REVIEW FIXES (Dec 16 2026) ===== */
+/* Videos with no poster from the backend: a styled poster tile, never blank */
+.mx-poster { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; text-align: center;
+  background: radial-gradient(circle at 50% 38%, rgba(30, 144, 255, .28), rgba(7, 17, 42, .96) 62%), #07112A; color: #A9C4E8; }
+.mx-poster-ring { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 1.5px solid rgba(108, 196, 255, .85); color: #CFE6FF; box-shadow: 0 0 14px rgba(30, 144, 255, .6); }
+.mx-poster-ring svg { margin-left: 2px; }
+.mx-poster-title { max-width: 100%; font-size: 12px; line-height: 14px; font-weight: 600; color: #BFD0EA; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.nv-tile .mx-poster { z-index: 0; }
+@media (max-width: 639px) {
+  html .kv-community :is(.mx-explore, .mx-profile) .aurora-media-grid .mx-poster-title { display: none; }
+  html .kv-community :is(.mx-explore, .mx-profile) .aurora-media-grid .mx-poster-ring { width: 30px; height: 30px; }
+  /* Studios: image in the top 112px, name and count in a dark footer */
+  html .kv-community .mx-studios .nv-studio-card { display: flex; flex-direction: column; background: rgba(5, 13, 28, .96); }
+  html .kv-community .mx-studios .nv-studio-art { position: relative; height: 112px; flex: 0 0 112px; }
+  html .kv-community .mx-studios .nv-studio-body { position: static; padding: 6px 9px 0; }
+  html .kv-community .mx-studios .nv-studio-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html .kv-community .mx-studios .mx-studio-sorts > .nv-pill.is-active { background: linear-gradient(180deg, #3CC8FF, #1E9BFF); color: #021024; border-color: #8ADCFF; box-shadow: 0 0 16px rgba(60, 200, 255, .75); }
+  /* Messages: one segmented track */
+  html .kv-community .mx-msg-tabs { margin: 0 12px; padding: 2px; gap: 0; height: 33px; border-radius: 999px; border: 1px solid rgba(59, 160, 255, .45); background: rgba(4, 12, 28, .92); overflow: visible; }
+  html .kv-community .mx-msg-tabs > button { flex: 1 1 0; min-width: 0; height: 27px; min-height: 27px; padding: 0 6px; border: 0; background: none; box-shadow: none; }
+  html .kv-community .mx-msg-tabs > button[aria-pressed="true"] { border: 0; }
+  html .kv-community .mx-msg-tabs > button::after { content: ""; position: absolute; inset: -9px 0; }
+  html .kv-community .mx-conv { border-color: rgba(92, 190, 255, .6) !important; box-shadow: var(--nv-glow-strong) !important; }
+  /* Profile menu rows + About: brighter rim */
+  .mx-menu-row { border-color: rgba(59, 160, 255, .5); box-shadow: 0 0 12px -6px rgba(30, 144, 255, .9); }
+  .mx-menu-chev { transition: transform .2s ease; }
+  .mx-menu-chev.is-open { transform: rotate(90deg); }
+  .mx-account { display: grid; gap: 6px; margin: 2px 0 4px; padding: 8px; border-radius: 12px; border: 1px solid rgba(59, 160, 255, .35); background: rgba(4, 12, 28, .9); }
+  .mx-sub-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 10px; color: #fff; font-size: 14px; font-weight: 600; background: rgba(8, 22, 48, .7); }
+  .mx-sub-row svg { color: var(--nv-accent-2); }
+  .mx-sub-wrap > * { width: 100%; }
+  .mx-account .kv-privacy-disclosure { max-width: none; }
+  /* 12px text floor */
+  html .kv-community .mx-explore .nv-collection-copy small { font-size: 12px; }
+  html .kv-community :is(.mx-explore, .mx-profile, .mx-saved) .aurora-media-grid .kv-gallery-badge { font-size: 12px; }
+  html .kv-community .mx-archive .nv-archive-axis { font-size: 12px; }
+  html .kv-community .mx-archive .nv-archive-chart { grid-template-columns: 1fr 112px; }
+  html .kv-community .mx-archive .nv-archive-side small { font-size: 12px; line-height: 14px; }
+  html .kv-community .mx-archive .nv-archive-side { gap: 6px; padding-left: 8px; }
+  html .kv-community .kv-mobile-nav .kv-nav-shortcut { font-size: 12px; letter-spacing: -.02em; }
+  .mx-crumbs { font-size: 12px; letter-spacing: .06em; }
+  html .kv-community .mx-profile .mx-tabs > button { font-size: 12px; gap: 4px; }
+  .mx-since, .mx-stat span, .mx-conv-time { font-size: 12px; }
+  .mx-tab-badge { min-width: 18px; height: 18px; font-size: 12px; }
+  .mx-premium { font-size: 12px; }
+  html .kv-community .mx-explore .nv-cat-label { font-size: 12px; }
+  html .kv-community .mx-explore .mx-quick > :is(a, button) { font-size: 12px; }
+  .mx-btn, .mx-sort, html .kv-community .mx-chip-row .mx-chips > .nv-pill, html .kv-community .mx-msg-tabs > button, .mx-menu-count, html .kv-community .mx-archive .nv-month-title span { font-size: 12px; }
 }

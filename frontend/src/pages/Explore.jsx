@@ -6,7 +6,7 @@ import MediaCard from "../components/MediaCard";
 import FeedFYP from "../components/FeedFYP";
 import SearchBox from "../components/SearchBox";
 import SmartCollections from "../components/SmartCollections";
-import { Loader2, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle, Star, Layers, Gem, SlidersHorizontal } from "lucide-react";
+import { Loader2, Image as ImageIcon, Video, Clock, TrendingUp, Globe, Users, Hash, Sparkles, LayoutGrid, ChevronDown, BadgeCheck, Shuffle, Star, Layers, Gem } from "lucide-react";
 
 const PAGE = 24;
 // Remembers the grid + scroll position per filter-set so returning from a
@@ -91,7 +91,7 @@ function ExploreGrid({ viewer }) {
   };
   const { hash, key: locationKey } = useLocation();
   const searchArea = useRef(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters] = useState(false);
   useEffect(() => {
     if (hash === "#archive-search") searchArea.current?.querySelector("input")?.focus();
   }, [hash, locationKey]);
@@ -110,7 +110,7 @@ function ExploreGrid({ viewer }) {
   };
   const setFeed = (value) => changeFilter("feed", value === "following" ? value : "");
   const setViewMode = (value) => changeFilter("view", value === "fyp" ? value : "");
-  const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "recent");
+  const [sort, setSort] = useState(() => sessionStorage.getItem("ex_sort") || "trending");
   const [sortInit, setSortInit] = useState(false);
   const [items, setItems] = useState([]);
   const [tags, setTags] = useState([]);
@@ -255,7 +255,7 @@ function ExploreGrid({ viewer }) {
         <div className="mx-hero-fade" aria-hidden="true" />
         <div className="mx-hero-copy">
           <h1 className="mx-title">Explore</h1>
-          <p className="mx-sub">Discover new uploads, members and collections.</p>
+          <p className="mx-sub">Discover new content, creators, and collections.</p>
         </div>
       </header>
       {showSearch && (
@@ -287,11 +287,10 @@ function ExploreGrid({ viewer }) {
           </div>
           {!searching && (
             <div className="mx-head-actions">
-              <button type="button" className="mx-filter-btn" aria-expanded={showFilters} aria-controls="explore-filters" aria-label="Feed filters" onClick={() => setShowFilters((v) => !v)} data-testid="explore-filters-toggle"><SlidersHorizontal size={16} aria-hidden="true" /></button>
               <Link to="/archive" className="nv-see-all" data-testid="explore-see-all">See All</Link>
             </div>
           )}
-          {(searching || showFilters) && (
+          {(searching || showSearch || showFilters) && (
             <div id="explore-filters" className="mx-filters">
               {!searching && (
                 <div className="nv-pill-row nv-explore-shortcuts" role="group" aria-label="Feed and discovery shortcuts">
