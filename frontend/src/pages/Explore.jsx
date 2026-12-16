@@ -247,12 +247,11 @@ function ExploreGrid({ viewer }) {
     );
   }
 
-  const heroSrc = (() => { const it = items.find((i) => i.thumb_url); return it ? mediaSrc(it.thumb_url) : null; })();
   const showSearch = searching || hash === "#archive-search";
   return (
     <div className="kv-explore nv-explore mx-explore">
       <header className="mx-hero">
-        {heroSrc && <img src={heroSrc} alt="" aria-hidden="true" className="mx-hero-img" decoding="async" fetchPriority="high" />}
+        <img src="/heroes/hero-87.webp" alt="" aria-hidden="true" className="mx-hero-img mx-hero-art" decoding="async" fetchPriority="high" />
         <div className="mx-hero-fade" aria-hidden="true" />
         <div className="mx-hero-copy">
           <h1 className="mx-title">Explore</h1>

@@ -39,12 +39,11 @@ export default function Studios() {
     return list.filter((s) => s.name.toLowerCase().includes(needle) || (slug && s.slug.includes(slug)));
   }, [data, q]);
 
-  const heroSrc = coverSrc((data?.studios || []).find((x) => coverSrc(x.cover))?.cover);
 
   return (
     <div className="mx-studios max-w-[1200px] mx-auto px-4 sm:px-6 pt-4 sm:pt-8 pb-16" data-testid="studios-page">
       <header className="mx-hero mx-studios-hero">
-        {heroSrc && <img src={heroSrc} alt="" aria-hidden="true" className="mx-hero-img" decoding="async" fetchPriority="high" />}
+        <img src="/heroes/hero-13.webp" alt="" aria-hidden="true" className="mx-hero-img mx-hero-art mx-hero-art-13" decoding="async" fetchPriority="high" />
         <div className="mx-hero-fade" aria-hidden="true" />
         <div className="mx-hero-copy">
           <h1 className="mx-title">Studios</h1>

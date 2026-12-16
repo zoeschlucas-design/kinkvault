@@ -71,13 +71,11 @@ export default function Archive() {
   });
   const periodLabel = y ? `${m ? MONTHS[m - 1] + " " : ""}${y}` : "All Time";
   const periodCount = y ? months.filter((x) => x.year === y && (!m || x.month === m)).reduce((a, x) => a + x.count, 0) : months.reduce((a, x) => a + x.count, 0);
-  const heroItem = items.find((it) => it.thumb_url || (it.media_type === "image" && it.url));
-  const heroSrc = heroItem ? mediaSrc(heroItem.thumb_url || heroItem.url) : null;
 
   return (
     <div data-testid="archive-page" className="mx-archive max-w-7xl mx-auto sm:px-6">
       <header className="mx-hero mx-archive-hero">
-        {heroSrc && <img src={heroSrc} alt="" aria-hidden="true" className="mx-hero-img" decoding="async" fetchPriority="high" />}
+        <img src="/heroes/hero-87.webp" alt="" aria-hidden="true" className="mx-hero-img mx-hero-art" decoding="async" fetchPriority="high" />
         <div className="mx-hero-fade" aria-hidden="true" />
         <div className="mx-hero-copy aurora-archive-heading">
           <nav aria-label="Breadcrumb" className="mx-crumbs">

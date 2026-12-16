@@ -219,8 +219,6 @@ function ProfileContent({ username, user, setUser }) {
   if (!profile) return <div className="text-center py-32" role="status">Couldn’t load this profile. <button type="button" className="underline" onClick={retry}>Try again</button></div>;
 
   const isMe = user && user.id === profile.id;
-  const bannerItem = items.find((i) => i.thumb_url || i.url);
-  const bannerSrc = bannerItem ? mediaSrc(bannerItem.thumb_url || bannerItem.url) : null;
 
   const fmt = (n) => (typeof n === "number" ? n.toLocaleString() : null);
   const favLabel = mine.favorites === 200 ? "200+" : fmt(mine.favorites);
@@ -248,10 +246,8 @@ function ProfileContent({ username, user, setUser }) {
       <div className="kv-profile-cover mx-profile-hero" data-testid="profile-banner">
         {profile.cover_url ? (
           <img data-testid="profile-cover-img" src={avatarSrc(profile.cover_url)} alt="" className="mx-hero-img" fetchPriority="high" />
-        ) : bannerSrc ? (
-          <img src={bannerSrc} alt="" className="mx-hero-img" fetchPriority="high" />
         ) : (
-          <div className="absolute inset-0 kv-profile-default-cover" />
+          <img src="/heroes/hero-87.webp" alt="" aria-hidden="true" className="mx-hero-img mx-hero-art" fetchPriority="high" data-testid="profile-cover-fallback" />
         )}
         <div className="mx-hero-fade" aria-hidden="true" />
         {isMe && editing && <CoverControls profile={profile} setProfile={setProfile} setUser={setUser} />}
@@ -282,7 +278,7 @@ function ProfileContent({ username, user, setUser }) {
               <input value={uname} onChange={(e) => setUname(e.target.value)} data-testid="edit-username" placeholder="username" aria-label="Username" className="mx-input" />
             </div>
           ) : (
-            <h1 data-testid="profile-name" className="mx-name"><span className="truncate">{profile.display_name}</span><VerifiedBadge show={profile.verified} size={18} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={16} testId="profile-donor-badge" /></h1>
+            <h1 data-testid="profile-name" className={"mx-name" + ((profile.display_name || "").length > 12 ? " is-long" : "")}><span className="mx-name-text">{profile.display_name}</span><VerifiedBadge show={profile.verified} size={18} testId="profile-verified-badge" /><DonorBadge tier={profile.donor_tier} size={16} testId="profile-donor-badge" /></h1>
           )}
           <div className="mx-actions">
             {isMe ? (

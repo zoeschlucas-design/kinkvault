@@ -718,3 +718,73 @@ html .kv-community .nv-explore-shortcuts svg { width: 13px; height: 13px; }
   html .kv-community .mx-studios .nv-studio-body { top: auto; height: auto !important; min-height: 0 !important; padding: 0 9px 9px !important; margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .mx-hero-img { transition: none; } }
+/* ===== SITE-WIDE MOCKUP LANGUAGE (Dec 16 2026, round 2) ===== */
+.mx-hero-img.mx-hero-art { left: 0; right: 0; width: 100%; object-position: 72% 16%; }
+.mx-hero-img.mx-hero-art-13 { object-position: 88% 18%; }
+.mx-btn-lg { height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14px; }
+.mx-empty { padding: 36px 20px; text-align: center; margin-top: 12px; }
+/* Age gate: hero art behind a glass panel */
+.mx-gate-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 20%; opacity: .9; pointer-events: none; }
+.mx-gate-fade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, #02060F 8%, rgba(2, 6, 15, .55) 55%, rgba(2, 6, 15, .2)), linear-gradient(90deg, rgba(2, 6, 15, .85), rgba(2, 6, 15, .1)); }
+html [data-testid="age-gate-modal"] { background: #02060F !important; }
+html [data-testid="age-gate-modal"] .kv-age-panel { background: rgba(5, 13, 28, .82) !important; border: 1px solid rgba(92, 190, 255, .6) !important; border-radius: 22px !important; box-shadow: 0 0 30px -8px rgba(30, 144, 255, .9) !important; }
+.mx-gate-title { font-size: clamp(30px, 9vw, 44px); line-height: 1.05; }
+/* Notifications dropdown: glass panel, card rows */
+html .kv-notification-panel { background: rgba(4, 11, 26, .97) !important; border: 1px solid rgba(92, 190, 255, .55) !important; border-radius: 18px !important; box-shadow: 0 0 30px -8px rgba(30, 144, 255, .8), 0 18px 40px rgba(0, 0, 0, .6) !important; overflow: hidden; }
+html .kv-notification-panel > div:first-child { border-color: rgba(59, 160, 255, .25) !important; }
+html .kv-notification-panel > div:first-child > span { font-size: 17px; font-weight: 800; }
+html .kv-notification-panel [data-testid^="notif-item"] { margin: 6px 8px; border-radius: 12px; border: 1px solid rgba(59, 160, 255, .3); background: linear-gradient(90deg, rgba(8, 22, 48, .9), rgba(4, 12, 28, .9)); min-height: 52px; }
+html .kv-notification-panel [data-testid="notif-mark-all"] { min-height: 44px; color: var(--nv-accent-2); }
+/* Settings / Auth / ForYou / Members: CSS heroes and glass panels */
+@media (max-width: 639px) {
+  html .kv-community[data-mock] .mx-page-hero { width: 100vw; margin-left: calc(50% - 50vw); height: 154px; padding: 60px 15px 0; margin-bottom: 8px; }
+  html .kv-community[data-mock="saved"] main > div:first-child, html .kv-community[data-mock="upload"] main > div:first-child { padding-top: 0 !important; margin-top: 0 !important; }
+  html .kv-community[data-mock="upload"] main > div:first-child > :first-child { margin-top: 0 !important; }
+  html .kv-community:is([data-mock="home"], [data-mock="foryou"], [data-mock="members"], [data-mock="media"]) main { padding-top: 56px !important; }
+  html .kv-community[data-mock="auth"] main { padding-top: 0 !important; }
+  /* Settings: hero art behind the existing heading */
+  html .kv-community[data-mock="settings"] [data-testid="settings-page"] { padding-top: 0 !important; }
+  html .kv-community[data-mock="settings"] [data-testid="settings-page"] > div:first-child { position: relative; height: 154px; width: 100vw; margin: 0 0 8px calc(50% - 50vw); padding: 66px 15px 0;
+    background: linear-gradient(90deg, #02060F 0%, rgba(2, 6, 15, .8) 26%, rgba(2, 6, 15, .2) 55%, rgba(2, 6, 15, 0) 72%), linear-gradient(0deg, #02060F 0%, rgba(2, 6, 15, 0) 50%), url("/heroes/hero-87.webp") 72% 16% / cover no-repeat; }
+  html .kv-community[data-mock="settings"] [data-testid="settings-page"] > div:first-child h1 { font-size: 28px; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+  html .kv-community[data-mock="settings"] [data-testid="settings-page"] > div:first-child p { font-size: 13px; color: #D5E1F3; }
+  /* ForYou / Members headings become hero strips */
+  html .kv-community:is([data-mock="foryou"], [data-mock="members"]) main { background: url("/heroes/hero-87.webp") 72% -6px / 100% auto no-repeat; }
+  html .kv-community:is([data-mock="foryou"], [data-mock="members"]) main::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 240px; pointer-events: none; z-index: 0;
+    background: linear-gradient(90deg, #02060F 0%, rgba(2, 6, 15, .75) 28%, rgba(2, 6, 15, 0) 70%), linear-gradient(0deg, #02060F 6%, rgba(2, 6, 15, 0) 60%); }
+  html .kv-community:is([data-mock="foryou"], [data-mock="members"]) main > * { position: relative; z-index: 1; }
+  html .kv-community:is([data-mock="foryou"], [data-mock="members"]) main h1 { font-size: 28px !important; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; text-transform: none; margin-top: 10px; }
+  /* Login / register: hero art behind the glass auth card */
+  html .kv-community[data-mock="auth"] main { background: url("/heroes/hero-87.webp") 70% 0 / auto 320px no-repeat; }
+  html .kv-community[data-mock="auth"] main::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 330px; pointer-events: none; background: linear-gradient(0deg, #02060F 4%, rgba(2, 6, 15, .35) 60%, rgba(2, 6, 15, .15)), linear-gradient(90deg, rgba(2, 6, 15, .7), rgba(2, 6, 15, 0) 70%); }
+  html .kv-community[data-mock="auth"] .kv-auth-redesign { position: relative; z-index: 1; margin-top: 170px; background: rgba(5, 13, 28, .88) !important; border: 1px solid rgba(92, 190, 255, .6) !important; border-radius: 22px !important; box-shadow: 0 0 30px -8px rgba(30, 144, 255, .9) !important; }
+  html .kv-community[data-mock="auth"] .kv-auth-redesign input { min-height: 46px; border-radius: 12px !important; font-size: 16px; }
+  html .kv-community[data-mock="auth"] [data-testid="auth-submit"] { min-height: 46px; border-radius: 999px !important; background: linear-gradient(180deg, #2C9BFF, #0B66E0) !important; box-shadow: 0 0 18px rgba(30, 144, 255, .8); }
+  html .kv-community[data-mock="auth"] [data-testid="oauth-google"] { min-height: 46px; border-radius: 999px !important; }
+  /* Saved + search results + feed shelves: dense image grids */
+  html .kv-community .mx-saved .aurora-media-grid { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 7px !important; columns: auto; }
+  html .kv-community .mx-saved .aurora-media-grid .kv-gallery-card { margin: 0; border-radius: 12px; border: 1px solid rgba(92, 190, 255, .45); box-shadow: 0 0 12px -5px rgba(30, 144, 255, .8); }
+  html .kv-community .mx-saved .aurora-media-grid .kv-gallery-art { aspect-ratio: 116 / 120 !important; border-radius: inherit; }
+  html .kv-community .mx-saved .aurora-media-grid .kv-gallery-caption { display: none; }
+  html .kv-community .mx-saved .aurora-media-grid .kv-gallery-card > [data-testid^="save-btn-"] { top: 6px; left: 6px; right: auto; width: 26px; height: 26px; }
+  /* Home: floating header over the page, featured carousel as an image-forward hero card */
+  html .kv-community[data-mock="home"] .aurora-top-tabs { margin-top: 2px; }
+  html .kv-community[data-mock="home"] .aurora-featured { border-radius: 18px; border: 1px solid rgba(92, 190, 255, .55); box-shadow: 0 0 24px -8px rgba(30, 144, 255, .9); overflow: hidden; }
+  html .kv-community[data-mock="home"] .aurora-featured + .aurora-dots + div { gap: 8px; }
+  html .kv-community[data-mock="home"] .aurora-featured + .aurora-dots + div > button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(59, 160, 255, .45); background: rgba(4, 12, 28, .92); color: #E6EEFA; font-weight: 600; }
+  html .kv-community[data-mock="home"] .aurora-dots > button { position: relative; }
+  html .kv-community[data-mock="home"] .aurora-dots > button::after { content: ""; position: absolute; inset: -12px -6px; }
+  html .kv-community[data-mock="home"] .aurora-shelf > a { border-radius: 12px; border: 1px solid rgba(92, 190, 255, .45); overflow: hidden; box-shadow: 0 0 12px -5px rgba(30, 144, 255, .8); }
+  html .kv-community[data-mock="home"] :is(.aurora-shelf-heading h2, .kv-feed-heading h2) { font-size: 15px; font-weight: 800; text-transform: none; letter-spacing: -.01em; }
+  html .kv-community[data-mock="home"] .kv-composer { border-radius: 16px; border: 1px solid rgba(92, 190, 255, .45); background: linear-gradient(180deg, rgba(10, 28, 60, .85), rgba(4, 12, 28, .92)); }
+  /* Media detail: glass panels */
+  html .kv-community[data-mock="media"] main :is(.kv-detail-panel, .kv-comments, section.kv-rail-panel) { border-radius: 16px; border: 1px solid rgba(59, 160, 255, .4); background: rgba(5, 13, 28, .9); }
+  html .kv-community[data-mock="media"] main [data-testid^="detail-tag-"] { min-height: 32px; border-radius: 999px; position: relative; }
+  html .kv-community[data-mock="media"] main [data-testid^="detail-tag-"]::after { content: ""; position: absolute; inset: -6px 0; }
+  /* Profile: long names wrap to two lines at a smaller size */
+  html .kv-community .mx-profile .mx-name-row { height: auto; min-height: 30px; align-items: flex-start; }
+  html .kv-community .mx-profile .mx-name { flex: 1 1 auto; min-width: 0; align-items: flex-start; }
+  .mx-name-text { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  html .kv-community .mx-profile .mx-name.is-long { font-size: 20px; line-height: 23px; padding-top: 3px; }
+  html .kv-community .mx-profile .mx-name > svg, html .kv-community .mx-profile .mx-name > span:not(.mx-name-text) { flex-shrink: 0; margin-top: 4px; }
+}

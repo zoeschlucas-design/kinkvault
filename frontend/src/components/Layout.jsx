@@ -442,7 +442,7 @@ function CommunityLayout({ children, user, personal = {}, allowMinimal = false }
   }, [user?.id]);
 
   const mockPath = mockLoc.pathname.replace(/\/+$/, "") || "/";
-  const mockPage = { "/explore": "explore", "/archive": "archive", "/chat": "chat", "/studios": "studios" }[mockPath] || (mockPath.startsWith("/u/") ? "profile" : undefined);
+  const mockPage = { "/": "home", "/explore": "explore", "/archive": "archive", "/chat": "chat", "/studios": "studios", "/saved": "saved", "/upload": "upload", "/settings": "settings", "/foryou": "foryou", "/members": "members", "/login": "auth", "/register": "auth" }[mockPath] || (mockPath.startsWith("/u/") ? "profile" : mockPath.startsWith("/media/") ? "media" : undefined);
   return (
     <div data-mock={mockPage} className={"kv-community min-h-screen"+(user?.id&&personal.compact?" kv-personal-compact":"")+(user?.id&&personal.reduceMotion?" kv-personal-motion":"")+(user?.id&&allowMinimal&&personal.hideFeatured?" kv-personal-minimal":"")}>
       <a href="#main-content" className="kv-skip">Skip to content</a>

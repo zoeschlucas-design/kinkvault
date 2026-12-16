@@ -138,7 +138,7 @@ export default function CommentThread({ mediaId, locked = false, onCountChange }
         <form onSubmit={submitTop} className="flex items-center gap-2 mb-3">
           <Avatar src={user.avatar_url} name={user.username} size={32} />
           <MentionInput wrapperClassName="flex-1 min-w-0" up data-testid={`comment-input-${mediaId}`} value={text} onChange={setText} placeholder="Write a comment…" className="w-full bg-[#141414] rounded-full px-4 py-2 text-sm text-[#FFFFFF] placeholder:text-[#52525B] focus:outline-none focus:ring-1 focus:ring-[#0066FF]" />
-          <button data-testid={`comment-submit-${mediaId}`} disabled={posting || !text.trim()} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">{posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
+          <button type="submit" aria-label="Post comment" data-testid={`comment-submit-${mediaId}`} disabled={posting || !text.trim()} className="w-9 h-9 rounded-full bg-[#0066FF] hover:bg-[#0055CC] disabled:opacity-40 flex items-center justify-center text-white shrink-0 transition-colors">{posting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
         </form>
       ) : (
         <button onClick={() => nav("/login")} className="text-sm text-[#4599FF] hover:underline mb-3">Log in to join the conversation</button>
