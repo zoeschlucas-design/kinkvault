@@ -133,7 +133,12 @@ class TestSong:
         finally:
             t2.delete(f"{BASE_URL}/api/auth/profile-song")
 
-    @pytest.mark.parametrize("url", ["https://example.com/song", "not a url", "https://open.spotify.com/user/x"])
+    @pytest.mark.parametrize("url", [
+        "https://example.com/song",
+        "not a url",
+        "https://open.spotify.com/user/x",
+        "https://evilyoutube.com/watch?v=dQw4w9WgXcQ",
+    ])
     def test_invalid_400(self, t2, url):
         assert t2.put(f"{BASE_URL}/api/auth/profile-song", json={"url": url}).status_code == 400
 
