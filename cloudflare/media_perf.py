@@ -340,9 +340,166 @@ def _ai_force_worker(m):
         return _ai_worker(m)
     finally:
         _kv_mp_local.force_ai = False
+
+# --- Upload MP4 skip, forced single-item AI, and thread sharing (Dec 16 2026) ---
+KV_BROWSER_VIDEO = {"h264": ({"yuv420p", "yuvj420p"},
+                             {"baseline", "constrained baseline", "main", "high"})}
+KV_BROWSER_AUDIO = {("aac", "lc"), ("mp3", None)}
+
+
+def _kv_probe_streams(path):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-show_streams",
+         "-show_format", "-of", "json", str(path)],
+        capture_output=True, timeout=60, check=True)
+    info = json.loads(result.stdout)
+    streams = info.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"
+                  and not s.get("disposition", {}).get("attached_pic")), None)
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    return video, audio, info.get("format", {})
+
+
+def _kv_faststart(path):
+    """True when the moov atom precedes mdat (progressive playback)."""
+    try:
+        with open(path, "rb") as handle:
+            while True:
+                header = handle.read(8)
+                if len(header) < 8:
+                    return False
+                size = int.from_bytes(header[:4], "big")
+                kind = header[4:8]
+                if kind == b"moov":
+                    return True
+                if kind == b"mdat":
+                    return False
+                if size == 1:
+                    size = int.from_bytes(handle.read(8), "big")
+                    handle.seek(size - 16, 1)
+                elif size == 0:
+                    return False
+                else:
+                    handle.seek(size - 8, 1)
+    except (OSError, ValueError):
+        return False
+
+
+def _kv_browser_playable(path):
+    """Return "ok", "remux" or None for an already browser-playable upload."""
+    try:
+        video, audio, fmt = _kv_probe_streams(path)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not video:
+        return None
+    formats = set((fmt.get("format_name") or "").split(","))
+    if not formats & {"mov", "mp4", "m4a", "3gp", "3g2", "mj2"}:
+        return None
+    rule = KV_BROWSER_VIDEO.get(video.get("codec_name"))
+    if not rule or video.get("pix_fmt") not in rule[0]:
+        return None
+    if (video.get("profile") or "").lower() not in rule[1]:
+        return None
+    if len(audio) > 1:
+        return None
+    for stream in audio:
+        codec, profile = stream.get("codec_name"), (stream.get("profile") or "").lower()
+        if not ((codec == "aac" and profile == "lc") or codec == "mp3"):
+            return None
+    return "ok" if _kv_faststart(path) else "remux"
+
+
+_kv_mp_compress_video_orig = compress_video
+
+
+def compress_video(media_id: str, user_id: str, storage_path: str, ext: str):
+    """Keep uploads that already play in browsers; remux only to add faststart."""
+    try:
+        local = ensure_cached(storage_path)
+        verdict = _kv_browser_playable(local)
+    except Exception:
+        verdict = None
+    if verdict == "ok":
+        sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+            "compressed": "skipped", "size_bytes": os.path.getsize(local),
+            "content_type": "video/mp4" if ext in ("mp4", "m4v") else "video/quicktime"}})
+        logger.info("compress skip %s: already browser-playable", media_id)
+        return storage_path, ext
+    if verdict == "remux":
+        out_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp:
+                out_path = tmp.name
+            _run_ffmpeg([_ffmpeg_bin(), "-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe",
+                         "-i", str(local), "-map", "0:V:0", "-map", "0:a?", "-c", "copy",
+                         "-movflags", "+faststart", out_path],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=1800)
+            if os.path.getsize(out_path) > 0 and _kv_faststart(out_path):
+                size = os.path.getsize(out_path)
+                with open(out_path, "rb") as handle:
+                    put_object_stream(storage_path, handle, "video/mp4", size)
+                sync_db().media.update_one({"_id": ObjectId(media_id)}, {"$set": {
+                    "compressed": "remuxed", "content_type": "video/mp4", "size_bytes": size}})
+                _invalidate_cache(storage_path)
+                logger.info("remuxed %s for faststart without re-encoding", media_id)
+                return storage_path, ext
+        except Exception as e:
+            logger.warning("faststart remux failed for %s (%s); re-encoding", media_id, type(e).__name__)
+        finally:
+            if out_path:
+                try:
+                    os.remove(out_path)
+                except OSError:
+                    pass
+    return _kv_mp_compress_video_orig(media_id, user_id, storage_path, ext)
+
+
+def _ai_data_config_worker(m):
+    """Single-item AI Data Config: the thumbnail job, then a forced AI re-run."""
+    return _ai_force_worker(m)
+
+
+_kv_mp_single_config_orig = _queue_single_data_config
+
+
+def _queue_single_data_config(media_id):
+    _queue_media_selection("thumbnails", _thumb_worker,
+        {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}, 1, 1, 0)
+    _queue_media_selection("media-analysis", _ai_data_config_worker,
+        {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}}, 1, 1, 0)
+
+
+def _kv_thread_budget():
+    """Threads per FFmpeg encode so two parallel runs share the container's CPUs."""
+    cpus = os.cpu_count() or 1
+    return max(1, cpus // 2)
+
+
+def _kv_add_threads(cmd):
+    if not isinstance(cmd, (list, tuple)) or "libx264" not in cmd or "-threads" in cmd or len(cmd) < 2:
+        return cmd
+    cmd = list(cmd)
+    cmd[-1:-1] = ["-threads", str(_kv_thread_budget())]
+    return cmd
+
+
+_kv_mp_run_ffmpeg_threads_prev = _run_ffmpeg
+
+
+def _run_ffmpeg(*args, **kwargs):
+    if args:
+        args = (_kv_add_threads(args[0]),) + tuple(args[1:])
+    elif "args" in kwargs:
+        kwargs["args"] = _kv_add_threads(kwargs["args"])
+    return _kv_mp_run_ffmpeg_threads_prev(*args, **kwargs)
+
 '''
 
 PATCHES = (
+    ('            analyze_media_ai(media_id, sp, mt, ext)\n',
+     '            analyze_media_ai(media_id, sp, mt, ext, force=True)\n',
+     "single-item AI Data Config forces a re-run"),
     ('    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}\n',
      '    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}, "thumb_status": {"$ne": "failed"}}\n',
      "thumbnail backfill skips failed items"),

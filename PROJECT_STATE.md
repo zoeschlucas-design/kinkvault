@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Media processor upgrade and MP4 skip (Dec 16, owner approved 6:06 AM CT)
+
+- Uploads that already play in browsers (H.264 Baseline/Main/High yuv420p in an MP4/MOV container, AAC-LC/MP3 or no audio) are no longer re-encoded. Files without faststart get a stream-copy remux. HEVC, 10-bit/4:4:4, WMV/AVI and other formats still go through the existing compression/transcode.
+- The single-item AI Data Config button always forces an AI re-run; automatic analysis keeps the complete/locked skip.
+- MediaBackend container instance type is standard-4 (4 vCPU, 12 GiB); web and AI stay standard-2. libx264 encodes without an explicit thread count use half the CPUs (2 on standard-4), so the two parallel FFmpeg slots share the cores.
+
 ## Media pipeline performance (Dec 16)
 
 - New build-time module cloudflare/media_perf.py (installed last by cloudflare_build.py) replaces upload processing, poster selection, the thumbnail job worker and the automatic AI entry point in the generated server.

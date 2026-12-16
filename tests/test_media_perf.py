@@ -57,7 +57,7 @@ def runtime(docs=(), **overrides):
     media = FakeMedia(docs)
     calls = []
     ns = {
-        "os": __import__("os"), "time": time, "subprocess": subprocess, "io": None, "Image": None,
+        "os": __import__("os"), "time": time, "subprocess": subprocess, "json": __import__("json"), "tempfile": __import__("tempfile"), "io": None, "Image": None,
         "Optional": __import__("typing").Optional, "datetime": __import__("datetime").datetime,
         "timezone": __import__("datetime").timezone, "logger": types.SimpleNamespace(
             info=lambda *a, **k: None, error=lambda *a, **k: None, warning=lambda *a, **k: None),
@@ -76,6 +76,8 @@ def runtime(docs=(), **overrides):
         "COMPRESS_ENABLED": True, "NEEDS_TRANSCODE_EXTS": {"wmv"},
         "_dup_queue_upload": lambda mid: None, "_sr_queue_upload": lambda mid: None,
         "object_exists": lambda path: True,
+        "_queue_single_data_config": lambda mid: None,
+        "compress_video": lambda mid, uid, path, ext: (path, ext),
     }
     ns.update(overrides)
     exec(compile(media_perf.RUNTIME, "media_perf_runtime", "exec"), ns)
@@ -232,7 +234,8 @@ class AiSkipTests(unittest.TestCase):
 
 
 class InstallTests(unittest.TestCase):
-    source = ('    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}\n'
+    source = ('            analyze_media_ai(media_id, sp, mt, ext)\n'
+              '    q = {"is_deleted": {"$ne": True}, "thumb_path": {"$exists": False}}\n'
               'target=_fetch_and_backfill, args=(job_id, q, _ai_worker, limit,\n'
               '        "processing": bool(m.get("media_type") == "video" and not m.get("thumb_path")),\n')
 
@@ -251,6 +254,86 @@ class InstallTests(unittest.TestCase):
         for name in ("def pick_video_poster_bytes(", "def _thumb_worker(", "def analyze_media_ai(",
                      "def process_video_media(", "def process_image_media("):
             self.assertGreater(text.rindex(name), marker, name)
+
+
+@unittest.skipUnless(pathlib.Path("/usr/bin/ffmpeg").exists() and pathlib.Path("/tmp").exists(), "ffmpeg required")
+class BrowserPlayableTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        if not shutil.which("ffmpeg"):
+            raise unittest.SkipTest("ffmpeg not installed")
+        cls.dir = pathlib.Path(__import__("tempfile").mkdtemp(prefix="kvmp-test-"))
+        base = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=15"]
+        def make(name, extra):
+            subprocess.run(base + ["-t", "2"] + extra + [str(cls.dir / name)], check=True, capture_output=True)
+        make("nofast.mp4", ["-f", "lavfi", "-i", "sine", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+        make("fast.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
+        make("hevc.mp4", ["-c:v", "libx265", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-movflags", "+faststart"])
+        make("clip.wmv", ["-c:v", "wmv2"])
+        make("hi444.mp4", ["-c:v", "libx264", "-pix_fmt", "yuv444p", "-movflags", "+faststart"])
+
+    def helpers(self):
+        ns, _, _ = runtime()
+        return ns
+
+    def test_playable_faststart_and_remux(self):
+        ns = self.helpers()
+        self.assertEqual(ns["_kv_browser_playable"](self.dir / "fast.mp4"), "ok")
+        self.assertEqual(ns["_kv_browser_playable"](self.dir / "nofast.mp4"), "remux")
+
+    def test_non_playable_files_are_not_skipped(self):
+        ns = self.helpers()
+        for name in ("hevc.mp4", "clip.wmv", "hi444.mp4"):
+            self.assertIsNone(ns["_kv_browser_playable"](self.dir / name), name)
+
+    def test_compress_video_skips_playable_and_remuxes(self):
+        stored = []
+        def fake_orig(media_id, *a):
+            stored.append(("encode", media_id))
+            return a[1], a[2]
+        files = {"fast": self.dir / "fast.mp4", "nofast": self.dir / "nofast.mp4", "wmv": self.dir / "clip.wmv"}
+        puts = []
+        ns, media, _ = runtime([{"_id": k, "storage_path": str(v)} for k, v in files.items()],
+                               compress_video=fake_orig,
+                               ensure_cached=lambda path: pathlib.Path(path),
+                               put_object_stream=lambda path, fh, ct, size: puts.append(path),
+                               _invalidate_cache=lambda path: None,
+                               _ffmpeg_bin=lambda: "ffmpeg")
+        ns["_run_ffmpeg"] = subprocess.run
+        self.assertEqual(ns["compress_video"]("fast", "u", str(files["fast"]), "mp4"), (str(files["fast"]), "mp4"))
+        self.assertEqual(media.docs["fast"]["compressed"], "skipped")
+        ns["compress_video"]("nofast", "u", str(files["nofast"]), "mp4")
+        self.assertEqual(media.docs["nofast"]["compressed"], "remuxed")
+        self.assertTrue(ns["_kv_faststart"](files["nofast"]) is False)  # original untouched locally
+        self.assertEqual(puts, [str(files["nofast"])])
+        ns["compress_video"]("wmv", "u", str(files["wmv"]), "wmv")
+        self.assertEqual(stored, [("encode", "wmv")])
+
+
+class ThreadBudgetTests(unittest.TestCase):
+    def test_threads_added_only_to_encodes(self):
+        ns, _, _ = runtime()
+        ns["os"].cpu_count = lambda: 4
+        enc = ns["_kv_add_threads"](["ffmpeg", "-i", "a", "-c:v", "libx264", "out.mp4"])
+        self.assertEqual(enc[-3:], ["-threads", "2", "out.mp4"])
+        probe = ["ffmpeg", "-i", "a", "out.jpg"]
+        self.assertEqual(ns["_kv_add_threads"](probe), probe)
+        fixed = ["ffmpeg", "-threads", "1", "-c:v", "libx264", "out.mp4"]
+        self.assertEqual(ns["_kv_add_threads"](fixed), fixed)
+        ns["os"].cpu_count = lambda: 1
+        self.assertEqual(ns["_kv_thread_budget"](), 1)
+
+
+class DataConfigForceTests(unittest.TestCase):
+    def test_single_item_button_forces_ai(self):
+        queued = []
+        ns, _, _ = runtime(_queue_media_selection=lambda *a, **k: queued.append(a[1].__name__))
+        ns["_queue_single_data_config"]("m1")
+        self.assertEqual(queued, ["_thumb_worker", "_ai_data_config_worker"])
+        source = InstallTests.source
+        patched = media_perf.patch_server(source)
+        self.assertIn("analyze_media_ai(media_id, sp, mt, ext, force=True)", patched)
 
 
 if __name__ == "__main__":

@@ -1936,7 +1936,7 @@ def config(overlay=None):
     # Consumer attachment remains opt-in independently of infrastructure.
     result["containers"].extend([
         {"class_name":"AIBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
-        {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-2","max_instances":1},
+        {"class_name":"MediaBackend","image":"./backend/Dockerfile","instance_type":"standard-4","max_instances":1},
     ])
     result["durable_objects"]["bindings"].extend([
         {"name":"AI_BACKEND","class_name":"AIBackend"},
