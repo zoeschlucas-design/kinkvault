@@ -2002,12 +2002,40 @@ def build():
         history = "Git history unavailable in build checkout.\
 "
     (OUT/"BUILD_CHANGELOG.txt").write_text(history,encoding="utf-8")
+    vite_frontend(front)
     run("npm","install","--legacy-peer-deps","--no-audit","--no-fund",cwd=front)
     env=dict(os.environ,REACT_APP_BACKEND_URL="",CI="false",GENERATE_SOURCEMAP="false",DISABLE_ESLINT_PLUGIN="true",NODE_OPTIONS="--max-old-space-size=4096")
     run("npm","run","build",cwd=front,env=env)
     if not (front/"build/index.html").is_file():raise RuntimeError("Frontend build missing")
     run(sys.executable,"-m","compileall","-q","backend")
     print("KinkVault cloud build prepared. Existing runtime secrets must remain on the Worker.")
+
+
+def vite_frontend(front):
+    """Build the generated frontend with Vite instead of CRA/craco (Dec 16 2026)."""
+    shutil.copyfile(ROOT / "frontend" / "vite.config.mjs", front / "vite.config.mjs")
+    html = (front / "public" / "index.html").read_text(encoding="utf-8")
+    html = html.replace("%PUBLIC_URL%", "")
+    if 'src="/src/index.js"' not in html:
+        html = html.replace("</body>", '    <script type="module" src="/src/index.js"></script>\n    </body>', 1)
+    (front / "index.html").write_text(html, encoding="utf-8")
+    pkg_path = front / "package.json"
+    pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+    pkg["scripts"] = {"start": "vite", "build": "vite build", "preview": "vite preview"}
+    # Patched releases (same majors) for the generated production frontend.
+    if "axios" in pkg.get("dependencies", {}):
+        pkg["dependencies"]["axios"] = "1.22.0"
+    if "react-router-dom" in pkg.get("dependencies", {}):
+        pkg["dependencies"]["react-router-dom"] = "7.18.7"
+    for section in ("dependencies", "devDependencies"):
+        for name in ("react-scripts", "cra-template", "@craco/craco", "@emergentbase/visual-edits", "zod", "@hookform/resolvers", "date-fns", "dayjs", "lodash", "swr",
+                     "@types/lodash", "dotenv", "eslint-plugin-import", "eslint-plugin-jsx-a11y",
+                     "@babel/plugin-proposal-private-property-in-object"):
+            pkg.get(section, {}).pop(name, None)
+    pkg.setdefault("devDependencies", {}).update({"vite": "8.4.4", "@vitejs/plugin-react": "6.3.1"})
+    pkg.pop("overrides", None)
+    pkg.pop("resolutions", None)
+    pkg_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
 
 if __name__=="__main__":
     if "--prepare-mongo-only" in sys.argv:prepare(mongo_only=True)

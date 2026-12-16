@@ -63,7 +63,7 @@ def install(root,out):
     block = upgrade_block(block)
     p.write_text(upgrade_head(s[:end])+block+s[end:]+"\n@app.on_event(\"startup\")\nasync def _start_remote_recovery():\n    import asyncio, os\n    if os.environ.get('KV_PROCESSOR_ROLE', 'web') != 'web':\n        return\n    app.state.remote_recovery_task = asyncio.create_task(_remote_recovery_loop())\n    app.state.remote_media_task = asyncio.create_task(_remote_media_loop())\n")
     p=out/"backend/requirements-test.txt"
-    p.write_text(p.read_text()+"\nparamiko>=3.5,<5\ncryptography>=44\n")
+    p.write_text(p.read_text()+"\nparamiko>=5.0.0,<6\ncryptography>=44\n")
     p=out/"frontend/src/App.js"
     s=p.read_text()
     anchor='import SeedrImport from "@/pages/SeedrImport";'
