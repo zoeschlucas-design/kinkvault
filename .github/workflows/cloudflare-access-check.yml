@@ -41,6 +41,20 @@ jobs:
               except Exception as exc:
                   failed = True
                   print(label + ": " + type(exc).__name__)
+          request = urllib.request.Request(
+              base + "/workers/scripts/kinkvault-cloud-preview/secrets",
+              headers={"Authorization": "Bearer " + token})
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  secrets = json.load(response)
+              if not secrets.get("success"):
+                  raise SystemExit("Could not list production Worker secret names")
+              present = {entry["name"] for entry in secrets["result"]}
+              for name in ("FACEBOOK_CLIENT_ID", "FACEBOOK_CLIENT_SECRET", "SOCIAL_LINK_ENCRYPTION_KEY"):
+                  print(name + (": present" if name in present else ": missing"))
+          except urllib.error.HTTPError as exc:
+              print("Production Worker secret names: HTTP " + str(exc.code))
+              failed = True
           if failed:
               raise SystemExit("One or more access checks failed")
           PY
