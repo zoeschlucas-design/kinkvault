@@ -1,0 +1,17 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #080f1a;
+  color: #e8eef7;
+  line-height: 1.6;
+}
+
+main {
+  max-width: 44rem;
+  margin: auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+a { color: #8ac9ff; }
+h1, h2 { line-height: 1.2; }
+li + li { margin-top: .5rem; }

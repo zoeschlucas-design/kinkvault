@@ -1,5 +1,10 @@
 # KinkVault — project state
 
+## Meta app submission assets
+
+- Added public privacy and linked social account deletion pages at `/privacy.html` and `/data-deletion.html`. The deletion instructions describe the existing owner-only Disconnect control. The existing 1024 × 1024 logo is `frontend/public/icon_src.png`.
+- Native build copies both pages and their stylesheet. Meta dashboard entry, category selection, and review remain pending.
+
 ## Private social account linking
 
 - Added Facebook, Instagram, TikTok, and Vimeo OAuth linking and disconnect in Social Media import. Each connection belongs to its signed-in KinkVault member. Provider-specific callbacks use owner-scoped, single-use OAuth state with ten-minute expiry. Tokens are encrypted and excluded from browser responses.

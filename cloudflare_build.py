@@ -969,6 +969,8 @@ def perf_shell(out):
     html = out / "frontend/public/index.html"
     text = html.read_text(encoding="utf-8")
     fonts_css = (ROOT / "frontend/fonts.css").read_text(encoding="utf-8").strip()
+    for filename in ("privacy.html", "data-deletion.html", "policy.css"):
+        shutil.copyfile(ROOT / "frontend/public" / filename, out / "frontend/public" / filename)
     fonts_dir = ROOT / "frontend/public/static/fonts"
     shutil.copytree(fonts_dir, out / "frontend/public/static/fonts", dirs_exist_ok=True)
     preload = "".join(
