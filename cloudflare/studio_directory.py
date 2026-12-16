@@ -177,14 +177,178 @@ _PART = re.compile(r"(?<![\w])(?:part|pt)[ ._-]*(\d{1,4})(?![\w])", re.I)
 _GENERIC_COLLECTION = {"photo", "image", "video", "clip", "movie", "scene", "untitled", "album", "set"}
 
 
-def collection_groups(rows, *, filenames_only=False):
-    """Identify matching series titles and keep photo and video members separately."""
+# Grouping v2 (Dec 16 2026): photos and videos of one set often carry different filenames
+# ("sliders-(78).jpg" next to "SUG_sliders_720p.mp4"). Keys are normalized before grouping and
+# near-identical keys within one studio are folded. Saved state still wins: see studio_collections.view.
+GROUPING_V2 = False
+
+_QUALITY = re.compile(r"(?:\d{3,4}p|\d{1,2}k|uhd|fhd|fullhd|hd|sd|hq|lq|web|webrip|webdl|dl|x26[45]|h26[45]|hevc|avc"
+                      r"|mp4|wmv|mov|avi|mkv|m4v|flv|mpg|mpeg|jpe?g|png|gif|webp|heic)")
+_NOISE = {"video", "videos", "vid", "vids", "clip", "clips", "pics", "pic", "photo", "photos", "picture", "pictures",
+          "image", "images", "img", "imgs", "gallery", "galleries", "set", "sets", "full", "scene", "scenes",
+          "preview", "previews", "trailer", "trailers", "movie", "movies", "mobile", "final", "export", "render",
+          "copy", "download", "version", "edit"}
+
+
+def _group_id(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:24]
+
+
+def _studio_tokens(studio):
+    """Ways a studio name shows up inside filenames: its slug and its initials ("sug")."""
+    name = clean_studio_name(studio) if isinstance(studio, str) else ""
+    words = [w.casefold() for w in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", name)]
+    out = set()
+    slug = "".join(words)
+    if len(slug) >= 3:
+        out.add(slug)
+    if len(words) >= 2:
+        out.add("".join(w[0] for w in words))
+    return out, words
+
+
+def _is_date(tokens, i):
+    """Length of a date that starts at tokens[i] (2023 05 01, 05 01 23, 20230501), else 0."""
+    t = tokens[i]
+    if t.isdigit() and 6 <= len(t) <= 8:
+        return 1
+    if t.isdigit() and len(t) == 4 and 1990 <= int(t) <= 2039:
+        if i + 2 < len(tokens) and all(x.isdigit() and len(x) <= 2 for x in tokens[i + 1:i + 3]):
+            return 3
+        return 1
+    if i + 2 < len(tokens) and all(x.isdigit() for x in tokens[i:i + 3]) and len(t) <= 2 \
+            and len(tokens[i + 1]) <= 2 and len(tokens[i + 2]) in (2, 4) and 1 <= int(t) <= 31 and 1 <= int(tokens[i + 1]) <= 31:
+        return 3
+    return 0
+
+
+def normalize_key(key, studio=None):
+    """Collection key without quality/format tokens, generic words, studio prefixes, dates and
+    trailing counters. Falls back to the original key when too little would be left."""
+    tokens = key.split()
+    slugs, words = _studio_tokens(studio)
+    # Studio name at the start or end, as one token, initials, or split into its words.
+    for _ in range(2):
+        if tokens and tokens[0] in slugs:
+            tokens = tokens[1:]
+        elif len(words) >= 2 and tokens[:len(words)] == words:
+            tokens = tokens[len(words):]
+        if tokens and tokens[-1] in slugs:
+            tokens = tokens[:-1]
+        elif len(words) >= 2 and len(tokens) > len(words) and tokens[-len(words):] == words:
+            tokens = tokens[:-len(words)]
+    out, i = [], 0
+    while i < len(tokens):
+        size = _is_date(tokens, i)
+        if size:
+            i += size
+            continue
+        token = tokens[i]
+        if not (token in _NOISE or _QUALITY.fullmatch(token)):
+            out.append(token)
+        i += 1
+    while out and out[-1].isdigit():
+        out.pop()
+    result = " ".join(out)
+    if len(result) < 3 or sum(c.isalpha() for c in result) < 3 or result in _GENERIC_COLLECTION:
+        return key
+    return result
+
+
+def _singular(word):
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def _singular_key(key):
+    return " ".join(_singular(w) for w in key.split())
+
+
+def _digits(key):
+    return re.findall(r"\d+", key)
+
+
+def near_close(a, b):
+    """Plural/singular, spacing, or a small typo (typo_close rules on 6+ letters). Digits must match."""
+    if a == b:
+        return True
+    if _digits(a) != _digits(b):
+        return False
+    if _singular_key(a) == _singular_key(b):
+        return True
+    ca, cb = a.replace(" ", ""), b.replace(" ", "")
+    if ca == cb or _singular_key(a).replace(" ", "") == _singular_key(b).replace(" ", ""):
+        return True
+    return min(len(ca), len(cb)) >= 6 and typo_close(ca, cb)
+
+
+def merge_near_keys(sizes):
+    """{key: size} -> {key: canonical key}. Smaller keys fold into a near-identical larger one; a
+    key whose words are the leading words of exactly one other key (and vice versa) folds too."""
+    order = sorted(sizes, key=lambda k: (-sizes[k], k))
+    target, canon, by_singular, by_compact, buckets = {}, [], {}, {}, {}
+    for key in order:
+        compact = key.replace(" ", "")
+        hit = by_singular.get((_singular_key(key), tuple(_digits(key)))) or by_compact.get(compact) \
+            or by_compact.get(_singular_key(key).replace(" ", ""))
+        if hit is None and len(compact) >= 6:
+            hit = next((c for c in buckets.get(compact[0], ()) if abs(len(c.replace(" ", "")) - len(compact)) <= 2
+                        and near_close(c, key)), None)
+        if hit is not None:
+            target[key] = hit
+            continue
+        target[key] = key
+        canon.append(key)
+        by_singular.setdefault((_singular_key(key), tuple(_digits(key))), key)
+        by_compact.setdefault(compact, key)
+        by_compact.setdefault(_singular_key(key).replace(" ", ""), key)
+        if len(compact) >= 6:
+            buckets.setdefault(compact[0], []).append(key)
+    # Leading-word prefixes: "sliders" and "sliders locker room" when neither is ambiguous.
+    extensions, prefixes = {}, {}
+    words = {key: tuple(_singular_key(key).split()) for key in canon}
+    lookup = {}
+    for key in canon:
+        lookup.setdefault(words[key], key)
+    for key in canon:
+        w = words[key]
+        for n in range(1, len(w)):
+            short = lookup.get(w[:n])
+            if short and short != key and len("".join(w[:n])) >= 5 and _digits(short) == _digits(" ".join(w[:n])):
+                extensions.setdefault(short, set()).add(key)
+                prefixes.setdefault(key, set()).add(short)
+    for short, longs in extensions.items():
+        if len(longs) != 1:
+            continue
+        long, = longs
+        if prefixes.get(long) != {short} or extensions.get(long) or prefixes.get(short):
+            continue
+        if _digits(short) != _digits(long):
+            continue
+        small, big = sorted((short, long), key=lambda k: (sizes[k], k == short))
+        for key, value in target.items():
+            if value == small:
+                target[key] = big
+    return target
+
+
+def collection_groups(rows, *, filenames_only=False, v2=None):
+    """Identify matching series titles and keep photo and video members separately.
+    Every group lists its "parts": the v1 (title-only) group ids it absorbed, with their members,
+    so saved state recorded against v1 ids keeps applying."""
     if __package__:
         from .ai_metadata import archive_filename, archive_title, clean_display_title, strip_studio_prefix
     else:
         from ai_metadata import archive_filename, archive_title, clean_display_title, strip_studio_prefix
+    if v2 is None:
+        v2 = GROUPING_V2
 
-    groups = {}
+    legacy = {}
     for row in rows:
         kind = row.get("media_type")
         if kind not in ("image", "video"):
@@ -210,14 +374,37 @@ def collection_groups(rows, *, filenames_only=False):
         if not sequence and kind == "image":
             sequence = re.search(r"(?:[ ._-]|\()(\d{1,3})\)?$", original)
         natural = re.sub(r"\d+", lambda match: match.group().zfill(12), title.casefold())
-        group = groups.setdefault(key, {"id": hashlib.sha256(key.encode()).hexdigest()[:24],
-                                        "name": name, "image": [], "video": []})
-        group[kind].append((int(sequence.group(1)) if sequence else 0, natural, str(row["_id"]), row["_id"]))
+        entry = legacy.setdefault(key, {"name": name, "rows": [], "studios": {}})
+        entry["rows"].append((kind, (int(sequence.group(1)) if sequence else 0, natural, str(row["_id"]), row["_id"])))
+        studio = row.get("studio_watermark")
+        entry["studios"][studio] = entry["studios"].get(studio, 0) + 1
 
+    if v2:
+        normal = {key: normalize_key(key, max(entry["studios"], key=lambda s: (entry["studios"][s], str(s))))
+                  for key, entry in legacy.items()}
+        sizes = {}
+        for key, value in normal.items():
+            sizes[value] = sizes.get(value, 0) + len(legacy[key]["rows"])
+        folded = merge_near_keys(sizes)
+        canonical = {key: folded[value] for key, value in normal.items()}
+    else:
+        canonical = {key: key for key in legacy}
+
+    merged = {}
+    for key in sorted(legacy):
+        merged.setdefault(canonical[key], []).append(key)
     result = []
-    for key, group in sorted(groups.items()):
-        if len(group["image"]) + len(group["video"]) < 2:
+    for ckey, keys in sorted(merged.items()):
+        total = sum(len(legacy[key]["rows"]) for key in keys)
+        if total < 2:
             continue
+        keys.sort(key=lambda key: (-len(legacy[key]["rows"]), key != ckey, key))
+        group = {"id": _group_id(keys[0]), "name": legacy[keys[0]]["name"], "image": [], "video": [],
+                 "parts": {_group_id(key): [] for key in keys}, "keys": keys}
+        for key in keys:
+            for kind, entry in legacy[key]["rows"]:
+                group[kind].append(entry)
+                group["parts"][_group_id(key)].append(entry[2])
         for kind in ("image", "video"):
             group[kind] = [entry[-1] for entry in sorted(group[kind])]
         result.append(group)
@@ -510,6 +697,19 @@ async def merge_studios(req: StudioMergeReq, admin: dict = Depends(require_admin
         res = await db.media.update_many(flt, {"$set": fields})
     return {"ok": True, "source": studio["slug"], "target": {"name": target, "slug": target_slug},
             "matched": res.matched_count, "modified": res.modified_count, "skipped_locked": skipped}
+
+@api_router.get("/admin/studios/grouping-export")
+async def studio_grouping_export(admin: dict = Depends(require_admin), response: StarletteResponse = None):
+    """Admin, read-only: the fields collection grouping reads, for offline review of grouping rules."""
+    if response is not None:
+        response.headers["Cache-Control"] = "private, no-store"
+    rows = await db.media.find(studio_directory.public_match(), studio_collections.PROJECTION).to_list(None)
+    states = await db.studio_collections.find({}).to_list(None)
+    keep = ("_id", "collections", "suppressed", "assignment_locks", "order")
+    return {"rows": [{"id": str(r["_id"]), "title": r.get("title"), "original_filename": r.get("original_filename"),
+                      "studio_watermark": r.get("studio_watermark"), "media_type": r.get("media_type"),
+                      "thumb_url": media_url(r["thumb_path"]) if r.get("thumb_path") else None} for r in rows],
+            "states": [{k: v for k, v in state.items() if k in keep} for state in states]}
 # studios routes end
 '''
 

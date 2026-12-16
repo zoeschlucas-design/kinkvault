@@ -50,18 +50,28 @@ def ordered_ids(group):
     return [str(oid) for kind in ("image", "video") for oid in group[kind]]
 
 
+def _automatic(state, group, taken):
+    """Members an automatic group may show. Saved state wins: a v1 part that was suppressed,
+    merged, deleted or saved as a collection keeps its members out, as do assignment locks."""
+    locked = set(state["assignment_locks"])
+    blocked = set(state["suppressed"]) | set(state["collections"])
+    parts = group.get("parts") or {group["id"]: ordered_ids(group)}
+    live = [pid for pid in parts if pid not in blocked]
+    key = group["id"] if group["id"] not in blocked else next((pid for pid in live if pid not in taken), None)
+    if key is None or key in taken:
+        return None, []
+    allowed = {oid for pid in live for oid in parts[pid]}
+    return key, [oid for oid in ordered_ids(group) if oid in allowed and oid not in locked]
+
+
 def view(state, rows, studio_rows):
     """Combine durable records and legacy filename-derived groups, with current privacy checks."""
     by_id = {str(row["_id"]): row for row in rows}
-    locked = set(state["assignment_locks"])
-    suppressed = set(state["suppressed"])
     groups = {}
     for group in directory.collection_groups(studio_rows, filenames_only=True):
-        key = group["id"]
-        if key not in suppressed and key not in state["collections"]:
-            members = [oid for oid in ordered_ids(group) if oid not in locked]
-            if len(members) > 1:
-                groups[key] = {"name": group["name"], "members": members, "automatic": True}
+        key, members = _automatic(state, group, groups)
+        if key is not None and len(members) > 1:
+            groups[key] = {"name": group["name"], "members": members, "automatic": True}
     groups.update(state["collections"])
     order = list(dict.fromkeys([*state["order"], *groups]))
     return {key: groups[key] for key in order if key in groups}, by_id
@@ -72,9 +82,15 @@ def legacy_group(state, by_id, studio_query, key):
     if not isinstance(key, str) or len(key) != 24 or key in state["suppressed"]:
         return None
     names = set(studio_query["studio_watermark"]["$in"])
-    rows = (row for row in by_id.values() if row.get("studio_watermark") in names)
+    rows = [row for row in by_id.values() if row.get("studio_watermark") in names]
     locks = set(state["assignment_locks"])
-    for group in directory.collection_groups(rows):
+    if directory.GROUPING_V2 and key not in state["collections"]:
+        # A v1 bookmark whose group was folded into a larger v2 group opens that group.
+        for group in directory.collection_groups(rows, filenames_only=True):
+            if key in group["parts"]:
+                _, members = _automatic(state, group, {})
+                return {"name": group["name"], "members": members, "automatic": True} if members else None
+    for group in directory.collection_groups(rows, v2=False):
         if group["id"] == key:
             return {"name": group["name"], "members": [oid for oid in ordered_ids(group) if oid not in locks],
                     "automatic": True}
