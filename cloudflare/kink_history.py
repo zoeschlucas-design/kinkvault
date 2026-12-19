@@ -30,7 +30,7 @@ def story_from_reply(reply, title, date):
 
 async def read_source(client, topic):
     result = await client.get(WIKIPEDIA_API, params={
-        "action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1,
+        "action": "query", "prop": "extracts", "exchars": 6500, "explaintext": 1, "redirects": 1,
         "titles": topic, "format": "json", "formatversion": 2,
     })
     result.raise_for_status()
