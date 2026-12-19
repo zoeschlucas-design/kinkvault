@@ -97,6 +97,7 @@ function LeftSidebar({ onNavigate }) {
       <SidebarItem to="/concepts" icon={Network} label="Concepts" testid="sidebar-concepts" onClick={onNavigate} />
       <SidebarItem to="/studios" icon={Film} label="Studios" testid="sidebar-studios" onClick={onNavigate} />
       <SidebarItem to="/stories" icon={BookOpen} label="Stories" testid="sidebar-stories" onClick={onNavigate} />
+      <SidebarItem to="/kink-history" icon={BookOpen} label="Queer Kink History" testid="sidebar-kink-history" onClick={onNavigate} />
       {user && <SidebarItem to="/saved" icon={Bookmark} label="Saved" testid="sidebar-saved" onClick={onNavigate} />}
       {user && <SidebarItem to="/explore?feed=following" icon={Users} label="Following" testid="sidebar-following" onClick={onNavigate} />}
       <SidebarItem to="/donate" icon={Heart} label="Support KinkVault" testid="sidebar-donate" onClick={onNavigate} />

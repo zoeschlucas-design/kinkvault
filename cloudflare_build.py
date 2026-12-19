@@ -1129,12 +1129,22 @@ def prepare(mongo_only=False):
         "frontend/src/pages/Concepts.jsx",
         "frontend/src/pages/SeedrImport.jsx",
         "frontend/src/pages/Stories.jsx",
+        "frontend/src/pages/KinkHistory.jsx",
+        "frontend/src/pages/kinkHistoryStories.mjs",
         "frontend/src/pages/StoryReader.jsx",
         "frontend/src/pages/StoryReview.jsx",
         "frontend/src/pages/StoryUpload.jsx",
         "frontend/src/pages/Upload.jsx",
     ):
         shutil.copyfile(ROOT / component, OUT / component)
+    replace_once(OUT / "frontend/src/App.js",
+                 'import Stories from "@/pages/Stories";',
+                 'import Stories from "@/pages/Stories";\nimport KinkHistory from "@/pages/KinkHistory";')
+    replace_once(OUT / "frontend/src/App.js", '        <Route path="/stories" element={<Stories />} />',
+                 '        <Route path="/kink-history" element={<KinkHistory />} />\n'
+                 '        <Route path="/stories" element={<Stories />} />')
+    shutil.copytree(ROOT / "frontend/public/history-media",
+                    OUT / "frontend/public/history-media", dirs_exist_ok=True)
     blue_vault_shell(OUT)
     blue_vault_cyan_cleanup(OUT)
     perf_shell(OUT)
@@ -1775,6 +1785,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
 
         install_bulk_delete(ROOT, OUT)
         install_bulk_delete_admin(OUT)
+        from cloudflare.kink_history import install as install_kink_history
+
+        install_kink_history(ROOT, OUT, replace_once)
         perf_routes(OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.

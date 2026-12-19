@@ -21,6 +21,7 @@ import Donate from "@/pages/Donate";
 import DonateSuccess from "@/pages/DonateSuccess";
 import AiSearch from "@/pages/AiSearch";
 import Stories from "@/pages/Stories";
+import KinkHistory from "@/pages/KinkHistory";
 import StoryUpload from "@/pages/StoryUpload";
 import StoryReader from "@/pages/StoryReader";
 import StoryReview from "@/pages/StoryReview";
@@ -45,6 +46,7 @@ function Shell() {
         <Route path="/c/:key" element={<ConceptPage />} />
         <Route path="/about" element={<About />} />
         <Route path="/discover" element={<AiSearch />} />
+        <Route path="/kink-history" element={<KinkHistory />} />
         <Route path="/stories" element={<Stories />} />
         <Route path="/stories/upload" element={<ProtectedRoute><StoryUpload /></ProtectedRoute>} />
         <Route path="/stories/:id" element={<StoryReader />} />
