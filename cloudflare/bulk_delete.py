@@ -113,9 +113,22 @@ async def admin_soft_restore(req: SoftDeleteReq, admin: dict = Depends(require_a
     return {"ok": True, "restored": res.modified_count}
 
 
+
+
+@api_router.post("/admin/media/{media_id}/regenerate-thumbnail")
+async def admin_regenerate_thumbnail(media_id: str, admin: dict = Depends(require_admin)):
+    """Rebuild one thumbnail even when an earlier (possibly raw) thumbnail exists."""
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(status_code=404, detail="Not found")
+    m = await db.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}})
+    if not m or not m.get("storage_path"):
+        raise HTTPException(status_code=404, detail="Not found")
+    ext = m["storage_path"].rsplit(".", 1)[-1].lower()
+    path = await run_in_threadpool(generate_and_store_thumb, media_id, m.get("author_id"),
+                                   m.get("media_type", "image"), m["storage_path"], ext)
+    return {"ok": bool(path), "thumb_path": path, "previous_thumb_path": m.get("thumb_path")}
+
 '''
-
-
 def install(root, out):
     path = out / "backend" / "server.py"
     text = path.read_text(encoding="utf-8")
