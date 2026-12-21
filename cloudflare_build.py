@@ -2025,6 +2025,23 @@ def audit_processor_startup():
 
 def build():
     prepare(mongo_only=True)
+    from cloudflare.status_components import install as install_status_components
+    install_status_components(ROOT, OUT)
+    shutil.copy(ROOT / "cloudflare" / "status-health.mjs", OUT / "status-health.mjs")
+    warm_path = OUT / "warm-worker.mjs"
+    warm = warm_path.read_text(encoding="utf-8")
+    if "statusHealth" not in warm:
+        imp = "import {getContainer} from '@cloudflare/containers';\n"
+        if warm.count(imp) != 1:
+            raise RuntimeError("warm worker import anchor changed")
+        warm = warm.replace(imp, imp + "import {statusHealth} from './status-health.mjs';\n", 1)
+        hook = "  async fetch(req, env, ctx) {\n"
+        if warm.count(hook) != 1:
+            raise RuntimeError("warm worker fetch anchor changed")
+        warm = warm.replace(hook, hook + "    if (new URL(req.url).pathname === '/api/health' && req.method === 'GET') {\n"
+                            "      return withRevision(await statusHealth(req, env, (request) => original.fetch.call(original, request, env, ctx)), env);\n"
+                            "    }\n", 1)
+        warm_path.write_text(warm, encoding="utf-8")
     audit_processor_startup()
     run("node","--check","worker.mjs")
     run("node","--check","warm-worker.mjs")
