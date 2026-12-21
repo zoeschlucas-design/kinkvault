@@ -66,6 +66,53 @@ async def bulk_delete_media(req: BulkDeleteReq, user: dict = Depends(get_current
             "deleted_ids": deleted, "results": results}
 
 
+
+
+# ---- Restorable soft delete (Dec 20 2026) ----
+# Unlike bulk delete, the stored original is kept, so every item can be restored.
+SOFT_DELETE_MAX = 200
+
+
+class SoftDeleteReq(BaseModel):
+    ids: List[str] = []
+    batch: str = None
+
+
+@api_router.post("/admin/media/soft-delete")
+async def admin_soft_delete_keep_files(req: SoftDeleteReq, admin: dict = Depends(require_admin)):
+    ids = [i for i in dict.fromkeys(req.ids or []) if isinstance(i, str) and ObjectId.is_valid(i)]
+    if not ids:
+        raise HTTPException(status_code=400, detail="No items selected")
+    if len(ids) > SOFT_DELETE_MAX:
+        raise HTTPException(status_code=400, detail="At most 200 items at a time")
+    batch = (req.batch or uuid.uuid4().hex)[:64]
+    now = datetime.now(timezone.utc)
+    done, skipped = [], []
+    for media_id in ids:
+        res = await db.media.update_one(
+            {"_id": ObjectId(media_id), "is_deleted": {"$ne": True}},
+            {"$set": {"is_deleted": True, "deleted_at": now, "deleted_restorable": batch}})
+        (done if res.modified_count else skipped).append(media_id)
+    if done:
+        await db.notifications.delete_many({"media_id": {"$in": done}, "type": {"$in": ["tag", "mention"]}})
+    return {"ok": True, "batch": batch, "deleted": len(done), "deleted_ids": done, "skipped": skipped}
+
+
+@api_router.post("/admin/media/soft-restore")
+async def admin_soft_restore(req: SoftDeleteReq, admin: dict = Depends(require_admin)):
+    query = {"is_deleted": True, "deleted_restorable": {"$type": "string"}}
+    ids = [i for i in dict.fromkeys(req.ids or []) if isinstance(i, str) and ObjectId.is_valid(i)]
+    if ids:
+        query["_id"] = {"$in": [ObjectId(i) for i in ids]}
+    elif req.batch:
+        query["deleted_restorable"] = req.batch
+    else:
+        raise HTTPException(status_code=400, detail="Give ids or a batch")
+    res = await db.media.update_many(query, {"$set": {"is_deleted": False},
+                                             "$unset": {"deleted_at": "", "deleted_restorable": ""}})
+    return {"ok": True, "restored": res.modified_count}
+
+
 '''
 
 
@@ -79,6 +126,7 @@ def install(root, out):
         raise RuntimeError("bulk delete anchor not unique (%d)" % text.count(anchor))
     path.write_text(text.replace(anchor, ROUTE + anchor), encoding="utf-8")
     shutil.copy(root / "cloudflare" / "bulk_delete.py", out / "backend" / "bulk_delete.py")
+    patch_media_decoding(path)
 
 
 _TILE_OPEN = '          {media.map((m) => (\n            <div key={m.id} className={`border bg-[#0A0A0A]'
@@ -120,3 +168,91 @@ def install_admin(out):
     """Admin.jsx is supplied by the native archive, so the Select controls are patched in at build time."""
     path = out / "frontend" / "src" / "pages" / "Admin.jsx"
     path.write_text(patch_admin(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def _swap(text, before, after, label):
+    if text.count(before) != 1:
+        raise RuntimeError("gid43 patch anchor changed: " + label)
+    return text.replace(before, after, 1)
+
+
+def patch_media_decoding(path):
+    """HEIC/HEIF decoding and keeping existing metadata when the AI reply is empty."""
+    text = path.read_text(encoding="utf-8")
+    if "_decode_image_with_ffmpeg" in text:
+        return
+    # ffmpeg 7+/9 builds a complex filtergraph for tiled HEIC grids, so a plain -vf is rejected
+    # ("Simple and complex filtering cannot be used together"). Decode without -vf and scale in Pillow.
+    helper = """def _decode_image_with_ffmpeg(local):
+    \"\"\"Decode an image Pillow cannot open (HEIC/HEIF grids, AVIF) and return a downscaled RGB image.\"\"\"
+    base = [_ffmpeg_bin(), "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+            "-format_whitelist", "jpeg_pipe,png_pipe,webp_pipe,gif,bmp_pipe,tiff_pipe,mov,heif,avif",
+            "-i", str(local), "-frames:v", "1"]
+    tail = ["-threads", "1", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "3", "pipe:1"]
+    for extra in (["-vf", f"scale={THUMB_MAX}:-2"], []):
+        try:
+            frame = _run_ffmpeg(base + extra + tail, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                timeout=30, check=True)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        if frame.stdout:
+            try:
+                with Image.open(io.BytesIO(frame.stdout)) as decoded:
+                    image = ImageOps.exif_transpose(decoded).convert("RGB")
+            except (OSError, ValueError):
+                continue
+            image.thumbnail((THUMB_MAX * 2, THUMB_MAX * 2), Image.LANCZOS)
+            return image
+    return None
+
+
+def _ai_image_frame(local):
+"""
+    text = _swap(text, 'def _ai_image_frame(local):\n', helper, "ai image frame helper")
+    start = text.index("def _ai_image_frame(local):\n")
+    end = text.index("def _pil_for_media(", start)
+    body = text[start:end]
+    fb_start = body.index("        try:\n            frame = _run_ffmpeg(")
+    fb_end = body.index("    return None\n", fb_start)
+    body = body[:fb_start] + """        decoded = _decode_image_with_ffmpeg(local)
+        if decoded is not None:
+            return decoded
+        logger.info("Local image frame fallback did not decode the source")
+""" + body[fb_end:]
+    text = text[:start] + body + text[end:]
+    text = _swap(text,
+        """        try:
+            thumb, t_ext, t_ct = make_image_thumb(src, webp=True), "webp", "image/webp"
+        except Exception:
+            thumb, t_ext, t_ct = src, "jpg", "image/jpeg"
+""",
+        """        try:
+            thumb, t_ext, t_ct = make_image_thumb(src, webp=True), "webp", "image/webp"
+        except Exception:
+            decoded = None
+            if media_type == "image":
+                try:
+                    decoded = _decode_image_with_ffmpeg(ensure_cached(storage_path))
+                except Exception:
+                    decoded = None
+            if decoded is not None:
+                buf = io.BytesIO()
+                decoded.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
+                decoded.save(buf, format="WEBP", quality=80, method=4)
+                thumb, t_ext, t_ct = buf.getvalue(), "webp", "image/webp"
+            else:
+                thumb, t_ext, t_ct = src, "jpg", "image/jpeg"
+""", "thumbnail fallback")
+    text = _swap(text,
+        """        if update is None:
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
+            return False
+""",
+        """        if update is None:
+            if doc.get("ai_analyzed") and (doc.get("ai_tags") or doc.get("tags") or doc.get("ai_caption")):
+                sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "complete", "ai_empty_reply_kept_existing": True}})
+                return True
+            sync.media.update_one(eligible, {"$set": {"ai_metadata_status": "no_metadata"}})
+            return False
+""", "empty AI reply")
+    path.write_text(text, encoding="utf-8")

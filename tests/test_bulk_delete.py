@@ -12,7 +12,9 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.routing import APIRouter
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
-from typing import List
+from typing import List, Optional
+import uuid
+from datetime import datetime, timezone
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILT = ROOT / ".cloud-native" / "backend" / "server.py"
@@ -28,6 +30,8 @@ def _match(doc, query):
                 if op == "$in" and value not in arg:
                     return False
                 if op == "$ne" and value == arg:
+                    return False
+                if op == "$type" and arg == "string" and not isinstance(value, str):
                     return False
         elif value != cond:
             return False
@@ -45,13 +49,18 @@ class _Coll:
         for r in self.rows:
             if _match(r, query):
                 r.update(update.get("$set", {}))
-                return
+                for k in update.get("$unset", {}):
+                    r.pop(k, None)
+                return type("R", (), {"modified_count": 1})()
+        return type("R", (), {"modified_count": 0})()
 
     async def update_many(self, query, update):
         n = 0
         for r in self.rows:
             if _match(r, query):
                 r.update(update.get("$set", {}))
+                for k in update.get("$unset", {}):
+                    r.pop(k, None)
                 n += 1
         return type("R", (), {"modified_count": n})()
 
@@ -86,7 +95,10 @@ def _load():
     ns = {"BaseModel": BaseModel, "List": List, "ObjectId": ObjectId, "Depends": Depends,
           "HTTPException": HTTPException, "api_router": APIRouter(), "db": db,
           "get_current_user": get_current_user, "run_in_threadpool": _threadpool,
-          "delete_object": deleted_objects.append, "logger": logging.getLogger("test")}
+          "delete_object": deleted_objects.append, "logger": logging.getLogger("test"),
+          # Restorable soft-delete routes share this block.
+          "require_admin": get_current_user, "Optional": Optional, "uuid": uuid,
+          "datetime": datetime, "timezone": timezone}
     exec(compile(block, "bulk_delete_route", "exec"), ns)
     app = FastAPI()
     app.include_router(ns["api_router"], prefix="/api")
@@ -178,3 +190,39 @@ class BulkDeleteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+H = {"x-test-user": "admin"}
+
+
+class SoftDeleteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not BUILT.is_file():
+            raise unittest.SkipTest("run python3 cloudflare_build.py --prepare-mongo-only first")
+
+    def setUp(self):
+        self.client, self.db, self.deleted_objects, self.users = _load()
+        self.users["admin"] = {"_id": ObjectId(), "role": "admin"}
+
+    def test_soft_delete_keeps_stored_files_and_restores(self):
+        docs = [_media("a"), _media("a")]
+        self.db.media.rows.extend(docs)
+        ids = [str(d["_id"]) for d in docs]
+        r = self.client.post("/api/admin/media/soft-delete", headers=H, json={"ids": ids, "batch": "b1"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["deleted"], 2)
+        self.assertEqual(self.deleted_objects, [])
+        self.assertTrue(all(d["is_deleted"] and d["deleted_restorable"] == "b1" for d in self.db.media.rows))
+        again = self.client.post("/api/admin/media/soft-delete", headers=H, json={"ids": ids, "batch": "b2"}).json()
+        self.assertEqual(again["deleted"], 0)
+        r = self.client.post("/api/admin/media/soft-restore", headers=H, json={"batch": "b1"})
+        self.assertEqual(r.json()["restored"], 2)
+        self.assertTrue(all(not d["is_deleted"] and "deleted_restorable" not in d for d in self.db.media.rows))
+
+    def test_restore_never_touches_other_deletions(self):
+        gone = _media("a", is_deleted=True)
+        self.db.media.rows.append(gone)
+        r = self.client.post("/api/admin/media/soft-restore", headers=H, json={"ids": [str(gone["_id"])]}).json()
+        self.assertEqual(r["restored"], 0)
+        self.assertTrue(gone["is_deleted"])
