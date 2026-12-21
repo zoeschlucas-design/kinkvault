@@ -92,5 +92,36 @@ class AutoLinkRuleTests(unittest.TestCase):
         self.assertFalse(links["u2"]["high"])  # picture only, no name overlap
 
 
+class HostBindingTests(unittest.TestCase):
+    def test_runtime_helpers_are_taken_from_the_server_module(self):
+        import sys
+        import types
+        saved = {k: sys.modules.get(k) for k in ("server",)}
+        fake = types.ModuleType("server")
+        fake.sync_db = lambda: "db"
+        sys.modules["server"] = fake
+        before = {k: mf.__dict__.pop(k) for k in mf._HOST_NAMES if k in mf.__dict__}
+        try:
+            self.assertTrue(mf._bind_host())
+            self.assertEqual(mf.sync_db(), "db")
+        finally:
+            for k in mf._HOST_NAMES:
+                mf.__dict__.pop(k, None)
+            mf.__dict__.update(before)
+            if saved["server"] is None:
+                sys.modules.pop("server", None)
+            else:
+                sys.modules["server"] = saved["server"]
+
+
+class AutoLinkFlagTests(unittest.TestCase):
+    def test_auto_link_is_off_by_default_and_guarded(self):
+        import inspect
+        self.assertFalse(mf.AUTO_LINK_ENABLED)
+        source = inspect.getsource(mf.install_hooks)
+        self.assertIn("if AUTO_LINK_ENABLED:", source)
+        self.assertLess(source.index("if AUTO_LINK_ENABLED:"), source.index("_kv_autolink_item(item"))
+
+
 if __name__ == "__main__":
     unittest.main()

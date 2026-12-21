@@ -149,6 +149,37 @@ def to_webp(image, width=WIDTH):
     return buf.getvalue()
 
 
+_HOST_NAMES = ("sync_db", "ObjectId", "APP_NAME", "put_object", "get_object", "media_url", "_video_frame_source",
+               "_video_duration", "_ffmpeg_bin", "_run_ffmpeg", "_kv_remote_input_args", "_PERM")
+
+
+def _bind_host():
+    """Copy the generated server module's helpers into this module.
+
+    The hooks run inside match_frames' own globals, where server names such as sync_db do not
+    exist; without this every call raised NameError and was swallowed (Dec 16-18 run saved nothing).
+    """
+    import sys
+    g = globals()
+    missing = [n for n in _HOST_NAMES if n not in g]
+    if not missing:
+        return True
+    for mod_name in ("server", "__main__"):
+        host = sys.modules.get(mod_name)
+        if host is None or not hasattr(host, "sync_db"):
+            continue
+        for name in missing:
+            if hasattr(host, name):
+                g[name] = getattr(host, name)
+        break
+    try:
+        from bson import ObjectId
+        g.setdefault("ObjectId", ObjectId)
+    except ImportError:
+        pass
+    return "sync_db" in g
+
+
 # ---- runtime (uses names from the generated server module) -----------------------------------
 
 
@@ -188,6 +219,7 @@ def _duration(source):
 
 def ensure_match_frames(media_id, force=False):
     """Save match frames for one video if it has none. Returns the number saved (0 if skipped)."""
+    _bind_host()
     sync = sync_db()  # noqa: F821
     from bson import ObjectId
     doc = sync.media.find_one({"_id": ObjectId(media_id), "is_deleted": {"$ne": True}},
@@ -224,6 +256,10 @@ def _safe_match_frames(media_id):
         logger.warning("match frames failed for %s (%s)", media_id, type(error).__name__)
         return 0
 
+
+# Automatic linking is OFF (Dec 20 2026): the colour-histogram matcher proposed doubtful links
+# (e.g. Bat Tape -> Duct Tape). Frame saving stays on. Set True only after the matcher is revisited.
+AUTO_LINK_ENABLED = False
 
 # ---- automatic visual linking inside Process Archive ------------------------------------------
 # Production uses a cheap colour-histogram similarity (CLIP is not available on the processor),
@@ -330,6 +366,7 @@ def _media_features(sync, ids, rows):
 
 def autolink_studio(slug):
     """Link HIGH video -> photo set matches in one studio. Returns number of links made."""
+    _bind_host()
     import studio_collections as sc
     import studio_directory as sd
     from bson import ObjectId
@@ -399,6 +436,7 @@ def autolink_studio(slug):
 
 
 def _kv_autolink_item(media_id):
+    _bind_host()
     import studio_directory as sd
     from bson import ObjectId
     sync = sync_db()  # noqa: F821
@@ -420,6 +458,7 @@ def _kv_autolink_item(media_id):
 
 def _saved_ai_frames(storage_path):
     """Previously saved match frames for this video, so AI does not decode the file again."""
+    _bind_host()
     try:
         doc = sync_db().media.find_one({"storage_path": storage_path, "media_type": "video",  # noqa: F821
                                         "is_deleted": {"$ne": True}, "match_frames.0": {"$exists": True}},
@@ -443,7 +482,8 @@ def install_hooks():
             _safe_match_frames(item["id"])
             result = _orig(item)
             try:
-                _kv_autolink_item(item["id"])
+                if AUTO_LINK_ENABLED:
+                    _kv_autolink_item(item["id"])
             except Exception as error:
                 logger.warning("auto-link skipped for %s (%s)", item["id"], type(error).__name__)
             return result
