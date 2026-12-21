@@ -138,6 +138,18 @@ def _safe(value):
     return False if isinstance(value, BaseException) else _clean(value)
 
 
+def _imports_status():
+    # Remote Imports = RapidSeedbox import (routes /rapidseedbox/* in server.py).
+    try:
+        import rapidseedbox
+    except Exception:
+        return False
+    try:
+        return True if rapidseedbox.enabled() else "degraded"
+    except Exception:
+        return "degraded"
+
+
 async def _compute(db, mongo_ok, mongo_ms):
     out = {key: None for key in KEYS}
     out["mongodb"] = True if mongo_ms is None or mongo_ms < 2500 else "degraded"
@@ -167,7 +179,7 @@ async def _compute(db, mongo_ok, mongo_ms):
     out["compression"] = pillow and ffmpeg
     out["upscale"] = _upscale_ok() and ffmpeg
     out["duplicates"] = _importable("duplicate_hash") and ffmpeg
-    out["imports"] = _importable("remote_import")
+    out["imports"] = _imports_status()
     bridge = bool(os.environ.get("KV_BRIDGE_URL") and os.environ.get("KV_BRIDGE_TOKEN"))
     out["vision"] = bridge
     out["workers_ai"] = bridge
