@@ -9,6 +9,7 @@ struct Library: View {
     var author = ""
     var collection = ""
     var search = ""
+    var profileHeader: AnyView?
     @State private var items: [Entry] = []
     @State private var query = ""
     @State private var tag = ""
@@ -30,7 +31,7 @@ struct Library: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                controls
+                if let profileHeader { profileHeader.padding(.horizontal, -14) } else { controls }
                 if !error.isEmpty {
                     Text(error).foregroundStyle(KV.secondary)
                     Button("Try again") { Task { await load() } }.pill()
@@ -38,7 +39,7 @@ struct Library: View {
                 else if items.isEmpty && (mode != "ai" || !query.isEmpty) {
                     Text("No matching items").foregroundStyle(KV.muted)
                 }
-                if grid && ["archive", "explore", "ai"].contains(mode) {
+                if grid && (profileHeader != nil || ["archive", "explore", "ai"].contains(mode)) {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(items) { item in
                             Button { selected = item } label: {
@@ -57,7 +58,7 @@ struct Library: View {
                     ForEach(items) { item in
                         VStack(spacing: 10) {
                             HStack(spacing: 12) {
-                                Initial(name: item.detail, size: 44)
+                                MemberPhoto(member: item.text("author"), name: item.detail, size: 44)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.detail).font(KV.body(15, .bold))
                                     if let date = item.date { Text(date, style: .relative).foregroundStyle(KV.muted).font(KV.body(12)) }
@@ -318,7 +319,7 @@ struct Gallery: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 15) {
                             HStack(spacing: 12) {
-                                Initial(name: item.detail, size: 44)
+                                MemberPhoto(member: item.text("author"), name: item.detail, size: 44)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text("@"+item.detail).font(KV.body(16, .bold))
                                     Text(item.timestamp).font(KV.body(12)).foregroundStyle(KV.muted)
@@ -400,7 +401,7 @@ struct PostActions: View {
             }
             Spacer()
             if !item.text("author").isEmpty && vault.enhanced {
-                NavigationLink { Directory(section: "profile", heading: "Profile", target: item.text("author")) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Profile")
+                NavigationLink { AccountView(target: item.text("author")) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Profile")
             }
             Menu {
                 if vault.admin && vault.enhanced {

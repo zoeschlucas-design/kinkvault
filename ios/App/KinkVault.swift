@@ -105,6 +105,7 @@ final class Client: NSObject, URLSessionTaskDelegate {
     @Published var unread = 0
     @Published var chats = 0
     @Published var enhanced = false
+    @Published var artRevision = UUID()
     @Published var tab = "Home"
     @Published var savedIDs = Set<String>()
     @Published var authenticated = false
@@ -173,13 +174,6 @@ final class Client: NSObject, URLSessionTaskDelegate {
         enhanced = true
     }
 
-    func webSession() -> HTTPCookie? {
-        guard authenticated, !token.isEmpty, let origin = URL(string: "https://kinkvault.online") else { return nil }
-        return HTTPCookie.cookies(withResponseHeaderFields: [
-            "Set-Cookie": "access_token=\(token); Path=/api; Secure; HttpOnly; SameSite=Strict"
-        ], for: origin).first
-    }
-
     func clear() {
         token = ""
         authenticated = false
@@ -222,7 +216,7 @@ struct KinkVaultApp: App {
                         Button("Unlock") { vault.perform { try await vault.unlock() } }.buttonStyle(.borderedProminent)
                         Button("Sign out") { vault.signOut() }
                     }
-                } else { SharedFrontend() }
+                } else { MainTabs() }
                 if phase != .active { Color.black.ignoresSafeArea() }
             }
             .environmentObject(vault)

@@ -62,27 +62,14 @@ assert 'request.setValue("https://kinkvault.online", forHTTPHeaderField: "Origin
 assert "auth/login" in source and "mobile/me" in source
 print("Checked bundled resources, Apple push variant and sign-in header")
 
-import re
-web = (app / "SharedFrontend.swift").read_text()
-rules = json.loads(web.split('#"""', 1)[1].split('"""#', 1)[0])
-def blocked(url, kind):
-    state = False
-    for rule in rules:
-        trigger = rule["trigger"]
-        if kind in trigger.get("resource-type", [kind]) and re.search(trigger["url-filter"], url):
-            state = rule["action"]["type"] == "block"
-    return state
-
-origin = "https://kinkvault.online"
-for kind in ("image", "media"):
-    assert blocked(origin+"/api/files/unreviewed", kind)
-    assert blocked(origin+"/api/chat-files/unreviewed", kind)
-    assert blocked(origin+".example.org/api/mobile/visual/id", kind)
-    assert not blocked(origin+"/api/mobile/visual/id?index=0", kind)
-assert not blocked(origin+"/iphone-rope.svg", "image")
-assert "SharedFrontend()" in source and "HttpOnly" in source and "cookie.isHTTPOnly" in web
-assert ".nonPersistent()" in web and "KinkVaultNative/1" in web
-print("Checked shared frontend session and media rule patterns")
+assert "MainTabs()" in source
+assert all("WKWebView" not in file.read_text() for file in app.glob("*.swift"))
+profile = (app / "Profile.swift").read_text()
+assert "mobile/visual/" in profile and "avatar_url" not in profile and "cover_url" not in profile
+assert (app / "Assets.xcassets/ProfileHero.imageset/banner.png").is_file()
+for name in ["Home","Compass","Archive","Sparkles","PlusSquare","MessageCircle","Menu"]:
+    assert (app / "Assets.xcassets" / ("KV"+name+".imageset")).is_dir()
+print("Checked native navigation, screened profile artwork and bundled assets")
 
 # Reassess this declaration if the app adds non-exempt cryptography.
 assert target["info"]["properties"]["ITSAppUsesNonExemptEncryption"] is False

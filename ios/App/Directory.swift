@@ -68,9 +68,6 @@ struct Directory: View {
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(14).panel(16)
                         }
                     }
-                    if section == "profile", let person = items.first {
-                        NavigationLink("Public posts") { Library(mode: "author", heading: person.title, author: person.id) }
-                    }
                 }.padding(16).frame(maxWidth: 600)
             }
             .refreshable { await load() }
@@ -115,38 +112,12 @@ struct Directory: View {
     @ViewBuilder func cell(_ item: Entry) -> some View {
         switch section {
         case "people", "followers", "following":
-            if vault.enhanced { NavigationLink { Directory(section: "profile", heading: "Profile", target: item.id) } label: { Label(item.title, systemImage: "person.crop.circle") } }
+            if vault.enhanced { NavigationLink { AccountView(target: item.id) } label: { Label(item.title, systemImage: "person.crop.circle") } }
             else { Text(item.title) }
-        case "profile":
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Initial(name: item.title, size: 54)
-                    Text("@"+item.title).font(KV.body(21, .bold))
-                }
-                if !item.text("badge").isEmpty { Label("Contributor", systemImage: "medal.fill").foregroundStyle(.orange) }
-                Text(item.detail)
-                if item.id != vault.account.id {
-                    Button(item.flag("following") ? "Unfollow" : "Follow") { run {
-                        let result = try await vault.call("users/\(item.id)/follow")
-                        if result.flag("pending") { vault.message = "Follow request sent." }
-                    } }
-                    Button("Message") { run {
-                        let result = try await vault.call("conversations", "POST", ["member_ids": [item.id]])
-                        if result.flag("pending") {
-                            vault.message = "Message request sent."
-                        } else if !result.id.isEmpty {
-                            newThread = Entry(["id": result.id, "title": item.title, "author": item.id])
-                            showThread = true
-                        } else { throw Problem("Unable to open conversation.") }
-                    } }
-                    Button("Block", role: .destructive) { run { try await vault.call("users/\(item.id)/block") } }
-                    ReportLink(kind: "user", target: item.id)
-                }
-            }.buttonStyle(.borderless)
         case "inbox":
             NavigationLink { Conversation(thread: item) } label: {
                 HStack(spacing: 14) {
-                    Initial(name: item.title, size: 54)
+                    MemberPhoto(member: item.text("author"), name: item.title, size: 54)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             Text(item.title).font(KV.body(17, .bold)).lineLimit(1)

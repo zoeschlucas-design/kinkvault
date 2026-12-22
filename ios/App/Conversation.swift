@@ -131,7 +131,7 @@ struct Conversation: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 9) {
-                    Initial(name: thread.title, size: 34)
+                    MemberPhoto(member: thread.text("author"), name: thread.title, size: 34)
                     Text(thread.title).font(KV.body(17, .bold)).lineLimit(1)
                 }
             }
@@ -139,7 +139,7 @@ struct Conversation: View {
                 Menu {
                     if vault.enhanced && !thread.text("author").isEmpty {
                         NavigationLink("View profile") {
-                            Directory(section: "profile", heading: "Profile", target: thread.text("author"))
+                            AccountView(target: thread.text("author"))
                         }
                     }
                     Button("Refresh") { Task { await refresh() } }

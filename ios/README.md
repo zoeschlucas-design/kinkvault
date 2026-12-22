@@ -1,6 +1,6 @@
 # KinkVault for iPhone
 
-SwiftUI handles age confirmation and email sign-in. Once signed in, the app displays the production KinkVault website in a private WebKit session. Settings → This iPhone opens native tools including device lock, notifications, account deletion, admin tools and a Photos picker. WebKit receives a secure HttpOnly session cookie scoped to /api. The shell requires the KinkVaultNative/1 bridge from production bfb58c4 or later and restricts media before loading the first page. Signing out or locking discards the web session. Save drafts before locking. The web age prompt can appear again after unlocking.
+This branch opens native SwiftUI screens after sign-in. Profile.swift and Navigation.swift adapt Profile.jsx, Layout.jsx and neon-vault.css from website revision 106aa4b. ProfileHero comes from the website’s hero-87.webp. The native app uses the same authenticated backend and keeps the website deployment independent.
 
 The SwiftUI target uses https://kinkvault.online/api. The default workflow creates an internal-only TestFlight archive. It does not deploy the backend or publish a public App Store release.
 
@@ -16,11 +16,11 @@ The client includes the archive Origin on every write, uses bearer tokens in mem
 
 The website and app use the same production Cloudflare Worker and MongoDB database. The production source is on the cloudflare-performance branch. Commit 99a784a installs cloudflare/mobile.py through cloudflare/mobile_install.py in cloudflare_build.py. The backend directory on this iOS branch is a local reference for tests. Do not deploy it over the live site. Keep the Cloudflare branch's privacy checks and production build hooks when changing the API.
 
-An anonymous GET to /api/mobile/me must return 401. Check the signed-in identity after deployment and ensure that the website is sending the native ready message.
+An anonymous GET to /api/mobile/me must return 401. Check the signed-in identity after deployment and confirm that the native tab bar appears.
 
 ## Media and privacy
 
-The shared frontend requests display states from /api/mobile/screen and uses /api/mobile/visual/{id} for authorized assets. The server checks the current revision on each load. Unknown items remain pending and restricted posts show the rope artwork. Website-hosted avatars and covers enter the scanner queue on demand. External photos and chat attachments without a screened route are unavailable. Keep storage keys immutable. Device controls are under Settings → This iPhone. Check moderation and Apple review requirements separately before public release.
+The app uses /api/mobile/library for screened posts and /api/mobile/visual/{id} for approved avatars and covers. Sign in with a test account and verify the fallback banner and initials, photo replacement, pull to refresh, restricted profiles, member actions, sign-out and account switching. Profile images publish on the website when confirmed. Only cleared images are available to the native client.
 
 Private collections are account-scoped. Incognito pauses new watch events and activity visibility. It does not erase past history, operational logs or interactions. JSON export contains account details, post metadata, authored stories and messages, saved lists and interaction history. It excludes binary media and credentials.
 
@@ -38,7 +38,7 @@ In TestFlight verify the gate and email login, all seven navigation controls, sm
 
 ## Messages
 
-Production 106aa4b adds a native chat handoff, the shared typing endpoint and on-demand private attachment screening. Test /chat and /chat/{conversation ID} with two accounts on iPhone and web. Typing expires after six seconds. The latest outgoing message shows the read time when shared. Incognito and hidden activity suppress these signals. Verify an empty caption, retry after a failed transfer, a revoked conversation and lock during preview. Native attachments are limited to one file of up to 25 MiB per message. PDF, TXT and ZIP are downloaded without inline preview or malware scanning. Photos and videos open in Quick Look after clearance.
+Production 106aa4b adds a native chat handoff, the shared typing endpoint and on-demand private attachment screening. Test the native Messages tab and a profile conversation with two accounts on iPhone and web. Typing expires after six seconds. The latest outgoing message shows the read time when shared. Incognito and hidden activity suppress these signals. Verify an empty caption, retry after a failed transfer, a revoked conversation and lock during preview. Native attachments are limited to one file of up to 25 MiB per message. PDF, TXT and ZIP are downloaded without inline preview or malware scanning. Photos and videos open in Quick Look after clearance.
 
 ## Photo Library uploads
 
