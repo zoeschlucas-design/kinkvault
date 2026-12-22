@@ -33,3 +33,9 @@ In Apple Developer enable Push Notifications for the app and regenerate the dist
 Run `python ios/check.py` at the repository root with PyYAML installed. Run `python tests/mobile_integration.py` from backend with its dependencies, Python 3.11+ and mongomock-motor installed. This standalone integration process uses a mock database and storage and intentionally fails one upload before retrying.
 
 In TestFlight verify the gate and email login, all seven navigation controls, small-screen text, keyboard avoidance, quick lock, app switcher privacy, review and revocation, media playback and paging, collection isolation, message requests, interrupted upload and scheduled release. Check compatibility mode separately. Use disposable staging records for all destructive tests.
+
+## Photo Library uploads
+
+On iOS 16 and later the system Photos picker grants access to one selected photo or video at a time. It does not request full library access. The app keeps a protected temporary copy during the upload. JPEG and PNG files retain their original metadata. HEIC and other supported still images are rendered to an upright JPEG with a maximum edge of 8192 pixels. Live Photos import as stills. MOV and MP4 video transfers use files. The title and final publication confirmation are still required.
+
+For device verification, cancel the picker, select an iCloud-only HEIC, and check that upload stays disabled until import finishes and a title is present. Replace the choice with a large video, pause and resume, and test switching to Browse Files. Verify scheduling with a disposable staging post.

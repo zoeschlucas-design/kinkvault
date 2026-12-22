@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 import CryptoKit
 
@@ -9,7 +10,14 @@ struct UploadView: View {
     @State private var tags = ""
     @State private var scheduled = false
     @State private var publish = Date().addingTimeInterval(3600)
-    @State private var selected: URL?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var libraryFile: LibrarySelection?
+    @State private var document: URL?
+    @State private var preparing = false
+    private var selected: URL? { libraryFile?.url ?? document }
+    private var ready: Bool {
+        !preparing && selected != nil && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     @State private var progress = 0.0
     @State private var transfer: Task<Void, Never>?
     @State private var status = ""
@@ -19,16 +27,18 @@ struct UploadView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Upload media").font(KV.body(33, .heavy)).tracking(-1)
-                NavigationLink { LinkImport() } label: { Label("Import link", systemImage: "link").pill() }
-                Button { choosing = true } label: {
-                    VStack(spacing: 12) {
-                        KV.icon("UploadCloud", 32).foregroundStyle(.white).frame(width: 62, height: 62).background(KV.primary, in: Circle())
-                        Text(selected?.lastPathComponent ?? "Choose a photo or video").font(KV.body(16, .bold))
-                        Text("JPG · PNG · MP4 · MOV").font(.caption.monospaced()).foregroundStyle(KV.muted)
-                    }.frame(maxWidth: .infinity, minHeight: 210)
-                        .background { Image("ArchiveKnot").resizable().scaledToFill().opacity(0.29).accessibilityHidden(true) }
-                        .clipped().panel(22)
-                }.buttonStyle(.plain)
+                sources
+                if let selected {
+                    HStack(spacing: 12) {
+                        Image(systemName: ["mov", "mp4"].contains(selected.pathExtension.lowercased()) ? "film" : "photo")
+                            .foregroundStyle(KV.accent)
+                        Text(selected.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button { clearSelection() } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Remove selection")
+                    }.padding(.leading, 14).panel(14)
+                }
                 TextField("Title", text: $title).field()
                 TextField("Tags, separated by commas", text: $tags).field()
                 if vault.enhanced { Toggle("Schedule publication", isOn: $scheduled) }
@@ -40,8 +50,8 @@ struct UploadView: View {
                     Button("Pause") { transfer?.cancel() }
                 } else {
                     Button { confirming = true } label: { Text("Upload or resume").primary() }
-                        .disabled(selected == nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
-                        .opacity(selected == nil || title.isEmpty ? 0.52 : 1)
+                        .disabled(!ready)
+                        .opacity(ready ? 1 : 0.52)
                 }
                 Text(status).font(.callout)
 
@@ -50,21 +60,88 @@ struct UploadView: View {
             if vault.enhanced { NavigationLink("Scheduled posts") { Library(mode: "scheduled", heading: "Scheduled") } }
         }.padding(.horizontal).background(KV.bg.ignoresSafeArea()).foregroundStyle(KV.text).navigationTitle("Uploads")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.jpeg, .png, .mpeg4Movie, .quickTimeMovie]) { result in
-            do { selected = try result.get(); progress = 0; status = "" }
+            do {
+                let file = try result.get()
+                clearSelection()
+                document = file
+            }
             catch { status = error.localizedDescription }
+        }
+        .task(id: photoItem) {
+            guard let item = photoItem else { return }
+            document = nil
+            libraryFile = nil
+            status = ""
+            progress = 0
+            preparing = true
+            defer {
+                if photoItem == item { preparing = false; photoItem = nil }
+            }
+            do {
+                guard let file = try await item.loadTransferable(type: LibrarySelection.self) else {
+                    throw Problem("Choose a supported photo or video from Photos.")
+                }
+                try Task.checkCancellation()
+                libraryFile = file
+            } catch {
+                if !Task.isCancelled { status = "Couldn’t prepare the selection. " + error.localizedDescription }
+            }
         }
         .confirmationDialog(scheduled ? "Schedule this public post?" : "Publish to the web now?",
                             isPresented: $confirming, titleVisibility: .visible) {
             Button(scheduled ? "Schedule" : "Publish") {
-                if let file = selected {
+                if ready, let file = selected {
+                    let owned = libraryFile
                     transfer = Task {
                         defer { transfer = nil }
-                        do { try await upload(file) }
+                        do { try await upload(file, owned: owned) }
                         catch { status = Task.isCancelled ? "Paused" : error.localizedDescription }
                     }
                 }
             }
         }.onDisappear { transfer?.cancel() }
+    }
+
+    private var sources: some View {
+        VStack(spacing: 12) {
+            PhotosPicker(selection: $photoItem, matching: .any(of: [.images, .videos]),
+                         preferredItemEncoding: .current) {
+                VStack(spacing: 10) {
+                    if preparing {
+                        ProgressView().tint(.white).frame(height: 54)
+                    } else {
+                        Image(systemName: "photo.on.rectangle.angled").font(.title2)
+                            .frame(width: 54, height: 54).background(KV.primary, in: Circle())
+                    }
+                    Text(preparing ? "Preparing media…" : "Photo Library").font(KV.body(21, .bold))
+                    Text(preparing ? "iCloud downloads can take a moment" : "Choose a photo or video")
+                        .font(KV.body(14)).foregroundStyle(KV.secondary)
+                }.frame(maxWidth: .infinity, minHeight: 185)
+                    .background { Image("ArchiveKnot").resizable().scaledToFill().opacity(0.36).accessibilityHidden(true) }
+                    .clipped().panel(22)
+            }.buttonStyle(.plain).disabled(preparing)
+            if preparing {
+                Button("Cancel import") { clearSelection() }
+            } else {
+                HStack(spacing: 10) {
+                    Button { choosing = true } label: {
+                        Label("Browse Files", systemImage: "folder").frame(maxWidth: .infinity, minHeight: 48).panel(15)
+                    }
+                    NavigationLink { LinkImport() } label: {
+                        Label("Import Link", systemImage: "link").frame(maxWidth: .infinity, minHeight: 48).panel(15)
+                    }
+                }.buttonStyle(.plain).font(KV.body(14, .semibold))
+            }
+        }
+    }
+
+    private func clearSelection() {
+        photoItem = nil
+        preparing = false
+        libraryFile = nil
+        document = nil
+        progress = 0
+        status = ""
     }
 
     nonisolated static func fingerprint(_ url: URL, metadata: Data) throws -> String {
@@ -79,9 +156,12 @@ struct UploadView: View {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    @MainActor func upload(_ url: URL) async throws {
-        guard url.startAccessingSecurityScopedResource() else { throw Problem("Choose the file again.") }
-        defer { url.stopAccessingSecurityScopedResource() }
+    @MainActor func upload(_ url: URL, owned: LibrarySelection?) async throws {
+        let scoped = owned == nil && url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            withExtendedLifetime(owned) {}
+        }
         let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
         guard let size = values.fileSize, size > 0, let mime = values.contentType?.preferredMIMEType else {
             throw Problem("Choose a supported, nonempty file.")
@@ -126,7 +206,8 @@ struct UploadView: View {
         try await vault.call("upload/complete/"+session)
         defaults.removeObject(forKey: key)
         status = scheduled ? "Scheduled." : "Published on the web. Pending iPhone review."
-        selected = nil
+        libraryFile = nil
+        document = nil
         title = ""
         tags = ""
         progress = 0
