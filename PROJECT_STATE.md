@@ -1,5 +1,10 @@
 # KinkVault — project state
 
+## Shared mobile API
+
+- Production baseline d91ec0e. Cloudflare's Mongo build now installs the iPhone routes before router registration. Uses existing account roles and member privacy. Media approvals and restrictions bind to reviewed revisions. Unknown posts stay pending.
+- Generated backend passed tests/mobile_integration.py with mock Mongo and storage, including account safeguards, hidden authors, sessions, moderation and upload retry. Startup audit passed. Release verification pending on push. Check /api/mobile/me for anonymous 401 then authenticated matching ID, review a test image, verify iPhone sign-in and monitor maintenance logs. No device or production account tests performed.
+
 ## Media processor upgrade and MP4 skip (Dec 16, owner approved 6:06 AM CT)
 
 - Uploads that already play in browsers (H.264 Baseline/Main/High yuv420p in an MP4/MOV container, AAC-LC/MP3 or no audio) are no longer re-encoded. Files without faststart get a stream-copy remux. HEVC, 10-bit/4:4:4, WMV/AVI and other formats still go through the existing compression/transcode.

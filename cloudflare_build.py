@@ -1789,6 +1789,8 @@ exec npx wrangler deploy --keep-vars --message "$message"
 
         install_kink_history(ROOT, OUT, replace_once)
         perf_routes(OUT)
+        from cloudflare.mobile_install import install as install_mobile
+        install_mobile(ROOT, OUT)
         # Only coalesce identical, non-cancellable public tag lookups in flight.
         # Never retain completed responses or share personalized requests.
         api_path = OUT / "frontend/src/lib/api.js"
