@@ -96,6 +96,17 @@ async def run():
         card = (await request(path, bob))[0]
         assert card["ios_state"] == "pending" and card["detail"] == "alice"
         assert "path" not in card and "Sample" not in str(card)
+        import mobile_scan
+        scan_key = mobile_scan.revision(doc)
+        await request("mobile/admin/scans", bob, status=403)
+        await db.mobile_scans.update_one({"_id":scan_key}, {"$set":{"state":"clear"}})
+        assert (await request(path, bob))[0]["path"] == "/api/files/test/1.jpg"
+        await db.mobile_scans.update_one({"_id":scan_key}, {"$set":{"state":"explicit"}})
+        detected = (await request(path, bob))[0]
+        assert detected["ios_state"] == "restricted" and "path" not in detected and "explicit" not in detected
+        assert (await request("mobile/admin/media?q="+key, admin))[0]["explicit"]
+        assert "explicit" not in s.serialize_media(doc)
+        await db.mobile_scans.delete_one({"_id":scan_key})
         review = dict(target=key, text=mobile.digest(doc), confirm="media", value=True)
         await request("mobile/admin/review", admin, {**review, "value": False})
         restricted = (await request(path, bob))[0]

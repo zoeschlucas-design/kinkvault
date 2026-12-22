@@ -4,7 +4,7 @@ import shutil
 
 def install(root, out):
     backend = out / 'backend'
-    for name in ('mobile', 'apns'):
+    for name in ('mobile', 'apns', 'mobile_scan'):
         shutil.copyfile(root / 'cloudflare' / (name+'.py'), backend / (name+'.py'))
     path = backend / 'server.py'
     s = path.read_text(encoding='utf-8')
@@ -195,10 +195,14 @@ async def start_mobile():
         return
     await db.mobile_delete_limits.create_index("created", expireAfterSeconds=600)
     await db.device_sessions.create_index("expires", expireAfterSeconds=0)
+    if os.getenv("KV_MOBILE_SCAN", "1") == "1":
+        app.state.scan_worker = asyncio.create_task(mobile.mobile_scan.run(sys.modules[__name__]))
     app.state.mobile_worker = asyncio.create_task(mobile.worker(sys.modules[__name__]))
 
 @app.on_event("shutdown")
 async def stop_mobile():
+    if hasattr(app.state, "scan_worker"):
+        app.state.scan_worker.cancel()
     if hasattr(app.state, "mobile_worker"):
         app.state.mobile_worker.cancel()
 
@@ -217,6 +221,14 @@ app.include_router(api_router)''')
     path.write_text(s, encoding="utf-8")
     with (backend / 'requirements-test.txt').open('a') as f:
         f.write("\nh2>=4,<5\n")
+    # Only the ONNX weights are needed. Avoid a conflicting second OpenCV package.
+    docker = backend / 'Dockerfile'
+    anchor = 'COPY *.py ./'
+    if docker.read_text().count(anchor) != 1:
+        raise ValueError("Unexpected Dockerfile layout")
+    docker.write_text(docker.read_text().replace(anchor,
+        "RUN echo 'nudenet==3.4.2 --hash=sha256:5937dbd84e5d8e5de038f08ffea5a1bb50a08475776bf2b4795914ce0eaf0331' "
+        "| pip install --no-cache-dir --no-deps --require-hashes -r /dev/stdin\n" + anchor))
     push = backend / 'push.py'
     data = push.read_text()
     anchor = '    if not all(os.environ.get(k) for k in ("VAPID_PRIVATE_KEY"'

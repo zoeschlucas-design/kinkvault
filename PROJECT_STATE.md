@@ -1,5 +1,12 @@
 # KinkVault — project state
 
+## Private media scanning for iPhone
+
+- Based on production 99a784a and the local verification notes at 057e4c7. Prepared locally, no production scan started. The Cloudflare build packages NudeNet 3.4.2 weights and uses the existing ONNX CPU runtime. The wheel declares MIT and the embedded model metadata declares AGPL-3.0. Confirm license obligations before distribution.
+- Backend only. Existing TestFlight display states work without client changes. Private mobile_scans stores revision-specific clear, explicit, and review results. The admin-only /api/mobile/admin/scans endpoint reports counts by state including older revisions. Web tags and original media are unchanged.
+- KV_MOBILE_SCAN=0 in the Python container pauses workers. KV_SCAN_ARCHIVE=0 skips historical backfill. Defaults enable scanning with a slow archive cursor. Set these in the container environment, as Worker variables alone are not automatically forwarded. Private, hidden and deleted posts are excluded. Unknown, failed and borderline scans with no prior manual approval stay pending. Manual blocks and positive scans win. Keep object keys immutable or change file_hash when replacing bytes.
+- Verification passed against generated server with tests/mobile_integration.py and tests/mobile_scan_checks.py. Neutral synthetic frames exercised the pinned model. Positive and uncertain outputs were simulated. No real member media tested. Check latency, CPU, storage reads, and review a representative sample for detection errors before relying on this filter.
+
 ## Shared mobile API
 
 - Production baseline d91ec0e. Cloudflare's Mongo build now installs the iPhone routes before router registration. Uses existing account roles and member privacy. Media approvals and restrictions bind to reviewed revisions. Unknown posts stay pending.

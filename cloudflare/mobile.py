@@ -1,7 +1,5 @@
 """Member-only iOS projections and account operations. No unreviewed media URLs."""
 import asyncio
-import member_privacy
-from fastapi import Response
 import hashlib
 import logging
 import re
@@ -9,8 +7,11 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+
+import member_privacy
+import mobile_scan
 
 
 def now():
@@ -38,13 +39,17 @@ def eligible(doc):
             and doc.get("safety_flag", "ok") == "ok" and doc.get("status", "published") == "published")
 
 
-def project(doc, story=False):
-    approved = eligible(doc) and doc.get("ios_revision") == digest(doc)
+def project(doc, story=False, decisions=None):
+    manual = digest(doc)
+    status = None if story else (decisions or {}).get(mobile_scan.revision(doc))
+    restricted = status == "explicit" or doc.get("ios_restricted_revision") == manual
+    approved = eligible(doc) and not restricted and (
+        doc.get("ios_revision") == manual or status == "clear")
     kind = "story" if story else doc.get("media_type", "image")
     item = row(doc, doc.get("title") if approved else "Web only", kind=kind,
                author=doc.get("author_id"), likes=doc.get("likes_count", 0))
     item.update(ios_state="approved" if approved else (
-        "restricted" if doc.get("ios_restricted_revision") == digest(doc) else "pending"),
+        "restricted" if restricted else "pending"),
         comments=doc.get("comments_count", 0), views=doc.get("views", 0), created_at=doc.get("created_at"))
     if approved:
         if story:
@@ -132,6 +137,7 @@ async def erase(db, user):
                 await retire(asset.get(key))
         for table in ("likes", "comments", "saved", "watch_events", "mobile_collection"):
             await db[table].delete_many({"media_id": str(item["_id"])})
+        await db.mobile_scans.delete_many({"media": item["_id"]})
         await db.media.delete_one({"_id": item["_id"]})
     async for avatar in db.avatars.find({"user_id": uid}):
         await retire(avatar.get("storage_path"))
@@ -276,9 +282,10 @@ def install(api):
         likes = db.story_likes if story else db.likes
         liked = set(await likes.distinct(field, {"user_id": uid, field: {"$in": keys}}))
         saved = set(await db.saved.distinct("media_id", {"user_id": uid, "media_id": {"$in": keys}}))
+        decisions = {} if story else await mobile_scan.decisions(db, docs, priority=2)
         result = []
         for doc in docs:
-            item = project(doc, story)
+            item = project(doc, story, decisions)
             item.update(detail=doc.get("author_username", ""), scheduled=doc.get("publish_at"),
                         liked=item["id"] in liked, saved=item["id"] in saved)
             result.append(item)
@@ -298,8 +305,10 @@ def install(api):
         elif section == "smart":
             ids = [oid(i) for i in await db.saved.distinct("media_id", mine) if ObjectId.is_valid(i)]
             scores = Counter()
-            async for d in db.media.find({**PUBLIC, "_id": {"$in": ids}, "author_id": {"$nin": list(blocked)}}):
-                if "path" in project(d):
+            docs = await db.media.find({**PUBLIC, "_id": {"$in": ids}, "author_id": {"$nin": list(blocked)}}).to_list(None)
+            decisions = await mobile_scan.decisions(db, docs)
+            for d in docs:
+                if "path" in project(d, decisions=decisions):
                     scores.update(t for t in d.get("tags", []) if isinstance(t, str) and t)
             return [dict(id=t, title=t) for t, _ in scores.most_common(20)]
         elif section == "collections":
@@ -376,7 +385,10 @@ def install(api):
             await db.device_sessions.update_one({"_id": request.state.sid, **mine, "revoked": {"$ne": True}}, update)
         elif action == "favourite":
             doc = await db.media.find_one({"_id": oid(key), **PUBLIC})
-            if not doc or "path" not in project(doc) or doc["author_id"] in await api._blocked_pair_ids(uid) or not await member_privacy.can_view_author(db, user, doc["author_id"]):
+            if not doc or doc["author_id"] in await api._blocked_pair_ids(uid) or not await member_privacy.can_view_author(db, user, doc["author_id"]):
+                raise HTTPException(404, "Unavailable")
+            states = await mobile_scan.decisions(db, [doc])
+            if "path" not in project(doc, decisions=states):
                 raise HTTPException(404, "Unavailable")
             await db.saved.update_one({**mine, "media_id": key}, {"$setOnInsert": {"created_at": now()}}, upsert=True)
         elif action == "delete":
@@ -439,6 +451,9 @@ def install(api):
 
     @router.get("/mobile/admin/{section}")
     async def dashboard(section: str, q: str = "", user: dict = admin):
+        if section == "scans":
+            return [dict(id=state, title=state, count=await db.mobile_scans.count_documents({"state": state}))
+                    for state in ("queued", "running", "clear", "explicit", "review")]
         if section == "audit":
             return [row(d, d["action"], f'{d["actor"]} → {d["target"]} · {d["created"]}')
                     async for d in db.mobile_audit.find().sort("_id", -1).limit(100)]
@@ -452,9 +467,16 @@ def install(api):
             cond = {"is_deleted": {"$ne": True}, "title": {"$regex": re.escape(q[:80]), "$options": "i"}}
             if ObjectId.is_valid(q):
                 cond = {"_id": oid(q)}
-            return [row(d, d.get("title"), str(d["_id"]), revision=digest(d),
-                        current=d.get("ios_revision") == digest(d), web_only=d.get("ios_restricted_revision") == digest(d), restricted=bool(d.get("hidden")))
-                    async for d in db[section].find(cond).sort("_id", -1).limit(60)]
+            docs = await db[section].find(cond).sort("_id", -1).limit(60).to_list(60)
+            states = await mobile_scan.decisions(db, docs) if section == "media" else {}
+            result = []
+            for d in docs:
+                state = project(d, section == "stories", states)["ios_state"]
+                detected = states.get(mobile_scan.revision(d)) == "explicit"
+                result.append(row(d, d.get("title"), str(d["_id"]), revision=digest(d),
+                                  current=state == "approved", web_only=state == "restricted",
+                                  restricted=bool(d.get("hidden")), explicit=detected))
+            return result
         raise HTTPException(404, "Unknown section")
 
     @router.post("/mobile/admin/{action}")
@@ -488,6 +510,9 @@ def install(api):
             if action == "review" and cmd.value:
                 if not eligible(doc) or digest(doc) != cmd.text:
                     raise HTTPException(409, "Item changed or unavailable")
+                if cmd.confirm == "media" and await db.mobile_scans.find_one(
+                        {"_id": mobile_scan.revision(doc), "state": "explicit"}):
+                    raise HTTPException(409, "Detected exposed genitals. This revision is web only.")
                 update = {"$set": {"ios_revision": cmd.text}, "$unset": {"ios_restricted_revision": ""}}
             else:
                 update = {"$unset": {"ios_revision": "", "ios_reviewed_thumb": ""}}
