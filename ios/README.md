@@ -4,7 +4,7 @@ The SwiftUI target uses https://kinkvault.online/api. The default workflow creat
 
 ## Build
 
-1. Select the main KinkVault repository in Codemagic, branch `ios/internal-testflight`, workflow `ios-internal`. Check the main app record and profile use `online.kinkvault.app` and that OriDeploy can upload to that app. Keep the admin profile separate.
+1. Pushes to ios/internal-testflight request an internal device build when the Codemagic GitHub webhook is connected. For a manual build, select the main KinkVault repository in Codemagic, branch `ios/internal-testflight`, workflow `ios-internal`. Check the main app record and profile use `online.kinkvault.app` and that OriDeploy can upload to that app. Keep the admin profile separate.
 2. Use a build number higher than the previous upload for this version. Codemagic copies the 1024 px icon from the frontend, generates the Xcode project and signs the IPA. The iPhone target requires iOS 16 or later.
 3. After processing, complete export compliance in App Store Connect and assign the build to the internal test group. The workflow does not submit to external beta or public review.
 

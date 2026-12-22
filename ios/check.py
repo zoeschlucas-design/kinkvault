@@ -24,6 +24,9 @@ for change in [{"thumb_path": "new.jpg"}, {"media_type": "video"}, {"thumb_path"
     assert card({**item, **change}) == hidden
 
 flow = yaml.safe_load(Path("codemagic.yaml").read_text())["workflows"]["ios-internal"]
+assert flow["triggering"]["events"] == ["push"]
+assert flow["triggering"]["branch_patterns"] == [{"pattern": "ios/internal-testflight", "include": True, "source": True}]
+assert flow["publishing"]["app_store_connect"]["submit_to_app_store"] is False
 target = yaml.safe_load(Path("ios/project.yml").read_text())["targets"]["KinkVault"]
 assert flow["environment"]["ios_signing"]["bundle_identifier"] == target["settings"]["base"]["PRODUCT_BUNDLE_IDENTIFIER"]
 for step in flow["scripts"]:

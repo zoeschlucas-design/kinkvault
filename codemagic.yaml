@@ -2,6 +2,13 @@ workflows:
   ios-internal:
     name: KinkVault internal TestFlight
     instance_type: mac_mini_m2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: ios/internal-testflight
+          include: true
+          source: true
     integrations:
       app_store_connect: OriDeploy
     environment:
