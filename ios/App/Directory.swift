@@ -225,6 +225,13 @@ struct Directory: View {
     }
 }
 
+extension Entry {
+    var canPreviewApproval: Bool {
+        flag("current") && !flag("restricted") && !flag("web_only") && !flag("explicit")
+            && !text("revision").isEmpty && id.count == 24 && id.allSatisfy { $0.isHexDigit }
+    }
+}
+
 struct StaffRow: View {
     @EnvironmentObject var vault: Vault
     let section: String
@@ -243,10 +250,36 @@ struct StaffRow: View {
         }
     }
 
+    @ScaledMetric(relativeTo: .body) private var previewWidth: CGFloat = 98
+
+    @ViewBuilder private var thumbnail: some View {
+        if item.canPreviewApproval {
+            ScreenedPoster(item: item, approval: true)
+                .id(item.id + item.text("revision"))
+        } else {
+            let hidden = item.flag("restricted") || item.flag("web_only") || item.flag("explicit")
+            Image(systemName: hidden ? "eye.slash" : "clock")
+                .font(.title2).foregroundStyle(KV.accent)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(KV.base).accessibilityLabel(hidden ? "Hidden preview" : "Awaiting review")
+        }
+    }
+
     var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            details.frame(maxWidth: .infinity, alignment: .leading)
+            if section == "media" && vault.admin && vault.enhanced {
+                thumbnail.frame(width: min(previewWidth, 104), height: 116)
+                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).stroke(KV.accent.opacity(0.35)).allowsHitTesting(false))
+            }
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(item.title).font(.headline)
-            Text(item.detail).font(.subheadline).textSelection(.enabled)
+            Text(item.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Text(item.detail).font(section == "media" ? .caption : .subheadline).textSelection(.enabled)
             if !vault.enhanced {
                 if section == "users" && item.detail != "admin" && item.id != vault.account.id {
                     Button(item.flag("banned") ? "Unban member" : "Ban member", role: .destructive) { banning = true }
@@ -278,9 +311,9 @@ struct StaffRow: View {
                 }
                 Button("Resolve report") { act("resolve") }
             } else if section == "media" || section == "stories" {
-                Text(item.flag("current") ? "Approved revision" : (item.flag("web_only") ? "Web only" : "Awaiting review"))
+                Text(item.flag("restricted") ? "Taken down" : (item.flag("current") ? "Approved revision" : (item.flag("web_only") ? "Web only" : "Awaiting review")))
                 if !item.flag("web_only") && !item.flag("restricted") { Button("Mark web only") { act("review", false, text: item.text("revision")) } }
-                if !item.flag("current") && !item.flag("restricted") { Button("Approve reviewed revision") { review = true } }
+                if !item.flag("current") && !item.flag("restricted") && !item.flag("explicit") { Button("Approve reviewed revision") { review = true } }
                 if !item.flag("restricted") { Button("Emergency takedown", role: .destructive) { removing = true } }
             }
         }.buttonStyle(.borderless)

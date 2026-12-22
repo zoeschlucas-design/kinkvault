@@ -23,22 +23,58 @@ struct SectionBanner: View {
 struct ScreenedPoster: View {
     @EnvironmentObject var vault: Vault
     let item: Entry
+    var approval = false
+    @State private var enlarged = false
     @State private var image: UIImage?
     @State private var failed = false
     var body: some View {
         ZStack {
             KV.color(0x09172D)
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            if let image {
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+            }
             else if !failed { ProgressView().tint(KV.accent) }
+            else if approval {
+                Image(systemName: "photo.badge.exclamationmark").foregroundStyle(KV.muted)
+                    .accessibilityLabel("Preview unavailable")
+            }
             else if item.text("kind") != "video" {
                 Label("Open photo", systemImage: "photo").font(.caption)
             }
-        }.task(id: item.id) {
+        }
+        .overlay {
+            if approval, let image {
+                Button { enlarged = true } label: {
+                    Color.clear.contentShape(Rectangle())
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption.bold()).padding(6).background(.black.opacity(0.65), in: Circle()).padding(5)
+                        }
+                }.buttonStyle(.plain).accessibilityLabel("Enlarge preview of "+item.title)
+                    .sheet(isPresented: $enlarged) {
+                        NavigationStack {
+                            ZoomPhoto(image: image).background(Color.black)
+                                .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+                                .toolbar { ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { enlarged = false }
+                                } }
+                        }
+                    }
+            }
+        }
+        .task(id: item.id) {
             image = nil
             failed = false
-            guard let url = item.url else { failed = true; return }
-            let key = (item.id + "|" + url.absoluteString) as NSString
-            if let cached = vault.posters.object(forKey: key) {
+            let key: NSString
+            if approval {
+                // Admin rows carry a revision and approval flags, never a media URL.
+                guard vault.admin, vault.enhanced, item.canPreviewApproval else { failed = true; return }
+                key = item.text("revision") as NSString
+            } else {
+                guard let url = item.url else { failed = true; return }
+                key = (item.id + "|" + url.absoluteString) as NSString
+            }
+            if !approval, let cached = vault.posters.object(forKey: key) {
                 image = cached
                 return
             }
@@ -53,7 +89,7 @@ struct ScreenedPoster: View {
                     return UIImage(cgImage: cg)
                 }.value
                 try Task.checkCancellation()
-                if let decoded, let bitmap = decoded.cgImage {
+                if !approval, let decoded, let bitmap = decoded.cgImage {
                     vault.posters.setObject(decoded, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
                 }
                 image = decoded
