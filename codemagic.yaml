@@ -1,0 +1,33 @@
+workflows:
+  ios-internal:
+    name: KinkVault internal TestFlight
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: OriDeploy
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: online.kinkvault.app
+    scripts:
+      - name: Generate iPhone project
+        script: |
+          set -eu
+          command -v xcodegen || brew install xcodegen
+          cp frontend/public/icon_src.png ios/App/Assets.xcassets/AppIcon.appiconset/Icon.png
+          cd ios
+          mkdir -p Generated
+          xcodegen generate
+      - name: Sign and archive for internal testing only
+        script: |
+          set -eu
+          xcode-project use-profiles --project ios/KinkVault.xcodeproj --custom-export-options='{"testFlightInternalTestingOnly":true}'
+          xcode-project build-ipa --project ios/KinkVault.xcodeproj --scheme KinkVault --archive-flags="CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
+          test -s build/ios/ipa/KinkVault.ipa
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false

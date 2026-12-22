@@ -4662,8 +4662,40 @@ async def toggle_save(media_id: str, user: dict = Depends(get_current_user)):
     return {"saved": saved}
 
 
+def ios_saved_card(doc: dict) -> dict:
+    # Bind approval to the exact reviewed thumbnail. No fallback to the original.
+    thumb = doc.get("thumb_path")
+    allowed = (thumb and doc.get("ios_reviewed_thumb") == thumb
+               and doc.get("media_type") == "image"
+               and not any(doc.get(k) for k in ("is_private", "hidden", "is_deleted", "moderation_removed")))
+    return {"id": str(doc["_id"]), "ios_preview": media_url(thumb) if allowed else None}
+
+
+class IOSReviewReq(BaseModel):
+    # Pass the exact thumb_path inspected by the reviewer, or null to revoke.
+    reviewed_thumb: Optional[str] = Field(...)
+
+
+@api_router.put("/admin/ios-preview/{media_id}")
+async def review_ios_preview(media_id: str, req: IOSReviewReq, admin: dict = Depends(require_admin)):
+    if not ObjectId.is_valid(media_id):
+        raise HTTPException(404, "Unknown media")
+    key = {"_id": ObjectId(media_id)}
+    if req.reviewed_thumb is None:
+        await db.media.update_one(key, {"$unset": {"ios_reviewed_thumb": ""}})
+        return {"ok": True}
+    doc = await db.media.find_one(key)
+    if not doc or not ios_saved_card({**doc, "ios_reviewed_thumb": req.reviewed_thumb})["ios_preview"]:
+        raise HTTPException(400, "Only public image thumbnails can be approved")
+    result = await db.media.update_one({**key, "thumb_path": req.reviewed_thumb},
+                                       {"$set": {"ios_reviewed_thumb": req.reviewed_thumb}})
+    if not result.matched_count:
+        raise HTTPException(409, "Thumbnail changed during review")
+    return {"ok": True}
+
+
 @api_router.get("/saved")
-async def list_saved(user: dict = Depends(get_current_user), limit: int = 100, skip: int = 0):
+async def list_saved(user: dict = Depends(get_current_user), limit: int = 100, skip: int = 0, ios: bool = False):
     """The current user's private saved collection, newest-saved first."""
     rows = await db.saved.find({"user_id": str(user["_id"])}).sort("created_at", -1).skip(skip).limit(min(limit, 200)).to_list(min(limit, 200))
     order = {}
@@ -4678,6 +4710,8 @@ async def list_saved(user: dict = Depends(get_current_user), limit: int = 100, s
         return []
     docs = await db.media.find({"_id": {"$in": oids}, "is_deleted": {"$ne": True}}).to_list(len(oids))
     docs.sort(key=lambda d: order.get(str(d["_id"]), 9999))
+    if ios:
+        return [ios_saved_card(doc) for doc in docs]
     out = await _attach_liked(docs, user)
     for s in out:
         s["saved"] = True
