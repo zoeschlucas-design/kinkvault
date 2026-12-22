@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Shared iPhone frontend
+
+Based on b825240 (verified live via /api/health). The signed app uses the website after native authentication. Generated frontend activates the mobile response adapter only with the KinkVaultNative/1 user agent and WebKit bridge. POST /api/mobile/screen projects batches of up to 100 IDs. GET /api/mobile/visual/{id} independently checks permission and approval before serving private no-store bytes. Keep these endpoints and bridge compatible with deployed builds. External profile photos and unscreened chat media are unavailable on iPhone.
+
+Generated integration, tests/iphone.mjs, Vite production build and a synthetic Chromium profile/settings smoke test passed. Apple SDK and device tests remain pending. Verify production revision and test a signed build before release.
+
 ## Native profile photos
 
 Based on d3ec2dd. GET /api/mobile/profile-images/{id} queues registered current avatars and covers on demand. Only clear owned files return paths. External photos fall back to initials. Generated server integration passed with mocked classification, including blocked viewers. Deployment verification pending.

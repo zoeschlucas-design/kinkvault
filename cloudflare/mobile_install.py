@@ -3,6 +3,22 @@ import shutil
 
 
 def install(root, out):
+    frontend = out / "frontend"
+    lib = frontend / "src/lib"
+    shutil.copyfile(root / "cloudflare/iphone.mjs", lib / "iphone.mjs")
+    for asset in ("rope", "pending", "person"):
+        name = "iphone-" + asset + ".svg"
+        shutil.copyfile(root / "cloudflare" / name, frontend / "public" / name)
+    api = lib / "api.js"
+    api.write_text('import { installPhone } from "./iphone.mjs";\n' + api.read_text() + '\ninstallPhone(api);\n')
+    settings = frontend / "src/pages/Settings.jsx"
+    source = settings.read_text()
+    if source.count("<PrivacySettings />") != 1:
+        raise ValueError("Missing shared Settings screen")
+    settings.write_text(source.replace("<PrivacySettings />", """
+      {window.webkit?.messageHandlers?.kinkvault && <button type="button" className="mx-btn"
+        onClick={() => window.webkit.messageHandlers.kinkvault.postMessage("settings")}>This iPhone · Lock, uploads and account</button>}
+      <PrivacySettings />"""))
     backend = out / 'backend'
     for name in ('mobile', 'apns', 'mobile_scan'):
         shutil.copyfile(root / 'cloudflare' / (name+'.py'), backend / (name+'.py'))

@@ -111,11 +111,26 @@ async def run():
         assert card["ios_state"] == "pending" and card["detail"] == "alice"
         assert "path" not in card and "Sample" not in str(card)
         import mobile_scan
+        visual = "mobile/visual/"+key
+        await request(visual, status=401)
+        await request(visual, bob, status=404)
+        assert (await request("mobile/screen", bob, {"ids":[key]}))[key] == "pending"
         scan_key = mobile_scan.revision(doc)
         await request("mobile/admin/scans", bob, status=403)
         await db.mobile_scans.update_one({"_id":scan_key}, {"$set":{"state":"clear"}})
         assert (await request(path, bob))[0]["path"] == "/api/files/test/1.jpg"
+        assert (await request("mobile/screen", bob, {"ids":[key]}))[key] == "approved"
+        await request(visual+"?index=0", bob, status=404)
+        with patch.object(s, "serve_cached_file", AsyncMock(return_value=s.Response(content=b'{}'))) as served:
+            await request(visual, bob)
+            assert served.await_args.args[0] == "test/1.jpg"
+            await request("mobile/visual/"+a+"?slot=avatar", bob)
+            assert served.await_args.args[0] == "demo/a.jpg"
+            await request("mobile/visual/"+a+"?slot=cover", bob, status=404)
         await db.mobile_scans.update_one({"_id":scan_key}, {"$set":{"state":"explicit"}})
+        await request(visual, bob, status=404)
+        assert (await request("mobile/screen", bob, {"ids":[key]}))[key] == "restricted"
+        print("PASS web client image gate, session, invalid index and revoked approval")
         detected = (await request(path, bob))[0]
         assert detected["ios_state"] == "restricted" and "path" not in detected and "explicit" not in detected
         assert (await request("mobile/admin/media?q="+key, admin))[0]["explicit"]
@@ -140,6 +155,7 @@ async def run():
             assert (await request("mobile/library?mode=ai&q=sample", bob))[0]["id"] == key
         await db.media.update_one({"_id":ident}, {"$set": {"tags": ["blue"]}})
         assert (await request(path, bob))[0]["path"] == "/api/files/test/1.jpg"
+        assert (await request("mobile/screen", bob, {"ids":[key]}))[key] == "approved"
         for _ in range(2):
             await request("mobile/action/favourite", bob, {"target": key})
         assert len(await request("mobile/library?mode=saved", bob)) == 1

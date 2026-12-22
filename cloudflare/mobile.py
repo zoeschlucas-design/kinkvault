@@ -66,6 +66,10 @@ async def request_access(db, sender, recipient, kind):
     return {"pending": True, "following": False}
 
 
+class Screen(BaseModel):
+    ids: list[str] = Field(max_length=100)
+
+
 class Preferences(BaseModel):
     approve_messages: bool
     approve_followers: bool
@@ -241,6 +245,65 @@ def install(api):
                 not await member_privacy.can_view_profile(db, user, owner))):
             return {}
         return await profile_art(db, owner)
+
+    @router.post("/mobile/screen")
+    async def screen(body: Screen, response: Response, user: dict = member):
+        response.headers["Cache-Control"] = "private, no-store"
+        hidden = await api._blocked_pair_ids(str(user["_id"])) | await member_privacy.hidden_authors(db, user)
+        query = {**PUBLIC, "_id": {"$in": [oid(i) for i in body.ids]}, "author_id": {"$nin": list(hidden)}}
+        docs = await db.media.find(query).to_list(100)
+        states = await mobile_scan.decisions(db, docs, priority=2)
+        result = {str(d["_id"]): project(d, decisions=states)["ios_state"] for d in docs}
+        async for story in db.stories.find({**query, "status": "published"}):
+            result[str(story["_id"])] = project(story, story=True)["ios_state"]
+        return result
+
+    @router.get("/mobile/visual/{target}")
+    async def visual(target: str, request: Request, slot: str = "media", index: int = -1,
+                     user: dict = member):
+        missing = HTTPException(404, "Unavailable")
+        if slot in ("avatar", "cover"):
+            art = await profile_images(target, Response(), user)
+            for delay in (0.4, 0.9):
+                if slot in art or not art.get("pending"):
+                    break
+                await asyncio.sleep(delay)
+                art = await profile_images(target, Response(), user)
+            if slot not in art:
+                raise missing
+            path = art[slot]["path"].removeprefix("/api/files/")
+            asset = await db.avatars.find_one({"storage_path": path, "user_id": target, **PUBLIC})
+            if not asset:
+                raise missing
+        else:
+            doc = await db.media.find_one({"_id": oid(target), **PUBLIC})
+            if (not doc or doc.get("author_id") in await api._blocked_pair_ids(str(user["_id"]))
+                    or not await member_privacy.can_view_author(db, user, doc.get("author_id"))):
+                raise missing
+            states = await mobile_scan.decisions(db, [doc])
+            if project(doc, decisions=states)["ios_state"] != "approved":
+                raise missing
+            assets = doc.get("assets") or []
+            if index < -1 or index >= len(assets):
+                raise missing
+            asset = doc if index == -1 else assets[index]
+            path = asset.get("storage_path")
+            if slot == "thumb" and asset.get("thumb_path"):
+                thumb = await db.thumbs.find_one({"storage_path": asset["thumb_path"], **PUBLIC})
+                if not thumb:
+                    raise missing
+                asset, path = thumb, thumb["storage_path"]
+        if not path:
+            raise missing
+        mime = asset.get("content_type") or api.MIME.get(path.rsplit(".", 1)[-1].lower(), "")
+        if mime not in ("image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp",
+                        "image/avif", "image/heic", "video/mp4", "video/webm", "video/quicktime"):
+            raise missing
+        served = await api.serve_cached_file(path, mime, request)
+        served.headers["Cache-Control"] = "private, no-store"
+        served.headers["X-Content-Type-Options"] = "nosniff"
+        served.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        return served
 
     @router.get("/mobile/me")
     async def me(user: dict = member):
