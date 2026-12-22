@@ -27,11 +27,11 @@ struct RopeCard: View {
                         context.stroke(strand, with: .color(.orange), lineWidth: 2)
                     }
                 }
-            }.frame(height: 50).accessibilityHidden(true)
-            Text(message).font(.headline).multilineTextAlignment(.center)
+            }.frame(maxWidth: 245, minHeight: 50, maxHeight: 50).accessibilityHidden(true)
+            Text(message).font(KV.body(14, .semibold)).multilineTextAlignment(.center)
                 .frame(maxWidth: 270).padding(.horizontal)
         }
-        .padding(.vertical, 28)
+        .frame(maxWidth: .infinity).padding(.vertical, 22)
         .background(LinearGradient(colors: [Color.indigo.opacity(0.32), Color.blue.opacity(0.12)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 20))

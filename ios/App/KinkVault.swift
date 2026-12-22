@@ -11,8 +11,19 @@ struct Entry: Identifiable {
     var title: String { text("title") }
     var detail: String { text("detail") }
     func text(_ key: String) -> String { raw[key] as? String ?? "" }
+    func count(_ key: String) -> Int { raw[key] as? Int ?? 0 }
     func flag(_ key: String) -> Bool { raw[key] as? Bool ?? false }
+    var timestamp: String {
+        let rawDate = text("created_at")
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = parser.date(from: rawDate) ?? ISO8601DateFormatter().date(from: rawDate) else {
+            return String(rawDate.prefix(10))
+        }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
     var url: URL? {
+        guard text("ios_state") == "approved" else { return nil }
         let path = text("path")
         guard path.hasPrefix("/api/files/"), !path.contains(".."),
               !path.contains("%"), !path.contains("?"), !path.contains("#") else { return nil }
@@ -136,12 +147,18 @@ final class Client: NSObject, URLSessionTaskDelegate {
         }
         token = result.text("token")
         account = Entry(user)
-        if let info = try? await call("mobile/me", "GET"), !info.id.isEmpty {
-            enhanced = true
-            account = info
-        }
+        try? await checkMobile()
         guard !token.isEmpty else { throw Problem("Session rejected. Please sign in again.") }
         authenticated = true
+    }
+
+    func checkMobile() async throws {
+        let info = try await call("mobile/me", "GET")
+        guard !info.id.isEmpty, info.id == account.id else {
+            throw Problem("Could not confirm your mobile account.")
+        }
+        account = info
+        enhanced = true
     }
 
     func clear() {

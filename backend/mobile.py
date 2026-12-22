@@ -41,6 +41,9 @@ def project(doc, story=False):
     kind = "story" if story else doc.get("media_type", "image")
     item = row(doc, doc.get("title") if approved else "Web only", kind=kind,
                author=doc.get("author_id"), likes=doc.get("likes_count", 0))
+    item.update(ios_state="approved" if approved else (
+        "restricted" if doc.get("ios_restricted_revision") == digest(doc) else "pending"),
+        comments=doc.get("comments_count", 0), views=doc.get("views", 0), created_at=doc.get("created_at"))
     if approved:
         if story:
             item["body"] = doc.get("text_content", "")
@@ -330,7 +333,7 @@ def install(api):
             if conv["type"] != "dm":
                 raise HTTPException(403, "Direct messages only")
             async for d in db.messages.find({"conversation_id": target}).sort("_id", -1).limit(100):
-                out.append(row(d, d["sender_username"], d["text"], author=d["sender_id"], restricted=bool(d.get("attachment_path"))))
+                out.append(row(d, d["sender_username"], d["text"], author=d["sender_id"], created_at=d.get("created_at"), restricted=bool(d.get("attachment_path"))))
             out.reverse()
         elif section == "notifications":
             async for d in db.notifications.find(mine).sort("_id", -1).limit(60):
@@ -435,7 +438,7 @@ def install(api):
             if ObjectId.is_valid(q):
                 cond = {"_id": oid(q)}
             return [row(d, d.get("title"), str(d["_id"]), revision=digest(d),
-                        current=d.get("ios_revision") == digest(d), restricted=bool(d.get("hidden")))
+                        current=d.get("ios_revision") == digest(d), web_only=d.get("ios_restricted_revision") == digest(d), restricted=bool(d.get("hidden")))
                     async for d in db[section].find(cond).sort("_id", -1).limit(60)]
         raise HTTPException(404, "Unknown section")
 
@@ -470,9 +473,13 @@ def install(api):
             if action == "review" and cmd.value:
                 if not eligible(doc) or digest(doc) != cmd.text:
                     raise HTTPException(409, "Item changed or unavailable")
-                update = {"$set": {"ios_revision": cmd.text}}
+                update = {"$set": {"ios_revision": cmd.text}, "$unset": {"ios_restricted_revision": ""}}
             else:
                 update = {"$unset": {"ios_revision": "", "ios_reviewed_thumb": ""}}
+                if action == "review":
+                    if cmd.text and cmd.text != digest(doc):
+                        raise HTTPException(409, "Item changed")
+                    update["$set"] = {"ios_restricted_revision": digest(doc)}
                 if action == "hide":
                     update["$set"] = {"hidden": cmd.value}
                     if cmd.confirm == "stories" and cmd.value:

@@ -29,8 +29,8 @@ def authorization():
 async def send(db, ids):
     if not configured():
         return
-    query = {"user_id": {"$in": ids}, "expires": {"$gt": datetime.now(timezone.utc)},
-             "apns": {"$exists": True}}
+    query = {"user_id": {"$in": ids}, "expires": {"$gt": datetime.now(timezone.utc).replace(tzinfo=None)},
+             "revoked": {"$ne": True}, "apns": {"$exists": True}}
     try:
         async with httpx.AsyncClient(http2=True, timeout=8) as client:
             async for session in db.device_sessions.find(query):

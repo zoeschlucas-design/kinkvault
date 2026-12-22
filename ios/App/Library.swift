@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import Combine
 
 struct Library: View {
     @EnvironmentObject var vault: Vault
@@ -41,7 +42,14 @@ struct Library: View {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(items) { item in
                             Button { selected = item } label: {
-                                Preview(item: item, playing: false).padding(8).panel(16)
+                                VStack(alignment: .leading, spacing: 9) {
+                                    Preview(item: item, playing: false)
+                                    Text("@"+item.detail).font(KV.body(13, .bold)).lineLimit(1)
+                                    HStack {
+                                        Label(String(item.count("likes")), systemImage: "heart")
+                                        Label(String(item.count("comments")), systemImage: "bubble.left")
+                                    }.font(KV.body(12)).foregroundStyle(KV.muted)
+                                }.padding(10).panel(16)
                             }.buttonStyle(.plain)
                         }
                     }
@@ -52,10 +60,10 @@ struct Library: View {
                                 Initial(name: item.detail, size: 44)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.detail).font(KV.body(15, .bold))
-                                    Text("@"+item.detail).foregroundStyle(KV.muted).font(KV.body(13))
+                                    Text(item.timestamp).foregroundStyle(KV.muted).font(KV.body(12))
                                 }.lineLimit(1)
                                 Spacer()
-                                if item.url != nil {
+                                if item.text("kind") != "story" {
                                     Button { save(item) } label: {
                                         KV.icon("Bookmark", 19).foregroundStyle(vault.savedIDs.contains(item.id) ? KV.accent : KV.muted)
                                     }.accessibilityLabel("Save")
@@ -226,9 +234,11 @@ struct Library: View {
 struct Preview: View {
     let item: Entry
     let playing: Bool
+    @State private var retry = UUID()
+    @EnvironmentObject var vault: Vault
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !item.text("body").isEmpty {
+            if item.text("ios_state") == "approved" && !item.text("body").isEmpty {
                 Text(item.title).font(.title2.bold())
                 Text(item.text("body")).lineLimit(playing ? nil : 4)
             } else if let url = item.url {
@@ -243,13 +253,29 @@ struct Preview: View {
                         switch phase {
                         case .success(let image): image.resizable().scaledToFit()
                         case .empty: ProgressView().frame(maxWidth: .infinity, minHeight: 150)
-                        default: RopeCard()
+                        default:
+                            VStack {
+                                Label("Image unavailable", systemImage: "wifi.exclamationmark")
+                                if playing { Button("Retry") { retry = UUID() }.pill() }
+                            }.frame(maxWidth: .infinity, minHeight: 140)
                         }
-                    }
+                    }.id(retry)
                 }
-                Text(item.title).font(.headline)
-            } else { RopeCard() }
-            if playing { Text(item.detail).font(.caption).foregroundStyle(.secondary) }
+                if !item.title.isEmpty { Text(item.title).font(KV.body(16, .bold)).lineLimit(playing ? nil : 2) }
+            } else if item.text("ios_state") == "restricted" {
+                RopeCard()
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "photo.stack").font(.title).foregroundStyle(KV.accent)
+                    Text(vault.enhanced ? "Awaiting media review" : "Preview unavailable")
+                        .font(KV.body(14, .bold))
+                    if playing {
+                        Text(vault.enhanced ? "This post hasn’t been reviewed for iPhone yet." : "The server hasn’t supplied an iPhone preview. Check the connection in Settings.")
+                            .font(KV.body(13)).foregroundStyle(KV.secondary)
+                    }
+                }.multilineTextAlignment(.center).padding(14).frame(maxWidth: .infinity, minHeight: playing ? 240 : 136)
+                    .background(KV.base, in: RoundedRectangle(cornerRadius: 14))
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -257,10 +283,22 @@ struct Preview: View {
 struct Movie: View {
     let url: URL
     @State private var player: AVPlayer?
+    @State private var failed = false
     var body: some View {
-        VideoPlayer(player: player)
-            .onAppear { player = AVPlayer(url: url) }
-            .onDisappear { player?.pause(); player = nil }
+        ZStack {
+            if failed {
+                Button("Retry video") { start() }.pill(true)
+            } else if let player, let video = player.currentItem {
+                VideoPlayer(player: player)
+                    .onReceive(video.publisher(for: \.status)) { failed = $0 == .failed }
+            } else { ProgressView() }
+        }
+        .onAppear { start() }
+        .onDisappear { player?.pause(); player = nil }
+    }
+    func start() {
+        player = AVPlayer(url: url)
+        failed = false
     }
 }
 
@@ -278,23 +316,40 @@ struct Gallery: View {
             TabView(selection: $current) {
                 ForEach(items) { item in
                     ScrollView {
-                        VStack {
-                            Preview(item: item, playing: current == item.id)
-                                .onTapGesture(count: 2) {
-                                    if item.url != nil { vault.perform {
-                                        try await vault.call("mobile/action/favourite", "POST", ["target": item.id])
-                                        vault.savedIDs.insert(item.id)
-                                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                    } }
+                        VStack(alignment: .leading, spacing: 15) {
+                            HStack(spacing: 12) {
+                                Initial(name: item.detail, size: 44)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("@"+item.detail).font(KV.body(16, .bold))
+                                    Text(item.timestamp).font(KV.body(12)).foregroundStyle(KV.muted)
                                 }
+                                Spacer()
+                                Text(item.text("kind").capitalized).pill()
+                            }
+                            Preview(item: item, playing: current == item.id)
+                            Label(String(item.count("views"))+" views", systemImage: "eye")
+                                .font(KV.body(13)).foregroundStyle(KV.muted)
+                            Divider()
                             PostActions(item: item)
-                        }.padding()
+                        }.padding(16).panel(22).padding(14)
                     }.tag(item.id)
                 }
-            }.tabViewStyle(.page(indexDisplayMode: .automatic))
+            }.tabViewStyle(.page(indexDisplayMode: .never))
+            .background(KV.bg.ignoresSafeArea())
+            .foregroundStyle(KV.text)
+            .toolbarBackground(KV.base, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                Button("Done") { dismiss() }
-                Button("Lock") { vault.locked = true }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+                ToolbarItem(placement: .principal) {
+                    Text("Post \((items.firstIndex { $0.id == current } ?? 0) + 1) of \(items.count)").font(KV.body(15, .bold))
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { dismiss(); vault.locked = true } label: { Image(systemName: "lock") }.accessibilityLabel("Lock")
+                }
             }
             .task(id: current) {
                 guard !vault.account.flag("incognito"), items.first(where: { $0.id == current })?.url != nil else { return }
@@ -319,37 +374,41 @@ struct PostActions: View {
     @State private var liked: Bool?
     @State private var busy = false
     var story: Bool { item.text("kind") == "story" }
+    var isLiked: Bool { liked ?? item.flag("liked") }
+    var likeCount: Int {
+        let delta = isLiked == item.flag("liked") ? 0 : (isLiked ? 1 : -1)
+        return max(0, item.count("likes") + delta)
+    }
 
     var body: some View {
-        HStack(spacing: 18) {
-            if item.url != nil || !item.text("body").isEmpty {
+        HStack(spacing: 14) {
+            if !story || vault.enhanced {
                 Button { toggle("like") } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: (liked ?? item.flag("liked")) ? "heart.fill" : "heart")
-                        Text(String(item.raw["likes"] as? Int ?? 0))
+                        Image(systemName: isLiked ? "heart.fill" : "heart").foregroundStyle(isLiked ? Color.pink : KV.accent)
+                        Text(String(likeCount))
                     }
                 }.accessibilityLabel("Like")
                 if !story {
                     if inGallery { Button { toggle("save") } label: {
                         Image(systemName: vault.savedIDs.contains(item.id) ? "bookmark.fill" : "bookmark")
                     }.accessibilityLabel("Save") }
-                    NavigationLink { Directory(section: "comments", heading: "Comments", target: item.id) } label: { Image(systemName: "bubble.left") }
-                    Button { adding = true } label: { Image(systemName: "folder.badge.plus") }
-                        .accessibilityLabel("Add to collection")
+                    NavigationLink { Directory(section: "comments", heading: "Comments", target: item.id) } label: { Label(String(item.count("comments")), systemImage: "bubble.left") }
+                    if vault.enhanced { Button { adding = true } label: { Image(systemName: "folder.badge.plus") }
+                        .accessibilityLabel("Add to collection") }
                 }
             }
             Spacer()
-            if !vault.enhanced && item.flag("saved") {
-                Button("Remove bookmark") { vault.perform {
-                    try await vault.call("media/"+item.id+"/save")
-                    await reload()
-                } }
-            }
             if !item.text("author").isEmpty && vault.enhanced {
-                NavigationLink("Profile") { Directory(section: "profile", heading: "Profile", target: item.text("author")) }
+                NavigationLink { Directory(section: "profile", heading: "Profile", target: item.text("author")) } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Profile")
             }
             Menu {
-                ReportLink(kind: story ? "story" : "media", target: item.id)
+                if vault.admin && vault.enhanced {
+                    NavigationLink {
+                        Directory(section: story ? "stories" : "media", heading: "Review post", target: item.id, staff: true)
+                    } label: { Label("Review post", systemImage: "shield") }
+                }
+                ReportLink(kind: story ? "story" : "media", target: item.id, author: item.text("author"))
                 if scheduled {
                     Button("Cancel schedule and keep private") { vault.perform {
                         try await vault.call("media/\(item.id)/schedule", "DELETE")
@@ -392,11 +451,15 @@ struct ReportLink: View {
     @EnvironmentObject var vault: Vault
     let kind: String
     let target: String
+    var author = ""
     var body: some View {
         Menu("Report") {
             ForEach(["Sensitive content", "Harassment", "Spam", "Rights violation", "Other safety concern"], id: \.self) { reason in
                 Button(reason) { vault.perform {
-                    if kind == "message" || kind == "story" {
+                    if !vault.enhanced && (kind == "message" || kind == "story") {
+                        guard !author.isEmpty else { throw Problem("Missing author information.") }
+                        try await vault.call("report", "POST", ["target_type": "user", "target_id": author, "reason": reason+" · "+kind+" "+target])
+                    } else if kind == "message" || kind == "story" {
                         try await vault.call("mobile/action/report", "POST", ["target": target, "confirm": kind, "text": reason])
                     } else {
                         try await vault.call("report", "POST", ["target_type": kind, "target_id": target, "reason": reason])

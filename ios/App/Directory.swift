@@ -13,44 +13,67 @@ struct Directory: View {
     @State private var loading = false
 
     var body: some View {
-        List {
-            if ["people", "inbox", "notifications"].contains(section) {
-                Text(heading).font(KV.body(26, .bold)).listRowBackground(Color.clear)
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if ["people", "inbox", "notifications"].contains(section) {
+                        Text(heading).font(KV.body(26, .bold))
+                    }
+                    if section == "inbox" {
+                        NavigationLink("Notifications") { Directory(section: "notifications", heading: "Notifications") }
+                        if vault.enhanced { NavigationLink("Requests") { Directory(section: "requests", heading: "Requests") } }
+                        TextField("Search chats", text: $query).field()
+                        NavigationLink("New conversation") { Directory(section: "people", heading: "Members") }
+                    }
+                    if section == "notifications" {
+                        Button("Mark all as read") { run {
+                            try await vault.call("notifications/read-all")
+                            vault.unread = 0
+                        } }
+                    }
+                    if ["users", "people", "media", "stories"].contains(section) {
+                        HStack {
+                            TextField(section == "users" || section == "people" ? "Username" : "Title or item ID",
+                                      text: $query).field().onSubmit { Task { await load() } }
+                            Button("Search") { Task { await load() } }
+                        }
+                    }
+                    if loading { ProgressView() }
+                    if items.isEmpty && !loading { Text(section == "messages" ? "Start the conversation" : "Nothing here yet").foregroundStyle(.secondary) }
+                    ForEach(items.filter { section != "inbox" || query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { entry in
+                        if section == "messages" {
+                            MessageBubble(item: entry).id(entry.id)
+                        } else {
+                            VStack(alignment: .leading) {
+                                if staff { StaffRow(section: section, item: entry) { await load() } }
+                                else { cell(entry) }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(14).panel(16)
+                        }
+                    }
+                    if section == "profile", let person = items.first {
+                        NavigationLink("Public posts") { Library(mode: "author", heading: person.title, author: person.id) }
+                    }
+                }.padding(16).frame(maxWidth: 600)
             }
-            if section == "inbox" {
-                NavigationLink("Notifications") { Directory(section: "notifications", heading: "Notifications") }
-                if vault.enhanced { NavigationLink("Requests") { Directory(section: "requests", heading: "Requests") } }
-                TextField("Search chats", text: $query).field()
-                NavigationLink("New conversation") { Directory(section: "people", heading: "Members") }
-            }
-            if section == "notifications" {
-                Button("Mark all as read") { run {
-                    try await vault.call("notifications/read-all")
-                    vault.unread = 0
-                } }
-            }
-            if ["users", "people", "media", "stories"].contains(section) {
-                HStack {
-                    TextField(section == "users" || section == "people" ? "Username" : "Title or item ID",
-                              text: $query).onSubmit { Task { await load() } }
-                    Button("Search") { Task { await load() } }
-                }
-            }
-            if loading { ProgressView() }
-            if items.isEmpty && !loading { Text("Nothing here yet").foregroundStyle(.secondary) }
-            ForEach(items.filter { section != "inbox" || query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { entry in
-                if staff { StaffRow(section: section, item: entry) { await load() } }
-                else { cell(entry) }
-            }
-            if section == "profile", let person = items.first {
-                NavigationLink("Public posts") { Library(mode: "author", heading: person.title, author: person.id) }
+            .onChange(of: items.last?.id) { id in
+                if section == "messages", let id { reader.scrollTo(id, anchor: .bottom) }
             }
         }
-        .scrollContentBackground(.hidden).background(KV.bg)
+        .background(KV.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(KV.base, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
         .preferredColorScheme(.dark)
-        .disabled(working)
+        .disabled(working && section != "messages")
         .navigationTitle(heading)
-        .task { await load() }
+        .task {
+            if staff && !target.isEmpty { query = target }
+            await load()
+            while section == "messages" && !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { break }
+                if !working && !loading && !vault.locked { await load(quiet: true) }
+            }
+        }
         .refreshable { await load() }
         .safeAreaInset(edge: .bottom) {
             if section == "messages" || section == "comments" { composer }
@@ -60,7 +83,7 @@ struct Directory: View {
     var composer: some View {
         HStack {
             TextField(section == "messages" ? "Message" : "Comment", text: $draft, axis: .vertical)
-                .lineLimit(1...5).textFieldStyle(.roundedBorder)
+                .lineLimit(1...5).field()
             Button("Send") {
                 let text = draft
                 run {
@@ -69,7 +92,7 @@ struct Directory: View {
                     if draft == text { draft = "" }
                 }
             }.disabled(working || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }.padding().background(.regularMaterial)
+        }.padding(12).background(KV.base)
     }
 
     @ViewBuilder func cell(_ item: Entry) -> some View {
@@ -111,7 +134,7 @@ struct Directory: View {
             NavigationLink(item.title) { Library(mode: "collection", heading: item.title, collection: item.id) }
         case "searches":
             NavigationLink(item.title) { Library(mode: "explore", heading: item.title, search: item.title) }
-                .swipeActions {
+                .contextMenu {
                     Button("Remove", role: .destructive) { run {
                         try await vault.call("mobile/action/search", "POST", ["target": item.id])
                     } }
@@ -169,14 +192,41 @@ struct Directory: View {
         }
     }
 
-    @MainActor func load() async {
-        loading = true
+    @MainActor func load(quiet: Bool = false) async {
+        loading = !quiet
         defer { loading = false }
         do {
             let prefix = staff ? "mobile/admin/" : "mobile/list/"
-            items = try await vault.rows(prefix + section, ["q": query, "target": target])
-            if section == "messages" { try await vault.call("conversations/\(target)/read") }
-        } catch { if !Task.isCancelled { vault.message = error.localizedDescription } }
+            let updated = try await vault.rows(prefix + section, ["q": query, "target": target])
+            try Task.checkCancellation()
+            let changed = updated.last?.id != items.last?.id
+            items = updated
+            if section == "messages" && (changed || !quiet) { try await vault.call("conversations/\(target)/read") }
+        } catch { if !quiet && !Task.isCancelled { vault.message = error.localizedDescription } }
+    }
+}
+
+struct MessageBubble: View {
+    @EnvironmentObject var vault: Vault
+    let item: Entry
+    var mine: Bool { item.text("author") == vault.account.id }
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if mine { Spacer(minLength: 46) }
+            else { Initial(name: item.title, size: 30) }
+            VStack(alignment: .leading, spacing: 6) {
+                if !mine { Text(item.title).font(KV.body(12, .bold)).foregroundStyle(KV.accent) }
+                if item.flag("restricted") { Label("Attachment unavailable", systemImage: "paperclip").font(.caption) }
+                if !item.detail.isEmpty { Text(item.detail).font(KV.body(16)) }
+                Text(item.timestamp)
+                    .font(KV.body(10)).foregroundStyle(KV.secondary)
+            }.padding(13).background(mine ? KV.color(0x074C9B) : KV.panel, in: RoundedRectangle(cornerRadius: 18))
+                .contextMenu {
+                    Button("Copy") { UIPasteboard.general.string = item.detail }
+                    if !mine { ReportLink(kind: "message", target: item.id, author: item.text("author")) }
+                }
+            if !mine { Spacer(minLength: 36) }
+        }
     }
 }
 
@@ -188,6 +238,7 @@ struct StaffRow: View {
     @State private var warning = ""
     @State private var review = false
     @State private var removing = false
+    @State private var banning = false
 
     func act(_ action: String, _ value: Bool = false, text: String = "") {
         vault.perform {
@@ -201,7 +252,20 @@ struct StaffRow: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(item.title).font(.headline)
             Text(item.detail).font(.subheadline).textSelection(.enabled)
-            if section == "users" {
+            if !vault.enhanced {
+                if section == "users" && item.detail != "admin" && item.id != vault.account.id {
+                    Button(item.flag("banned") ? "Unban member" : "Ban member", role: .destructive) { banning = true }
+                } else if section == "reports" {
+                    Text(item.text("author")).font(.caption)
+                    if item.title == "media" {
+                        Button("Emergency takedown", role: .destructive) { removing = true }
+                    }
+                    Button("Resolve report") { vault.perform {
+                        try await vault.call("admin/reports/"+item.id+"/resolve", "POST", ["value": false])
+                        await refresh()
+                    } }
+                }
+            } else if section == "users" {
                 TextField("Warning to member", text: $warning)
                 Button("Send warning") { act("warn", text: warning); warning = "" }.disabled(warning.isEmpty)
                 Menu("Suspension") {
@@ -219,12 +283,18 @@ struct StaffRow: View {
                 }
                 Button("Resolve report") { act("resolve") }
             } else if section == "media" || section == "stories" {
-                Text(item.flag("current") ? "Approved revision" : "Restricted")
-                if item.flag("current") { Button("Revoke approval") { act("review") } }
-                else if !item.flag("restricted") { Button("Approve reviewed revision") { review = true } }
+                Text(item.flag("current") ? "Approved revision" : (item.flag("web_only") ? "Web only" : "Awaiting review"))
+                if !item.flag("web_only") && !item.flag("restricted") { Button("Mark web only") { act("review", false, text: item.text("revision")) } }
+                if !item.flag("current") && !item.flag("restricted") { Button("Approve reviewed revision") { review = true } }
                 if !item.flag("restricted") { Button("Emergency takedown", role: .destructive) { removing = true } }
             }
         }.buttonStyle(.borderless)
+        .confirmationDialog("Change account access for @"+item.title+"?", isPresented: $banning, titleVisibility: .visible) {
+            Button(item.flag("banned") ? "Unban member" : "Ban member", role: .destructive) { vault.perform {
+                try await vault.call("admin/users/"+item.id+"/ban", "POST", ["value": !item.flag("banned")])
+                await refresh()
+            } }
+        }
         .confirmationDialog("Have you inspected this exact revision on the web and verified it is suitable for iOS?",
                             isPresented: $review, titleVisibility: .visible) {
             Button("Approve for iPhone") { act("review", true, text: item.text("revision")) }
@@ -233,6 +303,11 @@ struct StaffRow: View {
             Button("Take down", role: .destructive) {
                 let report = section == "reports"
                 vault.perform {
+                    if !vault.enhanced {
+                        try await vault.call("admin/media/"+item.text("author")+"/hide", "POST", ["value": true])
+                        await refresh()
+                        return
+                    }
                     try await vault.call("mobile/admin/hide", "POST", [
                         "target": report ? item.text("author") : item.id, "value": true,
                         "confirm": report ? (item.title == "story" ? "stories" : "media") : section])

@@ -46,6 +46,8 @@ async def run():
         a, alice = await account("alice")
         b, bob = await account("bob")
         root, admin = await account("owner", "admin")
+        await request("mobile/me", status=401)
+        await request("mobile/admin/users", alice, status=403)
         assert (await request("mobile/me", alice))["id"] == a
         legacy = s.jwt.encode({"sub": a, "email": "alice@example.org", "type": "access",
             "exp": datetime.now(timezone.utc) + timedelta(days=1)}, s.JWT_SECRET, algorithm=s.JWT_ALGORITHM)
@@ -92,9 +94,14 @@ async def run():
         key = str(ident)
         path = "mobile/library?mode=explore"
         card = (await request(path, bob))[0]
+        assert card["ios_state"] == "pending" and card["detail"] == "alice"
         assert "path" not in card and "Sample" not in str(card)
         review = dict(target=key, text=mobile.digest(doc), confirm="media", value=True)
+        await request("mobile/admin/review", admin, {**review, "value": False})
+        restricted = (await request(path, bob))[0]
+        assert restricted["ios_state"] == "restricted" and "path" not in restricted
         await request("mobile/admin/review", admin, review)
+        assert (await request(path, bob))[0]["ios_state"] == "approved"
         assert len(await request("mobile/library?mode=home", bob)) == 1
         assert len(await request("mobile/library?mode=archive&year="+doc["created_at"][:4], bob)) == 1
         assert not await request("mobile/library?mode=archive&year=1970", bob)

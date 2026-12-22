@@ -12,7 +12,7 @@ struct ArchiveExport: FileDocument {
     }
 }
 
-struct AccountView: View {
+struct SettingsView: View {
     @EnvironmentObject var vault: Vault
     @AppStorage("lock") var lock = false
     @AppStorage("theme") var theme = "Night"
@@ -20,34 +20,22 @@ struct AccountView: View {
     @AppStorage("reverse") var reverse = false
     @State private var document: ArchiveExport?
     @State private var exporting = false
-    let links = ["followers", "following", "blocked", "sessions", "requests"]
     var body: some View {
-        List {
-            VStack(alignment: .leading, spacing: 12) {
-                LinearGradient(colors: [KV.accent.opacity(0.4), KV.panel, KV.bg],
-                    startPoint: .topLeading, endPoint: .bottomTrailing).frame(height: 150)
-                Initial(name: vault.account.text("username"), size: 100).padding(.top, -64)
-                Text(vault.account.text("display_name")).font(KV.body(25, .bold))
-                Text("@"+vault.account.text("username")).foregroundStyle(KV.secondary)
-                Text(vault.account.text("bio"))
-            }.listRowBackground(Color.clear)
-            Section("Account & Settings") {
-                NavigationLink("Edit profile and privacy") { PreferencesView() }
-                ForEach(vault.enhanced ? links : ["followers", "following"], id: \.self) { name in
-                    NavigationLink(name.capitalized) { Directory(section: name, heading: name.capitalized) }
-                }
-            }
-            Section("My library") {
-                ForEach(vault.enhanced ? ["saved", "liked", "history", "scheduled"] : ["saved"], id: \.self) { name in
-                    NavigationLink(name.capitalized) { Library(mode: name, heading: name.capitalized) }
-                }
+        Surface("Settings") {
+            GroupCard("Account and privacy") {
+                NavigationLink { PreferencesView() } label: { Shortcut("Edit profile and privacy", "person.crop.circle") }
                 if vault.enhanced {
-                    NavigationLink("Private collections") { Directory(section: "collections", heading: "Collections") }
-                    NavigationLink("Saved searches") { Directory(section: "searches", heading: "Search alerts") }
-                    NavigationLink("Smart collections") { Directory(section: "smart", heading: "Smart collections") }
+                    ForEach(["blocked", "requests", "sessions"], id: \.self) { name in
+                        NavigationLink { Directory(section: name, heading: name.capitalized) } label: {
+                            Shortcut(name.capitalized, name == "sessions" ? "iphone" : "person.2")
+                        }
+                    }
+                }
+                if vault.admin {
+                    Button { vault.tab = "Admin" } label: { Shortcut("Admin", "shield.fill") }
                 }
             }
-            Section("This iPhone") {
+            GroupCard("This iPhone") {
                 if vault.enhanced { NotificationSettings() }
                 Toggle("Lock when leaving the app", isOn: Binding(get: { lock }, set: { newValue in
                     vault.perform {
@@ -63,16 +51,7 @@ struct AccountView: View {
                 }
                 Toggle("Reverse tab order", isOn: $reverse)
             }
-            if vault.admin && vault.enhanced {
-                Section("Moderation") {
-                    ForEach(["reports", "users", "media", "stories", "audit"], id: \.self) { name in
-                        NavigationLink(name.capitalized) {
-                            Directory(section: name, heading: name.capitalized, staff: true)
-                        }
-                    }
-                }
-            }
-            Section("Account") {
+            GroupCard("Data and sign-in") {
                 if vault.enhanced {
                     Button("Export personal data as JSON") {
                     vault.perform {
@@ -85,10 +64,15 @@ struct AccountView: View {
                 if vault.enhanced {
                     NavigationLink("Delete my account") { DeleteAccount() }.foregroundStyle(.red)
                 } else {
-                    Text("Server update pending. Web-only placeholders are active. Session controls, export and account deletion require the updated API.").font(.footnote)
+                    Text("Compatibility mode").font(.headline)
+                    Text("The mobile API was unavailable at sign-in. Account deletion, export and media review require that connection.").font(.footnote)
+                    Button("Retry mobile connection") { vault.perform {
+                        try await vault.checkMobile()
+                        vault.message = "Connected. Refresh your library to load reviewed media."
+                    } }
                 }
             }
-        }.scrollContentBackground(.hidden).background(KV.bg).preferredColorScheme(.dark).navigationTitle("Profile")
+        }
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "My archive") { result in
             document = nil
             if case .failure(let error) = result { vault.message = error.localizedDescription }
@@ -106,16 +90,17 @@ struct PreferencesView: View {
     let labels = ["Incognito browsing", "Show activity status", "Discreet alerts",
                   "Approve new followers", "Request permission for new DMs"]
     var body: some View {
-        Form {
-            TextField("Display name", text: $display)
-            TextField("Bio", text: $bio, axis: .vertical)
-            Section {
+        Surface("Preferences") {
+            TextField("Display name", text: $display).field()
+            TextField("Bio", text: $bio, axis: .vertical).field()
+            GroupCard("Privacy") {
                 ForEach(vault.enhanced ? Array(fields.indices) : [1], id: \.self) { i in
                     Toggle(labels[i], isOn: Binding(get: { preferences[fields[i]] ?? false },
                         set: { preferences[fields[i]] = $0 }))
                         .disabled(i == 1 && preferences["incognito"] == true)
                 }
-            } footer: {
+            }
+            if vault.enhanced {
                 Text("Incognito pauses new viewing history and hides activity. Likes, saves and messages still count. DM requests apply to new conversations with people you don’t follow.")
             }
             Button("Save changes") { vault.perform {
@@ -148,12 +133,12 @@ struct DeleteAccount: View {
     @State private var busy = false
     var expected: String { target?.title ?? vault.account.text("username") }
     var body: some View {
-        Form {
-            Section {
+        Surface("Delete account") {
+            GroupCard("Permanent action") {
                 Text("This immediately disables @\(expected) and signs out every device. Account details, uploaded posts, stories, comments, sent messages and saved lists are queued for permanent removal. This cannot be undone. Audit and legally required records may remain.")
                 TextField("Type \(expected) to confirm", text: $username)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Your password", text: $password)
+                    .field()
+                SecureField("Your password", text: $password).field()
             }
             Button("Delete permanently", role: .destructive) { confirming = true }
                 .disabled(busy || password.isEmpty || username != expected || expected.isEmpty)

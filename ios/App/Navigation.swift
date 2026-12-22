@@ -21,7 +21,7 @@ struct MainTabs: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bar }
         .onChange(of: vault.tab) { _ in path = NavigationPath() }
-        .sheet(isPresented: $drawer) { drawerContent.presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $drawer) { drawerContent.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .onAppear { vault.tab = first }
         .task {
             while !Task.isCancelled {
@@ -44,6 +44,8 @@ struct MainTabs: View {
         case "Uploads", "Create": UploadView()
         case "Messages", "Inbox": Directory(section: "inbox", heading: "Messages")
         case "Profile": AccountView()
+        case "Settings": SettingsView()
+        case "Admin": AdminHub()
         case "Saved": Library(mode: "saved", heading: "Saved")
         case "Stories": Library(mode: "stories", heading: "Stories")
         case "Members": Directory(section: "people", heading: "Members")
@@ -114,15 +116,31 @@ struct MainTabs: View {
     }
 
     var drawerContent: some View {
-        NavigationStack {
-            List {
-                Button { drawer = false; vault.locked = true } label: { Label("Quick lock", systemImage: "eye.slash") }
-                ForEach(["Profile", "Saved", "Stories", "Members", "Notifications", "Messages", "Archive"], id: \.self) { name in
-                    Button(name) { drawer = false; vault.tab = name }
-                }
-                Button("Log out", role: .destructive) { drawer = false; vault.signOut() }
-            }.navigationTitle("More").scrollContentBackground(.hidden).background(KV.bg)
-        }.preferredColorScheme(.dark)
+        Surface("More") {
+            GroupCard("Account") {
+                route("Profile", "person.crop.circle")
+                route("Settings", "gearshape")
+                if vault.admin { route("Admin", "shield.fill") }
+                Button { drawer = false; vault.locked = true } label: { Shortcut("Quick lock", "lock") }
+            }
+            GroupCard("Browse") {
+                route("Saved", "bookmark")
+                route("Stories", "book")
+                route("Members", "person.2")
+                route("Notifications", "bell")
+                route("Messages", "bubble.left.and.bubble.right")
+                route("Archive", "archivebox")
+            }
+            Button("Log out", role: .destructive) { drawer = false; vault.signOut() }
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }.padding(.top, 12).background(KV.bg).preferredColorScheme(.dark)
+    }
+    func route(_ title: String, _ icon: String) -> some View {
+        Button {
+            drawer = false
+            path = NavigationPath()
+            vault.tab = title
+        } label: { Shortcut(title, icon) }
     }
 }
 
