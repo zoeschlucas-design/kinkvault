@@ -65,6 +65,10 @@ final class Client: NSObject, URLSessionTaskDelegate {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if path.hasPrefix("mobile/visual/") {
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            if query["slot"] == "thumb" { request.setValue("bytes=0-4194303", forHTTPHeaderField: "Range") }
+        }
         // Cloudflare checks the archive origin on login and every write.
         if method != "GET" && method != "HEAD" {
             request.setValue("https://kinkvault.online", forHTTPHeaderField: "Origin")
@@ -108,6 +112,13 @@ final class Client: NSObject, URLSessionTaskDelegate {
     @Published var artRevision = UUID()
     @Published var tab = "Home"
     @Published var savedIDs = Set<String>()
+    @Published var likeChanges: [String: Bool] = [:]
+    let posters: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        cache.countLimit = 30
+        return cache
+    }()
     @Published var authenticated = false
     private var token = ""
     private let client = Client()
@@ -181,6 +192,8 @@ final class Client: NSObject, URLSessionTaskDelegate {
         unread = 0
         chats = 0
         enhanced = false
+        posters.removeAllObjects()
+        likeChanges.removeAll()
         savedIDs.removeAll()
         account = Entry([:])
     }
@@ -234,7 +247,10 @@ struct KinkVaultApp: App {
             .font(KV.body(14))
             .tint(theme == "Ocean" ? .cyan : KV.accent)
             .onChange(of: phase) { value in
-                if value == .background && lock && vault.authenticated { vault.locked = true }
+                if value == .background {
+                    vault.posters.removeAllObjects()
+                    if lock && vault.authenticated { vault.locked = true }
+                }
             }
             .alert("KinkVault", isPresented: Binding(get: { !vault.message.isEmpty },
                 set: { if !$0 { vault.message = "" } })) { Button("OK") {} } message: { Text(vault.message) }

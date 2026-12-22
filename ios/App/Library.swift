@@ -43,14 +43,7 @@ struct Library: View {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(items) { item in
                             Button { selected = item } label: {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    Preview(item: item, playing: false)
-                                    Text("@"+item.detail).font(KV.body(13, .bold)).lineLimit(1)
-                                    HStack {
-                                        Label(String(item.count("likes")), systemImage: "heart")
-                                        Label(String(item.count("comments")), systemImage: "bubble.left")
-                                    }.font(KV.body(12)).foregroundStyle(KV.muted)
-                                }.padding(10).panel(16)
+                                MediaTile(item: item, compact: true)
                             }.buttonStyle(.plain)
                         }
                     }
@@ -58,7 +51,7 @@ struct Library: View {
                     ForEach(items) { item in
                         VStack(spacing: 10) {
                             HStack(spacing: 12) {
-                                MemberPhoto(member: item.text("author"), name: item.detail, size: 44)
+                                authorPhoto(item)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.detail).font(KV.body(15, .bold))
                                     if let date = item.date { Text(date, style: .relative).foregroundStyle(KV.muted).font(KV.body(12)) }
@@ -70,13 +63,19 @@ struct Library: View {
                                     }.accessibilityLabel("Save")
                                 }
                             }
-                            Button { selected = item } label: { Preview(item: item, playing: false).padding(.horizontal, -12) }.buttonStyle(.plain)
+                            Button { selected = item } label: {
+                                MediaTile(item: item).padding(.horizontal, -12)
+                            }.buttonStyle(.plain)
+                            if item.url != nil && !item.title.isEmpty {
+                                Text(item.title).font(KV.body(16,.bold)).lineLimit(2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             Divider()
                             if mode == "scheduled" { Text(item.text("scheduled")).font(.caption) }
                             PostActions(item: item, collection: mode == "collection" ? collection : "", scheduled: mode == "scheduled", inGallery: false) {
                                 await load()
                             }
-                        }.padding(.horizontal, 12).padding(.top, 13).padding(.bottom, 4).panel(20)
+                        }.padding(.horizontal, 12).padding(.top, 13).padding(.bottom, 4).panel(17, glow: true)
                     }
                 }
                 if more { Button("Load more") { Task { await load(append: true) } }.pill().disabled(loading) }
@@ -91,10 +90,20 @@ struct Library: View {
             if mode == "archive" { months = (try? await vault.rows("archive/months")) ?? [] }
             await load()
         }
-        .refreshable { await load() }
-        .fullScreenCover(item: $selected, onDismiss: { Task { await load() } }) { item in
+        .refreshable { vault.posters.removeAllObjects(); await load() }
+        .fullScreenCover(item: $selected, onDismiss: {
+            if mode == "saved" { items.removeAll { !vault.savedIDs.contains($0.id) } }
+        }) { item in
             Gallery(items: items, initial: item.id)
         }
+    }
+
+    @ViewBuilder func authorPhoto(_ item: Entry) -> some View {
+        let photo = MemberPhoto(member: item.text("author"), name: item.detail, size: 42)
+        if vault.enhanced && !item.text("author").isEmpty {
+            NavigationLink { AccountView(target: item.text("author")) } label: { photo }
+                .accessibilityLabel("Profile of "+item.detail)
+        } else { photo }
     }
 
     func save(_ item: Entry) {
@@ -108,18 +117,10 @@ struct Library: View {
 
     @ViewBuilder var controls: some View {
         if mode == "home" {
-            Button { vault.tab = "Archive" } label: {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("The\nArchive").font(KV.body(42, .heavy)).tracking(-1.8)
-                        .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
-                    Image(systemName: "arrow.right").font(.title3.weight(.medium)).foregroundStyle(KV.accent)
-                        .frame(width: 40, height: 40).overlay(Circle().stroke(KV.accent, lineWidth: 1.5))
-                }.padding(.horizontal, 20).padding(.vertical, 20)
-                    .frame(maxWidth: .infinity, minHeight: 194, alignment: .leading)
-                    .background {
-                        Image("ArchiveKnot").resizable().scaledToFill().accessibilityHidden(true)
-                    }.clipped()
-            }.buttonStyle(.plain).padding(.horizontal, -14).accessibilityLabel("Open the archive")
+            let picks = Array(items.lazy.filter { $0.url != nil && $0.text("kind") == "image" }.prefix(5))
+            if !following && !picks.isEmpty {
+                FeaturedShelf(picks: picks) { selected = $0 }
+            }
             HStack(spacing: 0) {
                 ForEach(["For you", "Following", "Saved", "AI Search"], id: \.self) { page in
                     let current = page == (following ? "Following" : "For you")
@@ -135,30 +136,40 @@ struct Library: View {
                             }
                     }.buttonStyle(.plain)
                 }
-            }.background(alignment: .bottom) { Divider() }.padding(.top, -12)
+            }.background(alignment: .bottom) { Divider() }
+            HStack(spacing: 10) {
+                Button { vault.tab = "Uploads" } label: { Label("Upload media", systemImage: "photo.badge.plus").pill(true) }
+                NavigationLink { LinkImport() } label: { Label("Import URL", systemImage: "link").pill() }
+            }.frame(maxWidth: .infinity).minimumScaleFactor(0.7).lineLimit(1)
         } else if mode == "archive" {
-            Text("Archive").font(KV.body(28, .heavy))
+            SectionBanner(title: month.isEmpty ? "Archive" : monthLabel(month),
+                          subtitle: months.isEmpty ? "Browse by date" : periodCount.formatted()+" items")
+                .padding(.horizontal, -14)
+            searchBar
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    Button { month = ""; Task { await load() } } label: { Text("All time").pill(month.isEmpty) }
+                    ForEach(months.indices, id: \.self) { index in
+                        let key = monthKey(months[index])
+                        Button { month = key; Task { await load() } } label: {
+                            Text(monthLabel(key)).pill(month == key)
+                        }
+                    }
+                }
+            }.frame(height: 46)
             HStack {
                 Menu {
-                    Button("All time") { month = ""; Task { await load() } }
-                    ForEach(months.indices, id: \.self) { index in
-                        let entry = months[index]
-                        let key = String(format: "%04d-%02d", entry.raw["year"] as? Int ?? 0, entry.raw["month"] as? Int ?? 0)
-                        Button(key) { month = key; Task { await load() } }
-                    }
-                } label: { Text(month.isEmpty ? "All time" : month).pill() }
+                    Button("Newest first") { sort = "new"; Task { await load() } }
+                    Button("Oldest first") { sort = "asc"; Task { await load() } }
+                    Button("Most liked") { sort = "popular"; Task { await load() } }
+                } label: { Label(sort == "popular" ? "Most liked" : (sort == "asc" ? "Oldest first" : "Newest first"), systemImage: "arrow.up.arrow.down") }
                 Spacer()
-                Button { grid.toggle() } label: { KV.icon(grid ? "List" : "LayoutGrid") }
-                Button { sort = sort == "asc" ? "new" : "asc"; Task { await load() } } label: { KV.icon("ArrowDownUp") }
+                Button { grid.toggle() } label: { KV.icon(grid ? "List" : "LayoutGrid").frame(width: 44,height: 44) }
+                    .accessibilityLabel(grid ? "List view" : "Grid view")
             }
-            searchBar
         } else if mode == "explore" || mode == "ai" {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(heading).font(KV.body(28, .heavy)).tracking(-1)
-                Text(mode == "ai" ? "Describe the scene, gear or vibe you're after." : "Discover new content, creators, and collections.")
-                    .foregroundStyle(KV.secondary).frame(maxWidth: 245, alignment: .leading)
-            }.padding(.top, 16).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RadialGradient(colors: [KV.accent.opacity(0.25), .clear], center: .topTrailing, startRadius: 2, endRadius: 220))
+            SectionBanner(title: heading, subtitle: mode == "ai" ? "Describe the scene, gear or vibe you’re after." : "Discover new content, creators, and collections.")
+                .padding(.horizontal, -14)
             searchBar
             if mode == "explore" {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -176,9 +187,20 @@ struct Library: View {
         } else { Text(heading).font(KV.body(26, .bold)) }
     }
 
+    func monthKey(_ row: Entry) -> String {
+        String(format: "%04d-%02d", row.count("year"), row.count("month"))
+    }
+    func monthLabel(_ key: String) -> String {
+        guard let year = Int(key.prefix(4)), let number = Int(key.suffix(2)),
+              let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: year, month: number, day: 15)) else { return key }
+        return date.formatted(.dateTime.month(.abbreviated).year())
+    }
+    var periodCount: Int {
+        months.filter { month.isEmpty || monthKey($0) == month }.reduce(0) { $0 + $1.count("count") }
+    }
     var searchBar: some View {
         HStack {
-            TextField("Search the archive", text: $query).field().onSubmit { Task { await load() } }
+            TextField(mode == "ai" ? "Describe what you’re looking for" : "Search the archive", text: $query).field().submitLabel(.search).onSubmit { Task { await load() } }
             Button { Task { await load() } } label: { KV.icon("Search").frame(width: 44, height: 44).panel(14) }
                 .accessibilityLabel("Search")
         }
@@ -209,7 +231,7 @@ struct Library: View {
     }
 
     @MainActor func load(append: Bool = false) async {
-        if mode == "ai" && query.isEmpty { items = []; more = false; return }
+        if mode == "ai" && query.isEmpty { generation = UUID(); items = []; more = false; loading = false; error = ""; return }
         if !append { items = []; more = false }
         error = ""
         let id = UUID()
@@ -222,12 +244,19 @@ struct Library: View {
                 "q": query, "sort": sort, "tag": collection.isEmpty ? tag : collection,
                 "author": author, "skip": String(append ? items.count : 0)])
             guard id == generation else { return }
-            items = append ? items + result.filter { next in !items.contains { $0.id == next.id } } : result
+            let existing = Set(items.map(\.id))
+            let incoming = append ? result.filter { !existing.contains($0.id) } : result
+            items = append ? items + incoming : incoming
+            var saved = vault.savedIDs
+            var changes = vault.likeChanges
             for item in result {
-                if item.flag("saved") { vault.savedIDs.insert(item.id) }
-                else { vault.savedIDs.remove(item.id) }
+                if item.flag("saved") { saved.insert(item.id) }
+                else { saved.remove(item.id) }
+                changes.removeValue(forKey: item.id)
             }
-            more = result.count == 30 && mode != "home" && mode != "ai"
+            vault.savedIDs = saved
+            vault.likeChanges = changes
+            more = !incoming.isEmpty && result.count == 30 && (mode != "home" || following) && mode != "ai"
         } catch { if !Task.isCancelled && generation == id { self.error = error.localizedDescription } }
     }
 }
@@ -235,7 +264,6 @@ struct Library: View {
 struct Preview: View {
     let item: Entry
     let playing: Bool
-    @State private var retry = UUID()
     @EnvironmentObject var vault: Vault
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -243,26 +271,12 @@ struct Preview: View {
                 Text(item.title).font(.title2.bold())
                 Text(item.text("body")).lineLimit(playing ? nil : 4)
             } else if let url = item.url {
-                if item.text("kind") == "video" {
-                    if playing { Movie(url: url).frame(minHeight: 260) }
-                    else {
-                        Image(systemName: "play.circle.fill").font(.system(size: 48))
-                            .frame(maxWidth: .infinity, minHeight: 180).background(Color.indigo.opacity(0.2))
-                    }
-                } else {
-                    AsyncImage(url: url) { phase in
-                        switch phase {
-                        case .success(let image): image.resizable().scaledToFit().frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
-                        case .empty: ProgressView().frame(maxWidth: .infinity, minHeight: 150)
-                        default:
-                            VStack {
-                                Label("Image unavailable", systemImage: "wifi.exclamationmark")
-                                if playing { Button("Retry") { retry = UUID() }.pill() }
-                            }.frame(maxWidth: .infinity, minHeight: 140)
-                        }
-                    }.id(retry)
+                if !playing { Color.black.frame(height: 300) }
+                else if item.text("kind") == "video" { Movie(url: url).frame(height: 360) }
+                else { FullPhoto(item: item) }
+                if playing && !item.title.isEmpty {
+                    Text(item.title).font(KV.body(18,.bold)).padding(.horizontal, 16)
                 }
-                if !item.title.isEmpty { Text(item.title).font(KV.body(16, .bold)).lineLimit(playing ? nil : 2).padding(.horizontal, playing ? 0 : 12) }
             } else if item.text("ios_state") == "restricted" {
                 RopeCard()
             } else {
@@ -304,6 +318,7 @@ struct Movie: View {
 }
 
 struct Gallery: View {
+    @Environment(\.scenePhase) private var phase
     @EnvironmentObject var vault: Vault
     @Environment(\.dismiss) var dismiss
     let items: [Entry]
@@ -327,12 +342,12 @@ struct Gallery: View {
                                 Spacer()
                                 Text(item.text("kind").capitalized).pill()
                             }
-                            Preview(item: item, playing: current == item.id)
+                            Preview(item: item, playing: current == item.id).padding(.horizontal, item.url == nil ? 0 : -16)
                             Label(String(item.count("views"))+" views", systemImage: "eye")
                                 .font(KV.body(13)).foregroundStyle(KV.muted)
                             Divider()
                             PostActions(item: item)
-                        }.padding(16).panel(22).padding(14)
+                        }.padding(16)
                     }.tag(item.id)
                 }
             }.tabViewStyle(.page(indexDisplayMode: .never))
@@ -352,6 +367,7 @@ struct Gallery: View {
                     Button { dismiss(); vault.locked = true } label: { Image(systemName: "lock") }.accessibilityLabel("Lock")
                 }
             }
+            .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
             .task(id: current) {
                 guard !vault.account.flag("incognito"), items.first(where: { $0.id == current })?.url != nil else { return }
                 do {
@@ -372,10 +388,9 @@ struct PostActions: View {
     var reload: () async -> Void = {}
     @State private var name = ""
     @State private var adding = false
-    @State private var liked: Bool?
     @State private var busy = false
     var story: Bool { item.text("kind") == "story" }
-    var isLiked: Bool { liked ?? item.flag("liked") }
+    var isLiked: Bool { vault.likeChanges[item.id] ?? item.flag("liked") }
     var likeCount: Int {
         let delta = isLiked == item.flag("liked") ? 0 : (isLiked ? 1 : -1)
         return max(0, item.count("likes") + delta)
@@ -440,7 +455,7 @@ struct PostActions: View {
             defer { busy = false }
             let prefix = story ? "stories" : "media"
             let result = try await vault.call("\(prefix)/\(item.id)/\(action)")
-            if action == "like" { liked = result.flag("liked") }
+            if action == "like" { vault.likeChanges[item.id] = result.flag("liked") }
             else if result.flag("saved") { vault.savedIDs.insert(item.id) }
             else { vault.savedIDs.remove(item.id) }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

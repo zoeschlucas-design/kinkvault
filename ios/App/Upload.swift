@@ -26,7 +26,8 @@ struct UploadView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Upload media").font(KV.body(33, .heavy)).tracking(-1)
+                Text("Upload media").font(KV.body(31, .heavy)).tracking(-1)
+                Text("Share with the community").font(KV.body(14)).foregroundStyle(KV.secondary).padding(.top,-9)
                 sources
                 if let selected {
                     HStack(spacing: 12) {
@@ -39,25 +40,38 @@ struct UploadView: View {
                         }.accessibilityLabel("Remove selection")
                     }.padding(.leading, 14).panel(14)
                 }
+                Text("Post details").font(KV.body(17,.bold)).padding(.top, 5)
                 TextField("Title", text: $title).field()
                 TextField("Tags, separated by commas", text: $tags).field()
-                if vault.enhanced { Toggle("Schedule publication", isOn: $scheduled) }
+                if vault.enhanced {
+                    Toggle(isOn: $scheduled) { Label("Schedule publication", systemImage: "calendar.badge.clock") }
+                        .tint(KV.accent).padding(14).panel(14)
+                }
                 if scheduled { DatePicker("Publish", selection: $publish, in: Date()...) }
-            }.padding().disabled(transfer != nil)
+            }.padding(.vertical).disabled(transfer != nil)
             VStack(spacing: 14) {
                 if transfer != nil {
-                    ProgressView(value: progress)
+                    HStack {
+                        Text("Upload progress").font(KV.body(15,.semibold))
+                        Spacer()
+                        Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                    }
+                    ProgressView(value: progress).tint(KV.accent)
                     Button("Pause") { transfer?.cancel() }
                 } else {
-                    Button { confirming = true } label: { Text("Upload or resume").primary() }
+                    Button { confirming = true } label: { Label(progress > 0 ? "Resume upload" : (scheduled ? "Schedule post" : "Upload media"), systemImage: "arrow.up.circle").primary() }
                         .disabled(!ready)
                         .opacity(ready ? 1 : 0.52)
                 }
-                Text(status).font(.callout)
+                if !status.isEmpty { Text(status).font(.callout).accessibilityAddTraits(.updatesFrequently) }
 
-                Text("Only share files you own or have permission to publish. Posts are public on the web when published. To resume within six hours, choose the same file and details. Keep the app open during transfer.")
+                Text("Only share files you own or have permission to publish. Posts are public on the web when published. To resume within six hours, choose the same file and details. Keep the app open during transfer.").font(KV.body(13)).foregroundStyle(KV.secondary)
             }
-            if vault.enhanced { NavigationLink("Scheduled posts") { Library(mode: "scheduled", heading: "Scheduled") } }
+            if vault.enhanced {
+                NavigationLink { Library(mode: "scheduled", heading: "Scheduled") } label: {
+                    Shortcut("Scheduled posts", "calendar").padding(12).panel(14)
+                }.padding(.vertical)
+            }
         }.padding(.horizontal).background(KV.bg.ignoresSafeArea()).foregroundStyle(KV.text).navigationTitle("Uploads")
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.jpeg, .png, .mpeg4Movie, .quickTimeMovie]) { result in
             do {
@@ -116,9 +130,10 @@ struct UploadView: View {
                     Text(preparing ? "Preparing media…" : "Photo Library").font(KV.body(21, .bold))
                     Text(preparing ? "iCloud downloads can take a moment" : "Choose a photo or video")
                         .font(KV.body(14)).foregroundStyle(KV.secondary)
-                }.frame(maxWidth: .infinity, minHeight: 185)
+                }.frame(maxWidth: .infinity, minHeight: 166)
                     .background { Image("ArchiveKnot").resizable().scaledToFill().opacity(0.36).accessibilityHidden(true) }
-                    .clipped().panel(22)
+                    .clipped().panel(20)
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(KV.accent.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [6,5])))
             }.buttonStyle(.plain).disabled(preparing)
             if preparing {
                 Button("Cancel import") { clearSelection() }

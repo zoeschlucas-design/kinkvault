@@ -2,13 +2,15 @@
 
 This branch opens native SwiftUI screens after sign-in. Profile.swift and Navigation.swift adapt Profile.jsx, Layout.jsx and neon-vault.css from website revision 106aa4b. ProfileHero comes from the website’s hero-87.webp. The native app uses the same authenticated backend and keeps the website deployment independent.
 
+Home highlights up to five approved photos from the personalized feed. Archive months come from /archive/months. Feed and grid previews request a bounded thumbnail from /mobile/visual and use an in-memory cache cleared on refresh, sign-out and backgrounding. Full photos are fetched separately for pinch and double-tap zoom. Admin scan counts include historical revisions. The web and native clients share backend data, with independent presentation code.
+
 The SwiftUI target uses https://kinkvault.online/api. The default workflow creates an internal-only TestFlight archive. It does not deploy the backend or publish a public App Store release.
 
 ## Build
 
 1. Pushes to ios/internal-testflight request an internal device build when the Codemagic GitHub webhook is connected. For a manual build, select the main KinkVault repository in Codemagic, branch `ios/internal-testflight`, workflow `ios-internal`. Check the main app record and profile use `online.kinkvault.app` and that OriDeploy can upload to that app. Keep the admin profile separate.
 2. Use a build number higher than the previous upload for this version. Codemagic copies the 1024 px icon from the frontend, generates the Xcode project and signs the IPA. The iPhone target requires iOS 16 or later.
-3. After processing, complete export compliance in App Store Connect and assign the build to the internal test group. The workflow does not submit to external beta or public review.
+3. After processing, check the internal test group. Codemagic verifies the export declaration in the IPA before uploading. The workflow does not submit to external beta or public review.
 
 ## Authentication and rollout
 

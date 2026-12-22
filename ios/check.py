@@ -74,3 +74,16 @@ print("Checked native navigation, screened profile artwork and bundled assets")
 # Reassess this declaration if the app adds non-exempt cryptography.
 assert target["info"]["properties"]["ITSAppUsesNonExemptEncryption"] is False
 print("Checked export compliance declaration")
+
+# Keep the signed native target self-contained and check assets referenced by name.
+import re
+swift = "\n".join(path.read_text() for path in app.glob("*.swift"))
+images = set(re.findall(r'Image\("([A-Za-z0-9]+)"\)', swift))
+images.update("KV"+name for name in re.findall(r'KV\.icon\("([A-Za-z0-9]+)"', swift))
+for name in images:
+    assert (app / "Assets.xcassets" / (name+".imageset")).is_dir(), name
+assert target["sources"] == ["App"]
+assert "mobile/admin/scans" in swift and "mobile/attachment/" in swift
+assert "mobile/visual/" in (app / "NativeMedia.swift").read_text()
+assert "MainTabs()" in source and "SharedFrontend()" not in source
+print("Checked native screen references and artwork")

@@ -16,10 +16,23 @@ struct SettingsView: View {
     @EnvironmentObject var vault: Vault
     @AppStorage("lock") var lock = false
     @AppStorage("theme") var theme = "Night"
+    @AppStorage("first") var first = "Home"
+    @AppStorage("reverse") var reverse = false
     @State private var document: ArchiveExport?
     @State private var exporting = false
     var body: some View {
         Surface("Settings") {
+            NavigationLink { AccountView() } label: {
+                HStack(spacing: 14) {
+                    MemberPhoto(member: vault.account.id, name: vault.account.text("username"), size: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Signed in as").font(KV.body(12)).foregroundStyle(KV.secondary)
+                        Text("@"+vault.account.text("username")).font(KV.body(17,.bold)).lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(KV.accent)
+                }.padding(15).panel(18, glow: true)
+            }.buttonStyle(.plain)
             GroupCard("Account and privacy") {
                 NavigationLink { PreferencesView() } label: { Shortcut("Edit profile and privacy", "person.crop.circle") }
                 if vault.enhanced {
@@ -41,6 +54,10 @@ struct SettingsView: View {
                                 localizedReason: "Change the KinkVault lock setting") { lock = newValue }
                     }
                 }))
+                Picker("Opening tab", selection: $first) {
+                    ForEach(["Home","Explore","Archive","AI Search","Uploads","Messages","Profile"], id: \.self) { Text($0).tag($0) }
+                }
+                Toggle("Reverse tab order", isOn: $reverse)
                 Picker("Appearance", selection: $theme) {
                     ForEach(["Night", "Midnight", "Ocean"], id: \.self) { Text($0) }
                 }
@@ -54,9 +71,9 @@ struct SettingsView: View {
                     }
                 }
                 }
-                Button("Sign out") { vault.signOut() }
+                Button { vault.signOut() } label: { Shortcut("Sign out", "rectangle.portrait.and.arrow.right") }
                 if vault.enhanced {
-                    NavigationLink("Delete my account") { DeleteAccount() }.foregroundStyle(.red)
+                    NavigationLink { DeleteAccount() } label: { Label("Delete my account", systemImage: "trash").foregroundStyle(.red).frame(minHeight: 44) }
                 } else {
                     Text("Compatibility mode").font(.headline)
                     Text("The mobile API was unavailable at sign-in. Account deletion, export and media review require that connection.").font(.footnote)

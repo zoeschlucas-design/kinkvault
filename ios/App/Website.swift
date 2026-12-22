@@ -5,9 +5,9 @@ enum KV {
         Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
               blue: Double(rgb & 255) / 255)
     }
-    static let bg = color(0x07090D)
-    static let panel = color(0x181B22)
-    static let base = color(0x0B0D12)
+    static let bg = color(0x02060F)
+    static let panel = color(0x08162B)
+    static let base = color(0x050E20)
     static let accent = color(0x50BFFF)
     static let text = color(0xF3F7FF)
     static let secondary = color(0xC6CBD6)
@@ -27,7 +27,7 @@ enum KV {
 
 extension View {
     func panel(_ radius: CGFloat = 18, glow: Bool = false) -> some View {
-        background(LinearGradient(colors: [KV.color(0x191C23), KV.color(0x0F1117)],
+        background(LinearGradient(colors: [KV.color(0x0C2140), KV.color(0x040D1D)],
                                   startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).stroke(KV.edge, lineWidth: glow ? 1.2 : 0.55))
@@ -36,8 +36,8 @@ extension View {
 
     func field() -> some View {
         font(KV.body(16)).padding(.horizontal, 16).frame(minHeight: 48)
-            .background(KV.color(0x161920), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(KV.color(0x383F4C)))
+            .background(KV.color(0x071325), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(KV.accent.opacity(0.32)))
             .foregroundStyle(KV.text).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
     func primary() -> some View {
@@ -49,7 +49,7 @@ extension View {
         font(KV.body(14, .semibold)).foregroundStyle(active ? Color.white : KV.secondary)
             .padding(.horizontal, 18).frame(minHeight: 44)
             .background { if active { Capsule().fill(KV.primary) } else { Capsule().fill(KV.panel) } }
-            .overlay(Capsule().stroke(KV.rim))
+            .overlay(Capsule().stroke(KV.accent.opacity(0.36)))
     }
 }
 
