@@ -223,6 +223,8 @@ HEALTH_OLD = '''    response.headers["X-KinkVault-Database"] = "mongo"
 '''
 
 HEALTH_NEW = '''    response.headers["X-KinkVault-Database"] = "mongo"
+    if mobile.mobile_scan.recently_processed():
+        response.headers["X-KinkVault-Scan-Activity"] = "recent"
     try:
         _kv_components = await _kv_status.components(
             db, True, (__import__("time").monotonic() - _kv_status_started) * 1000)

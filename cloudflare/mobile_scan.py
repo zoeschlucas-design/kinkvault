@@ -18,6 +18,12 @@ from pymongo import ReturnDocument
 VERSION = "320n-v1"
 MAX_BYTES = 2 * 1024**3
 FRAME = 320 * 320 * 3
+_last_success = None
+
+
+def recently_processed():
+    """Report successful work in this process without exposing counts or decisions."""
+    return _last_success is not None and time.monotonic() - _last_success < 600
 PUBLIC = {k: {"$ne": True} for k in ("is_deleted", "hidden", "is_private", "moderation_removed")}
 
 
@@ -185,7 +191,10 @@ async def process(api, video):
         logging.warning("Mobile scan deferred (%s)", type(exc).__name__)
         update = {"state": "queued" if job["attempts"] < 3 else "review",
                   "ready": time.time()+300*job["attempts"]}
-    await db.mobile_scans.update_one(match, {"$set": update, "$unset": {"lease": ""}})
+    saved = await db.mobile_scans.update_one(match, {"$set": update, "$unset": {"lease": ""}})
+    if saved.modified_count and "completed" in update:
+        global _last_success
+        _last_success = time.monotonic()
     return True
 
 

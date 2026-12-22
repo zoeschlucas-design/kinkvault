@@ -29,6 +29,7 @@ async def check():
     assert "path" not in mobile.project(doc)
     with patch.object(scan, "scan", return_value="clear"):
         assert await scan.process(api, False)
+        assert scan.recently_processed()
         assert not await scan.process(api, False)
     states = await scan.decisions(db, [doc])
     assert mobile.project(doc, decisions=states)["path"] == "/api/files/test.png"
