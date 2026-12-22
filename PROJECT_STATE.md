@@ -3,7 +3,7 @@
 ## Shared mobile API
 
 - Production baseline d91ec0e. Cloudflare's Mongo build now installs the iPhone routes before router registration. Uses existing account roles and member privacy. Media approvals and restrictions bind to reviewed revisions. Unknown posts stay pending.
-- Generated backend passed tests/mobile_integration.py with mock Mongo and storage, including account safeguards, hidden authors, sessions, moderation and upload retry. Startup audit passed. Release verification pending on push. Check /api/mobile/me for anonymous 401 then authenticated matching ID, review a test image, verify iPhone sign-in and monitor maintenance logs. No device or production account tests performed.
+- Generated backend passed tests/mobile_integration.py with mock Mongo and storage, including account safeguards, hidden authors, sessions, moderation and upload retry. Startup audit passed. Released 99a784a on Cloudflare. Production Worker build and both GitHub audits passed. The live revision matched, /api/health returned 200 and anonymous /api/mobile/me, /api/mobile/library and /api/mobile/admin/users returned 401. Separate benchmark and kinkvault Worker jobs failed as on d91ec0e. iOS branch b0a6d64 needs device verification. Check authenticated matching ID, review a test image and monitor maintenance logs. No device or production account tests performed.
 
 ## Media processor upgrade and MP4 skip (Dec 16, owner approved 6:06 AM CT)
 
