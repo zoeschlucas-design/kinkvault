@@ -46,6 +46,19 @@ async def run():
         a, alice = await account("alice")
         b, bob = await account("bob")
         root, admin = await account("owner", "admin")
+        art = "mobile/profile-images/"+a
+        await request(art, status=401)
+        await db.users.update_one({"username":"alice"}, {"$set": {
+            "avatar_url": "/api/files/demo/a.jpg", "cover_url": "/api/files/demo/b.jpg"}})
+        for key in ("a", "b"):
+            await db.avatars.insert_one(dict(user_id=a, storage_path="demo/"+key+".jpg"))
+        assert await request(art, bob) == {"pending": True}
+        with patch.object(mobile.mobile_scan, "scan", side_effect=lambda api, d:
+                          "clear" if d["storage_path"].endswith("a.jpg") else "explicit"):
+            for _ in range(2):
+                assert await mobile.mobile_scan.process(s, False)
+        assert await request(art, bob) == {"avatar": {"ios_state":"approved", "path":"/api/files/demo/a.jpg"}}
+        print("PASS profile image queue and filtering")
         await request("mobile/me", status=401)
         await request("mobile/admin/users", alice, status=403)
         assert (await request("mobile/me", alice))["id"] == a
@@ -84,6 +97,7 @@ async def run():
         await request(f"conversations/{conv}/messages", alice, {"text": "test"})
         assert (await request("mobile/list/messages?target="+conv, bob))[0]["detail"] == "test"
         await request("users/"+a+"/block", bob, {})
+        assert not await request(art, bob)
         assert not await request("mobile/list/inbox", alice)
         await request("mobile/list/messages?target="+conv, alice, status=403)
         await request("users/"+a+"/block", bob, {})

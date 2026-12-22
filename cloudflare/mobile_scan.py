@@ -136,7 +136,7 @@ def scan(api, doc):
     return result
 
 
-async def decisions(db, docs, priority=1):
+async def decisions(db, docs, priority=1, *, profile=False):
     """One indexed read per page. Queue missing revisions without waiting for inference."""
     candidates = {revision(d): d for d in docs if d.get("storage_path") and
                   not any(d.get(k) for k in PUBLIC) and d.get("status", "published") == "published"
@@ -154,7 +154,7 @@ async def decisions(db, docs, priority=1):
             if record.get("state") == "queued" and priority > record.get("priority", 0):
                 promote.append(key)
             continue
-        jobs.append({"_id": key, "media": d["_id"], "model": VERSION, "state": "queued",
+        jobs.append({"_id": key, "media": d["_id"], "profile": profile, "model": VERSION, "state": "queued",
                      "priority": priority, "video": d.get("media_type") == "video",
                      "ready": time.time(), "attempts": 0})
     if promote:
@@ -180,7 +180,8 @@ async def process(api, video):
     if not job:
         return False
     match = {"_id": job["_id"], "lease": token}
-    doc = await db.media.find_one({"_id": job["media"], **PUBLIC})
+    collection = db.avatars if job.get("profile") else db.media
+    doc = await collection.find_one({"_id": job["media"], **PUBLIC})
     if not doc or doc.get("safety_flag", "ok") != "ok" or doc.get("status", "published") != "published" or revision(doc) != job["_id"]:
         await db.mobile_scans.delete_one(match)
         return True

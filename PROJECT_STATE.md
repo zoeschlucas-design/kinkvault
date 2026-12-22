@@ -1,11 +1,15 @@
 # KinkVault — project state
 
+## Native profile photos
+
+Based on d3ec2dd. GET /api/mobile/profile-images/{id} queues registered current avatars and covers on demand. Only clear owned files return paths. External photos fall back to initials. Generated server integration passed with mocked classification, including blocked viewers. Deployment verification pending.
+
 ## Private media scanning for iPhone
 
-- Based on production 99a784a and the local verification notes at 057e4c7. Scanner 98de421 approved for gradual archive and new post rollout. Deployment verification pending. The health response carries X-KinkVault-Scan-Activity set to recent only after a successful scan in the last ten minutes. The Cloudflare build packages NudeNet 3.4.2 weights and uses the existing ONNX CPU runtime. The wheel declares MIT and the embedded model metadata declares AGPL-3.0. Confirm license obligations before distribution.
+- Based on production 99a784a and the local verification notes at 057e4c7. Scanner 98de421 approved for gradual archive and new post rollout. Production d3ec2dd deployed successfully. Both audits passed. Live /api/health returned 200 with matching revision and recent scanner activity at 12:41 UTC on Dec 22. Backfill completion is not yet established. The health response carries X-KinkVault-Scan-Activity set to recent only after a successful scan in the last ten minutes. The Cloudflare build packages NudeNet 3.4.2 weights and uses the existing ONNX CPU runtime. The wheel declares MIT and the embedded model metadata declares AGPL-3.0. Confirm license obligations before distribution.
 - Backend only. Existing TestFlight display states work without client changes. Private mobile_scans stores revision-specific clear, explicit, and review results. The admin-only /api/mobile/admin/scans endpoint reports counts by state including older revisions. Web tags and original media are unchanged.
 - KV_MOBILE_SCAN=0 in the Python container pauses workers. KV_SCAN_ARCHIVE=0 skips historical backfill. Defaults enable scanning with a slow archive cursor. Set these in the container environment, as Worker variables alone are not automatically forwarded. Private, hidden and deleted posts are excluded. Unknown, failed and borderline scans with no prior manual approval stay pending. Manual blocks and positive scans win. Keep object keys immutable or change file_hash when replacing bytes.
-- Verification passed against generated server with tests/mobile_integration.py and tests/mobile_scan_checks.py. Neutral synthetic frames exercised the pinned model. Positive and uncertain outputs were simulated. No real member media tested. Check latency, CPU, storage reads, and review a representative sample for detection errors before relying on this filter.
+- Verification passed against generated server with tests/mobile_integration.py and tests/mobile_scan_checks.py. Neutral synthetic frames exercised the pinned model. Positive and uncertain outputs were simulated. No member files were manually inspected. Check latency, CPU, storage reads, and review a representative sample for detection errors before relying on this filter.
 
 ## Shared mobile API
 
@@ -968,7 +972,7 @@ The earlier source-only commit 3d783c2 appended timestamps to explicit frame-cou
 
 ## Faster Batch Backfill (Dec 13)
 
-New Batch Backfill runs request four workers with zero fixed delay on the first pass. The existing Items at once setting and resource admission still bound concurrency, and retries retain sequential pacing and backoff. Existing video covers are reused. For items that lacked a cover when queued, a fresh lookup prevents rebuilding a cover that appeared before a retry. Admin starts from Content explicitly opt out of the per-job spending cap, while cost telemetry and moderator defaults remain in effect. Already queued jobs retain their saved pacing. Generated backend compilation, 33 Python tests, six queue checks and a generated route/worker smoke test passed. No paid backfill was started. Deployment verification pending.
+New Batch Backfill runs request four workers with zero fixed delay on the first pass. The existing Items at once setting and resource admission still bound concurrency, and retries retain sequential pacing and backoff. Existing video covers are reused. For items that lacked a cover when queued, a fresh lookup prevents rebuilding a cover that appeared before a retry. Admin starts from Content explicitly opt out of the per-job spending cap, while cost telemetry and moderator defaults remain in effect. Already queued jobs retain their saved pacing. Generated backend compilation, 33 Python tests, six queue checks and a generated route/worker smoke test passed. No paid backfill was started. Production d3ec2dd deployed successfully. Both audits passed. Live /api/health returned 200 with matching revision and recent scanner activity at 12:41 UTC on Dec 22. Backfill completion is not yet established.
 
 - Faster Batch Backfill 65fa861 deployed successfully in workflow 49159135405. Startup audit 49159135421, the exact production revision check, and all 20 HTTP health probes passed. A generated runner smoke test confirmed four concurrent items, the three-item setting, and a one-item limit under simulated resource pressure. No production backfill was submitted and live throughput remains unmeasured.
 
@@ -982,7 +986,7 @@ Mitigation restores the previous sequential two-second pacing for ai-retag jobs,
 
 ## Faster Batch Backfill restored (Dec 13)
 
-The owner requested restoring the previous behavior after the site recovered. Restored the exact application and workflow files from 65fa861, including four workers on the first pass with zero fixed delay, existing cover reuse, resource checks, retry backoff and the admin spending-cap opt-out. Existing jobs use saved parameters. No paid batch was submitted. Deployment verification pending.
+The owner requested restoring the previous behavior after the site recovered. Restored the exact application and workflow files from 65fa861, including four workers on the first pass with zero fixed delay, existing cover reuse, resource checks, retry backoff and the admin spending-cap opt-out. Existing jobs use saved parameters. No paid batch was submitted. Production d3ec2dd deployed successfully. Both audits passed. Live /api/health returned 200 with matching revision and recent scanner activity at 12:41 UTC on Dec 22. Backfill completion is not yet established.
 
 - Restored release 7bce798 passed deployment workflow 49165476556 and startup audit 49165476699, including the exact live revision and health checks. Only documentation differs from 65fa861. Live paid throughput was not tested.
 
@@ -990,7 +994,7 @@ The owner requested restoring the previous behavior after the site recovered. Re
 
 The owner’s CPU sample showed FFmpeg at 95.9% of a logical core on Main and Uvicorn at 4%. The sample lacked a task identifier. Main now authorizes AI Data Config and Batch Backfill and persists a small dispatch record. The AI processor claims the same job ID before querying MongoDB and persisting its work list. Interrupted selection can retry under the existing claim rules without replaying paid items. The Media processor receives a separate missing-cover job, plus upload and import postprocessing for compression, transcoding and covers. Finished Media upload work hands analysis to AI with a stable dispatch ID. Single-post AI Data Config queues cover generation and inference on their respective processors. The Main replica change remains on hold. Legacy queued manifests and separate admin tools such as manual compression and video upscaling retain their existing paths.
 
-Generated backend compilation, 33 Python and six Worker regression checks passed. Disposable MongoDB verified queue persistence, duplicate claim handling, cover selection, and upload-to-analysis handoff with stub workers. No paid job, production upload or capacity change was initiated. Deployment verification pending.
+Generated backend compilation, 33 Python and six Worker regression checks passed. Disposable MongoDB verified queue persistence, duplicate claim handling, cover selection, and upload-to-analysis handoff with stub workers. No paid job, production upload or capacity change was initiated. Production d3ec2dd deployed successfully. Both audits passed. Live /api/health returned 200 with matching revision and recent scanner activity at 12:41 UTC on Dec 22. Backfill completion is not yet established.
 
 - Workload split 45a39db passed production workflow 49167677939 and startup audit 49167677950, including the exact live revision and public health gates. No production media processing was initiated, and the change in Main CPU under the owner’s workload remains unmeasured.
 

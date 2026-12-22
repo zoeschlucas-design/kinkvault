@@ -205,9 +205,42 @@ async def worker(api):
         await asyncio.sleep(60)
 
 
+async def profile_art(db, owner):
+    prefix = "/api/files/"
+    paths = {}
+    for slot in ("avatar", "cover"):
+        url = owner.get(slot + "_url") or ""
+        if url.startswith(prefix) and re.fullmatch(r"[A-Za-z0-9_./-]+", url[len(prefix):]) and ".." not in url:
+            paths[url[len(prefix):]] = slot
+    if not paths:
+        return {}
+    docs = await db.avatars.find({"user_id": str(owner["_id"]), "storage_path": {"$in": list(paths)},
+                                  "is_deleted": {"$ne": True}}).to_list(2)
+    states = await mobile_scan.decisions(db, docs, priority=2, profile=True)
+    result = {}
+    for doc in docs:
+        state = states.get(mobile_scan.revision(doc))
+        path = doc["storage_path"]
+        if state == "clear":
+            result[paths[path]] = {"ios_state": "approved", "path": prefix + path}
+        elif state in (None, "queued", "running"):
+            result["pending"] = True
+    return result
+
+
 def install(api):
     router, db = api.api_router, api.db
     member, admin = Depends(api.get_current_user), Depends(api.require_admin)
+
+    @router.get("/mobile/profile-images/{target}")
+    async def profile_images(target: str, response: Response, user: dict = member):
+        response.headers["Cache-Control"] = "private, no-store"
+        owner = await db.users.find_one({"_id": oid(target), "banned": {"$ne": True}})
+        if not owner or (owner["_id"] != user["_id"] and (
+                str(owner["_id"]) in await api._blocked_pair_ids(str(user["_id"])) or
+                not await member_privacy.can_view_profile(db, user, owner))):
+            return {}
+        return await profile_art(db, owner)
 
     @router.get("/mobile/me")
     async def me(user: dict = member):
