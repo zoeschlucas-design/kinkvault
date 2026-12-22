@@ -96,7 +96,38 @@ async def run():
         conv = (await request("mobile/list/inbox", alice))[0]["id"]
         await request(f"conversations/{conv}/messages", alice, {"text": "test"})
         assert (await request("mobile/list/messages?target="+conv, bob))[0]["detail"] == "test"
+        channel = f"conversations/{conv}/"
+        await request(channel+"typing", admin, {"active":True}, status=403)
+        await request(channel+"typing", alice, {"active":True})
+        seen = (await request(channel+"reads", bob))[0]
+        assert seen["typing"] and seen["title"]=="alice"
+        await request(channel+"typing", alice, {"active":False})
+        assert not (await request(channel+"reads",bob))[0]["typing"]
+        await request(channel+"read",bob,{})
+        assert not await request(channel+"reads",alice)  # incognito
+        assert (await request(channel+"reads",bob))[0]["last_read_at"]
+        async def upload(name, data, status=200):
+            with patch.object(s, "put_object_stream", side_effect=lambda path,*args:{"path":path}):
+                result = await c.post(channel+"attachment", files={"file":(name,data)}, headers={"Authorization":"Bearer "+alice})
+            assert result.status_code==status, result.text[:100]
+            return result.json()
+        await upload("bad.jpg",b"<script>",400)
+        sent = await upload("note.txt",b"test")
+        file_path = "mobile/attachment/"+sent["id"]
+        await request(file_path,admin,status=403)
+        with patch.object(s,"serve_cached_file",AsyncMock(return_value=s.Response(content=b"{}"))):
+            await request(file_path,bob)
+        sent = await upload("clip.mp4",b"\0\0\0\x18ftypisom")
+        clip = "mobile/attachment/"+sent["id"]
+        await request(clip,bob,status=404)
+        with patch.object(mobile.mobile_scan,"scan",return_value="clear"):
+            assert await mobile.mobile_scan.process(s, True)
+        with patch.object(s,"serve_cached_file",AsyncMock(return_value=s.Response(content=b"{}"))):
+            await request(clip,bob)
+        assert (await request("mobile/list/messages?target="+conv,bob))[-1]["attachment_state"]=="approved"
+        print("PASS typing, reads, file validation, on-demand chat screening and membership")
         await request("users/"+a+"/block", bob, {})
+        await request(clip,bob,status=403)
         assert not await request(art, bob)
         assert not await request("mobile/list/inbox", alice)
         await request("mobile/list/messages?target="+conv, alice, status=403)

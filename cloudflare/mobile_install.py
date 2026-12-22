@@ -20,7 +20,7 @@ def install(root, out):
         onClick={() => window.webkit.messageHandlers.kinkvault.postMessage("settings")}>This iPhone · Lock, uploads and account</button>}
       <PrivacySettings />"""))
     backend = out / 'backend'
-    for name in ('mobile', 'apns', 'mobile_scan'):
+    for name in ('mobile', 'apns', 'mobile_scan', 'mobile_chat'):
         shutil.copyfile(root / 'cloudflare' / (name+'.py'), backend / (name+'.py'))
     path = backend / 'server.py'
     s = path.read_text(encoding='utf-8')
@@ -34,6 +34,8 @@ def install(root, out):
         i = s.index(start)
         replace(s[i:s.index(end, i+len(start))], new)
 
+    from cloudflare.chat_install import install as install_chat
+    install_chat(frontend, replace, splice)
     splice('async def toggle_follow(', '    if existing:', '''async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
     if user_id == str(user["_id"]):
         raise HTTPException(status_code=400, detail="Cannot follow yourself")

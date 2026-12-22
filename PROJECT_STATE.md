@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Shared chat and native Messages
+
+Builds on bfb58c4. Web chat remains for browsers. KinkVaultNative/1 hands chat routes to SwiftUI. Presence uses a six-second typing timestamp on conv_reads, with activity and incognito checks for typing and read receipts. Private media is queued on demand when messages are retrieved by iPhone. The authenticated attachment route rechecks membership, block status and clearance. PDF, TXT and ZIP are download-only and are not malware-scanned. The native attachment limit is 25 MiB. Generated integration, Vite build, iPhone adapter tests and synthetic browser checks for inbox and direct handoff passed. TestFlight device verification pending.
+
 ## Shared iPhone frontend
 
 Based on b825240 (verified live via /api/health). The signed app uses the website after native authentication. Generated frontend activates the mobile response adapter only with the KinkVaultNative/1 user agent and WebKit bridge. POST /api/mobile/screen projects batches of up to 100 IDs. GET /api/mobile/visual/{id} independently checks permission and approval before serving private no-store bytes. Keep these endpoints and bridge compatible with deployed builds. External profile photos and unscreened chat media are unavailable on iPhone.

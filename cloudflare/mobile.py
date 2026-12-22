@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 import member_privacy
 import mobile_scan
+import mobile_chat
 
 
 def now():
@@ -133,7 +134,10 @@ async def erase(db, user):
         if path:
             await db.mobile_files.update_one({"_id": path}, {"$setOnInsert": {"created": now()}}, upsert=True)
             await db.thumbs.delete_many({"storage_path": path})
-            await db.chat_files.delete_many({"storage_path": path})
+            chat = await db.chat_files.find_one({"storage_path": path})
+            if chat:
+                await db.mobile_scans.delete_many({"media": chat["_id"], "chat": True})
+                await db.chat_files.delete_one({"_id": chat["_id"]})
 
     async for item in db.media.find({"author_id": uid}):
         for asset in [item, *(item.get("assets") or [])]:
@@ -144,6 +148,7 @@ async def erase(db, user):
         await db.mobile_scans.delete_many({"media": item["_id"]})
         await db.media.delete_one({"_id": item["_id"]})
     async for avatar in db.avatars.find({"user_id": uid}):
+        await db.mobile_scans.delete_many({"media":avatar["_id"], "profile":True})
         await retire(avatar.get("storage_path"))
     async for message in db.messages.find({"sender_id": uid}):
         await retire(message.get("attachment_path"))
@@ -233,6 +238,7 @@ async def profile_art(db, owner):
 
 
 def install(api):
+    mobile_chat.install(api)
     router, db = api.api_router, api.db
     member, admin = Depends(api.get_current_user), Depends(api.require_admin)
 
@@ -442,7 +448,10 @@ def install(api):
             async for d in db.comments.find({"media_id": target, "user_id": {"$nin": list(blocked)}}).sort("_id", -1).limit(100):
                 out.append(row(d, d.get("username"), d.get("text"), author=d.get("user_id")))
         elif section == "inbox":
-            async for d in db.conversations.find({"member_ids": uid, "type": "dm"}).sort("last_message_at", -1).limit(100):
+            async for d in db.conversations.find({"member_ids": uid}).sort("last_message_at", -1).limit(100):
+                if d.get("type") == "group":
+                    out.append(row(d, d.get("name") or "Group", d.get("last_message_at"), group=True))
+                    continue
                 other = next((x for x in d["member_ids"] if x != uid), None)
                 if other and other not in blocked:
                     person = await db.users.find_one({"_id": oid(other)})
@@ -450,11 +459,14 @@ def install(api):
                         out.append(row(d, person["username"], d.get("last_message_at"), author=other))
         elif section == "messages":
             conv = await api.get_member_conv(target, user)
-            if conv["type"] != "dm":
-                raise HTTPException(403, "Direct messages only")
-            async for d in db.messages.find({"conversation_id": target}).sort("_id", -1).limit(100):
-                out.append(row(d, d["sender_username"], d["text"], author=d["sender_id"], created_at=d.get("created_at"), restricted=bool(d.get("attachment_path"))))
-            out.reverse()
+            messages = await db.messages.find({"conversation_id": target, "sender_id":{"$nin":list(blocked)}}).sort("_id", -1).to_list(100)
+            files = await mobile_chat.attachments(db, target, messages)
+            for d in reversed(messages):
+                path = d.get("attachment_path")
+                out.append(row(d, d.get("sender_username"), d.get("text"), author=d["sender_id"],
+                               created_at=d.get("created_at"), restricted=bool(path),
+                               filename=d.get("attachment_name") or "Attachment",
+                               **files.get(path, {})))
         elif section == "notifications":
             async for d in db.notifications.find(mine).sort("_id", -1).limit(60):
                 if d.get("actor_id") not in blocked:
