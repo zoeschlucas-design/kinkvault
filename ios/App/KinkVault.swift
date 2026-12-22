@@ -13,13 +13,25 @@ struct Entry: Identifiable {
     func text(_ key: String) -> String { raw[key] as? String ?? "" }
     func count(_ key: String) -> Int { raw[key] as? Int ?? 0 }
     func flag(_ key: String) -> Bool { raw[key] as? Bool ?? false }
-    var timestamp: String {
+    var date: Date? {
         let rawDate = text("created_at")
         let parser = ISO8601DateFormatter()
         parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = parser.date(from: rawDate) ?? ISO8601DateFormatter().date(from: rawDate) else {
-            return String(rawDate.prefix(10))
-        }
+        return parser.date(from: rawDate) ?? ISO8601DateFormatter().date(from: rawDate)
+    }
+    var day: String {
+        guard let date else { return "" }
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(date: .abbreviated, time: .omitted)
+    }
+    func groups(with next: Entry?) -> Bool {
+        guard let next, let start = date, let end = next.date else { return false }
+        return text("author") == next.text("author") && Calendar.current.isDate(start, inSameDayAs: end)
+            && abs(end.timeIntervalSince(start)) < 300
+    }
+    var timestamp: String {
+        guard let date else { return String(text("created_at").prefix(10)) }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
     var url: URL? {

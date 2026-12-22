@@ -5,15 +5,17 @@ enum KV {
         Color(red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
               blue: Double(rgb & 255) / 255)
     }
-    static let bg = color(0x02060F)
-    static let panel = color(0x07112A)
-    static let base = color(0x050D1C)
-    static let accent = color(0x3BA0FF)
+    static let bg = color(0x07090D)
+    static let panel = color(0x181B22)
+    static let base = color(0x0B0D12)
+    static let accent = color(0x50BFFF)
     static let text = color(0xF3F7FF)
-    static let secondary = color(0xBFD0EA)
-    static let muted = color(0x8399BB)
-    static let rim = accent.opacity(0.30)
-    static let primary = LinearGradient(colors: [accent, color(0x1E90FF), color(0x0B5FD6)],
+    static let secondary = color(0xC6CBD6)
+    static let muted = color(0x99A3B7)
+    static let rim = Color.white.opacity(0.145)
+    static let edge = LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.09), accent.opacity(0.25)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let primary = LinearGradient(colors: [accent, color(0x1078FF), color(0x0036D5)],
                                         startPoint: .topLeading, endPoint: .bottomTrailing)
     static func body(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         Font.custom("PlusJakartaSans-Regular", size: size, relativeTo: .body).weight(weight)
@@ -25,17 +27,17 @@ enum KV {
 
 extension View {
     func panel(_ radius: CGFloat = 18, glow: Bool = false) -> some View {
-        background(LinearGradient(colors: [KV.color(0x0A1A36), KV.color(0x040C1C)],
+        background(LinearGradient(colors: [KV.color(0x191C23), KV.color(0x0F1117)],
                                   startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(glow ? KV.color(0x5CBEFF).opacity(0.65) : KV.rim))
-            .shadow(color: KV.accent.opacity(glow ? 0.32 : 0.06), radius: glow ? 16 : 6)
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(KV.edge, lineWidth: glow ? 1.2 : 0.55))
+            .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
     }
 
     func field() -> some View {
         font(KV.body(16)).padding(.horizontal, 16).frame(minHeight: 48)
-            .background(KV.color(0x050D19), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(KV.color(0x29486A)))
+            .background(KV.color(0x161920), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(KV.color(0x383F4C)))
             .foregroundStyle(KV.text).textInputAutocapitalization(.never).autocorrectionDisabled()
     }
     func primary() -> some View {
@@ -44,7 +46,7 @@ extension View {
             .shadow(color: KV.accent.opacity(0.25), radius: 10, y: 4)
     }
     func pill(_ active: Bool = false) -> some View {
-        font(KV.body(14, .bold)).foregroundStyle(active ? Color.white : KV.secondary)
+        font(KV.body(14, .semibold)).foregroundStyle(active ? Color.white : KV.secondary)
             .padding(.horizontal, 18).frame(minHeight: 44)
             .background { if active { Capsule().fill(KV.primary) } else { Capsule().fill(KV.panel) } }
             .overlay(Capsule().stroke(KV.rim))
@@ -93,15 +95,10 @@ struct SignIn: View {
                            startRadius: 0, endRadius: 350).ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 32) {
-                    HStack(spacing: 8) {
-                        Text("K").font(KV.body(30, .black)).frame(width: 44, height: 44)
-                            .background(KV.primary, in: RoundedRectangle(cornerRadius: 12))
-                            .shadow(color: KV.accent.opacity(0.5), radius: 10)
-                        HStack(spacing: 0) {
-                            Text("KINK")
-                            Text("VAULT").foregroundStyle(KV.color(0x6AA8FF))
-                        }.font(KV.body(30, .black)).tracking(-1.5)
-                    }
+                    Wordmark().frame(maxWidth: .infinity, minHeight: 150, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .background { Image("ArchiveKnot").resizable().scaledToFill().accessibilityHidden(true) }
+                        .clipped().clipShape(RoundedRectangle(cornerRadius: 18))
                     VStack(alignment: .leading, spacing: 16) {
                         if recovery {
                             Text("Account recovery").font(KV.body(28, .bold))
@@ -111,7 +108,7 @@ struct SignIn: View {
                         } else { credentials }
                     }.padding(12)
                 }.padding(12).panel(22, glow: true).frame(maxWidth: 448)
-                    .padding(.horizontal, 16).padding(.top, 150).padding(.bottom, 36)
+                    .padding(.horizontal, 16).padding(.top, 40).padding(.bottom, 36)
             }.scrollDismissesKeyboard(.interactively)
         }.foregroundStyle(KV.text).preferredColorScheme(.dark)
     }
@@ -119,7 +116,7 @@ struct SignIn: View {
     @ViewBuilder var credentials: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(joining ? "Join the vault" : "Log in").font(KV.body(30, .heavy)).tracking(-1)
-            Text(joining ? "Create your account. 18+ only." : "Welcome back, freak.").foregroundStyle(KV.secondary)
+            Text(joining ? "Create your account. 18+ only." : "Welcome back to KinkVault.").foregroundStyle(KV.secondary)
         }.padding(.bottom, 8)
         if !errorText.isEmpty {
             Text(errorText).foregroundStyle(KV.color(0xFF7B97)).padding(12)

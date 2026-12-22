@@ -18,14 +18,16 @@ struct UploadView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Upload media").font(KV.body(30, .bold)).tracking(-1)
+                Text("Upload media").font(KV.body(33, .heavy)).tracking(-1)
                 NavigationLink { LinkImport() } label: { Label("Import link", systemImage: "link").pill() }
                 Button { choosing = true } label: {
                     VStack(spacing: 12) {
-                        KV.icon("UploadCloud", 44).foregroundStyle(KV.accent)
+                        KV.icon("UploadCloud", 32).foregroundStyle(.white).frame(width: 62, height: 62).background(KV.primary, in: Circle())
                         Text(selected?.lastPathComponent ?? "Choose a photo or video").font(KV.body(16, .bold))
                         Text("JPG · PNG · MP4 · MOV").font(.caption.monospaced()).foregroundStyle(KV.muted)
-                    }.frame(maxWidth: .infinity, minHeight: 160).panel(16)
+                    }.frame(maxWidth: .infinity, minHeight: 210)
+                        .background { Image("ArchiveKnot").resizable().scaledToFill().opacity(0.29).accessibilityHidden(true) }
+                        .clipped().panel(22)
                 }.buttonStyle(.plain)
                 TextField("Title", text: $title).field()
                 TextField("Tags, separated by commas", text: $tags).field()
@@ -37,8 +39,9 @@ struct UploadView: View {
                     ProgressView(value: progress)
                     Button("Pause") { transfer?.cancel() }
                 } else {
-                    Button("Upload or resume") { confirming = true }
+                    Button { confirming = true } label: { Text("Upload or resume").primary() }
                         .disabled(selected == nil || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .opacity(selected == nil || title.isEmpty ? 0.52 : 1)
                 }
                 Text(status).font(.callout)
 

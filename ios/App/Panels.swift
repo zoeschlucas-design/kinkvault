@@ -9,12 +9,12 @@ struct Surface<Content: View>: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 22) {
                 if !heading.isEmpty {
-                    Text(heading).font(KV.body(27, .heavy)).tracking(-0.8)
+                    Text(heading).font(KV.body(33, .heavy)).tracking(-0.8)
                 }
                 content
-            }.padding(16).frame(maxWidth: 600, alignment: .leading).frame(maxWidth: .infinity)
+            }.padding(18).frame(maxWidth: 600, alignment: .leading).frame(maxWidth: .infinity)
         }.foregroundStyle(KV.text).background(KV.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -29,8 +29,8 @@ struct GroupCard<Content: View>: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(name.uppercased()).font(KV.body(11, .bold)).tracking(1.5).foregroundStyle(KV.muted)
-            VStack(alignment: .leading, spacing: 14) { content }
+            Text(name).font(KV.body(18, .bold)).tracking(-0.5).foregroundStyle(KV.text).padding(.leading, 3)
+            VStack(alignment: .leading, spacing: 16) { content }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16).panel(18)
         }
     }
@@ -100,7 +100,12 @@ struct AccountView: View {
                         }
                     }
                 }.padding(.top, 6)
-            }.frame(maxWidth: .infinity).padding(18).panel(22, glow: true)
+            }.frame(maxWidth: .infinity).padding(22)
+                .background {
+                    Image("ArchiveKnot").resizable().scaledToFill().opacity(0.4)
+                        .overlay(LinearGradient(colors: [.clear, KV.base], startPoint: .top, endPoint: .bottom))
+                        .accessibilityHidden(true)
+                }.clipped().panel(24, glow: true)
             GroupCard("My archive") {
                 NavigationLink { Library(mode: "author", heading: "My posts", author: vault.account.id) } label: {
                     Shortcut("My posts", "photo.stack")

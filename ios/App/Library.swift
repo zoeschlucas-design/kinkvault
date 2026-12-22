@@ -60,7 +60,7 @@ struct Library: View {
                                 Initial(name: item.detail, size: 44)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.detail).font(KV.body(15, .bold))
-                                    Text(item.timestamp).foregroundStyle(KV.muted).font(KV.body(12))
+                                    if let date = item.date { Text(date, style: .relative).foregroundStyle(KV.muted).font(KV.body(12)) }
                                 }.lineLimit(1)
                                 Spacer()
                                 if item.text("kind") != "story" {
@@ -69,17 +69,17 @@ struct Library: View {
                                     }.accessibilityLabel("Save")
                                 }
                             }
-                            Button { selected = item } label: { Preview(item: item, playing: false) }.buttonStyle(.plain)
+                            Button { selected = item } label: { Preview(item: item, playing: false).padding(.horizontal, -12) }.buttonStyle(.plain)
                             Divider()
                             if mode == "scheduled" { Text(item.text("scheduled")).font(.caption) }
                             PostActions(item: item, collection: mode == "collection" ? collection : "", scheduled: mode == "scheduled", inGallery: false) {
                                 await load()
                             }
-                        }.padding(12).panel(16)
+                        }.padding(.horizontal, 12).padding(.top, 13).padding(.bottom, 4).panel(20)
                     }
                 }
                 if more { Button("Load more") { Task { await load(append: true) } }.pill().disabled(loading) }
-            }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity)
+            }.frame(maxWidth: 580).padding(.horizontal, 14).padding(.top, mode == "home" ? 0 : 12).padding(.bottom, 16).frame(maxWidth: .infinity)
         }
         .foregroundStyle(KV.text)
         .background((theme == "Midnight" ? Color.black : KV.bg).ignoresSafeArea())
@@ -107,34 +107,34 @@ struct Library: View {
 
     @ViewBuilder var controls: some View {
         if mode == "home" {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(["For You","Explore","Members","Archive"], id: \.self) { page in
-                        Button { if page == "For You" { following = false; Task { await load() } }
-                            else { vault.tab = page } } label: { Text(page).pill(page == "For You") }
-                    }
+            Button { vault.tab = "Archive" } label: {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("The\nArchive").font(KV.body(42, .heavy)).tracking(-1.8)
+                        .lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+                    Image(systemName: "arrow.right").font(.title3.weight(.medium)).foregroundStyle(KV.accent)
+                        .frame(width: 40, height: 40).overlay(Circle().stroke(KV.accent, lineWidth: 1.5))
+                }.padding(.horizontal, 20).padding(.vertical, 20)
+                    .frame(maxWidth: .infinity, minHeight: 194, alignment: .leading)
+                    .background {
+                        Image("ArchiveKnot").resizable().scaledToFill().accessibilityHidden(true)
+                    }.clipped()
+            }.buttonStyle(.plain).padding(.horizontal, -14).accessibilityLabel("Open the archive")
+            HStack(spacing: 0) {
+                ForEach(["For you", "Following", "Saved", "AI Search"], id: \.self) { page in
+                    let current = page == (following ? "Following" : "For you")
+                    Button {
+                        if page == "Saved" || page == "AI Search" { vault.tab = page }
+                        else if !current { following = page == "Following"; Task { await load() } }
+                    } label: {
+                        Text(page).font(KV.body(14, current ? .bold : .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                            .foregroundStyle(current ? KV.text : KV.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if current { Capsule().fill(KV.accent).frame(height: 3).padding(.horizontal, 5) }
+                            }
+                    }.buttonStyle(.plain)
                 }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Share with the community").font(KV.body(18, .bold))
-                Text("Upload a photo or video, or import from a link.").foregroundStyle(KV.secondary)
-                HStack(spacing: 8) {
-                    Button { vault.tab = "Uploads" } label: {
-                        HStack { KV.icon("ImagePlus", 17); Text("Upload media") }.primary()
-                    }
-                    NavigationLink { LinkImport() } label: {
-                        HStack { KV.icon("Link2", 17); Text("Import link") }.pill()
-                    }
-                }.lineLimit(1).minimumScaleFactor(0.75)
-            }.padding(16).panel(16)
-            VStack(alignment: .leading, spacing: 12) {
-                Text(following ? "Following" : "Community feed").font(KV.body(22, .bold)).tracking(-0.7)
-                HStack {
-                    ForEach(["All posts","Following"], id: \.self) { page in
-                        Button { following = page == "Following"; Task { await load() } } label: { Text(page).pill(following == (page == "Following")) }
-                    }
-                }
-            }
+            }.background(alignment: .bottom) { Divider() }.padding(.top, -12)
         } else if mode == "archive" {
             Text("Archive").font(KV.body(28, .heavy))
             HStack {
@@ -156,7 +156,7 @@ struct Library: View {
                 Text(heading).font(KV.body(28, .heavy)).tracking(-1)
                 Text(mode == "ai" ? "Describe the scene, gear or vibe you're after." : "Discover new content, creators, and collections.")
                     .foregroundStyle(KV.secondary).frame(maxWidth: 245, alignment: .leading)
-            }.padding(.top, 48).padding(.bottom, 16).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.top, 16).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RadialGradient(colors: [KV.accent.opacity(0.25), .clear], center: .topTrailing, startRadius: 2, endRadius: 220))
             searchBar
             if mode == "explore" {
@@ -251,7 +251,7 @@ struct Preview: View {
                 } else {
                     AsyncImage(url: url) { phase in
                         switch phase {
-                        case .success(let image): image.resizable().scaledToFit()
+                        case .success(let image): image.resizable().scaledToFit().frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
                         case .empty: ProgressView().frame(maxWidth: .infinity, minHeight: 150)
                         default:
                             VStack {
@@ -261,7 +261,7 @@ struct Preview: View {
                         }
                     }.id(retry)
                 }
-                if !item.title.isEmpty { Text(item.title).font(KV.body(16, .bold)).lineLimit(playing ? nil : 2) }
+                if !item.title.isEmpty { Text(item.title).font(KV.body(16, .bold)).lineLimit(playing ? nil : 2).padding(.horizontal, playing ? 0 : 12) }
             } else if item.text("ios_state") == "restricted" {
                 RopeCard()
             } else {
@@ -422,7 +422,7 @@ struct PostActions: View {
                     } }
                 }
             } label: { Image(systemName: "ellipsis.circle") }
-        }.frame(minHeight: 44).buttonStyle(.borderless).disabled(busy)
+        }.frame(minHeight: 44).font(.system(size: 17, weight: .medium)).buttonStyle(.borderless).tint(KV.text).disabled(busy)
         .alert("Private collection", isPresented: $adding) {
             TextField("New or existing collection name", text: $name)
             Button("Add") { vault.perform {

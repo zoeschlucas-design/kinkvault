@@ -7,23 +7,39 @@ struct Directory: View {
     var target = ""
     var staff = false
     @State private var items: [Entry] = []
+    @State private var newThread: Entry?
+    @State private var showThread = false
     @State private var query = ""
     @State private var draft = ""
     @State private var working = false
     @State private var loading = false
 
     var body: some View {
-        ScrollViewReader { reader in
+        VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if ["people", "inbox", "notifications"].contains(section) {
-                        Text(heading).font(KV.body(26, .bold))
-                    }
                     if section == "inbox" {
-                        NavigationLink("Notifications") { Directory(section: "notifications", heading: "Notifications") }
-                        if vault.enhanced { NavigationLink("Requests") { Directory(section: "requests", heading: "Requests") } }
-                        TextField("Search chats", text: $query).field()
-                        NavigationLink("New conversation") { Directory(section: "people", heading: "Members") }
+                        HStack {
+                            Text("Messages").font(KV.body(34, .heavy)).tracking(-1.3)
+                            Spacer()
+                            if vault.enhanced {
+                                NavigationLink { Directory(section: "requests", heading: "Requests") } label: {
+                                    Image(systemName: "tray").frame(width: 44, height: 44)
+                                }.accessibilityLabel("Requests")
+                            }
+                            NavigationLink { Directory(section: "people", heading: "Members") } label: {
+                                Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+                            }.accessibilityLabel("New conversation")
+                        }.font(.title2).foregroundStyle(KV.text)
+                        HStack {
+                            KV.icon("Search", 18).foregroundStyle(KV.secondary)
+                            TextField("Search conversations", text: $query)
+                            if !query.isEmpty {
+                                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear")
+                            }
+                        }.field().padding(.bottom, 6)
+                    } else if ["people", "notifications"].contains(section) {
+                        Text(heading).font(KV.body(32, .bold)).tracking(-1)
                     }
                     if section == "notifications" {
                         Button("Mark all as read") { run {
@@ -39,10 +55,11 @@ struct Directory: View {
                         }
                     }
                     if loading { ProgressView() }
-                    if items.isEmpty && !loading { Text(section == "messages" ? "Start the conversation" : "Nothing here yet").foregroundStyle(.secondary) }
+                    if items.isEmpty && !loading { Text("Nothing here yet").foregroundStyle(.secondary) }
                     ForEach(items.filter { section != "inbox" || query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }) { entry in
-                        if section == "messages" {
-                            MessageBubble(item: entry).id(entry.id)
+                        if section == "inbox" {
+                            cell(entry)
+                            Divider()
                         } else {
                             VStack(alignment: .leading) {
                                 if staff { StaffRow(section: section, item: entry) { await load() } }
@@ -55,8 +72,15 @@ struct Directory: View {
                     }
                 }.padding(16).frame(maxWidth: 600)
             }
-            .onChange(of: items.last?.id) { id in
-                if section == "messages", let id { reader.scrollTo(id, anchor: .bottom) }
+            .refreshable { await load() }
+            if section == "comments" {
+                Composer(prompt: "Add a comment", draft: $draft, sending: working) {
+                    let text = draft
+                    run {
+                        try await vault.call("media/"+target+"/comments", "POST", ["text": text])
+                        if text == draft { draft = "" }
+                    }
+                }.fixedSize(horizontal: false, vertical: true).layoutPriority(1)
             }
         }
         .background(KV.bg.ignoresSafeArea())
@@ -64,35 +88,15 @@ struct Directory: View {
         .toolbarBackground(KV.base, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .preferredColorScheme(.dark)
-        .disabled(working && section != "messages")
+        .disabled(working && section != "comments")
         .navigationTitle(heading)
+        .navigationDestination(isPresented: $showThread) {
+            if let newThread { Conversation(thread: newThread) }
+        }
         .task {
             if staff && !target.isEmpty { query = target }
             await load()
-            while section == "messages" && !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { break }
-                if !working && !loading && !vault.locked { await load(quiet: true) }
-            }
         }
-        .refreshable { await load() }
-        .safeAreaInset(edge: .bottom) {
-            if section == "messages" || section == "comments" { composer }
-        }
-    }
-
-    var composer: some View {
-        HStack {
-            TextField(section == "messages" ? "Message" : "Comment", text: $draft, axis: .vertical)
-                .lineLimit(1...5).field()
-            Button("Send") {
-                let text = draft
-                run {
-                    let path = section == "messages" ? "conversations/\(target)/messages" : "media/\(target)/comments"
-                    try await vault.call(path, "POST", ["text": text])
-                    if draft == text { draft = "" }
-                }
-            }.disabled(working || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }.padding(12).background(KV.base)
     }
 
     @ViewBuilder func cell(_ item: Entry) -> some View {
@@ -102,7 +106,10 @@ struct Directory: View {
             else { Text(item.title) }
         case "profile":
             VStack(alignment: .leading, spacing: 12) {
-                Text("@"+item.title).font(.title2.bold())
+                HStack(spacing: 12) {
+                    Initial(name: item.title, size: 54)
+                    Text("@"+item.title).font(KV.body(21, .bold))
+                }
                 if !item.text("badge").isEmpty { Label("Contributor", systemImage: "medal.fill").foregroundStyle(.orange) }
                 Text(item.detail)
                 if item.id != vault.account.id {
@@ -112,22 +119,41 @@ struct Directory: View {
                     } }
                     Button("Message") { run {
                         let result = try await vault.call("conversations", "POST", ["member_ids": [item.id]])
-                        vault.message = result.flag("pending") ? "Message request sent." : "Conversation ready in Inbox."
+                        if result.flag("pending") {
+                            vault.message = "Message request sent."
+                        } else if !result.id.isEmpty {
+                            newThread = Entry(["id": result.id, "title": item.title, "author": item.id])
+                            showThread = true
+                        } else { throw Problem("Unable to open conversation.") }
                     } }
                     Button("Block", role: .destructive) { run { try await vault.call("users/\(item.id)/block") } }
                     ReportLink(kind: "user", target: item.id)
                 }
             }.buttonStyle(.borderless)
         case "inbox":
-            NavigationLink { Directory(section: "messages", heading: item.title, target: item.id) } label: {
-                HStack(spacing: 12) {
-                    Initial(name: item.title, size: 44)
-                    VStack(alignment: .leading) {
-                        Text(item.title).font(KV.body(15, .bold))
-                        Text(String(item.detail.prefix(10))).font(KV.body(12)).foregroundStyle(KV.muted)
+            NavigationLink { Conversation(thread: item) } label: {
+                HStack(spacing: 14) {
+                    Initial(name: item.title, size: 54)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(item.title).font(KV.body(17, .bold)).lineLimit(1)
+                            Spacer()
+                            if let date = item.date {
+                                Text(Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) : item.day)
+                                    .font(.caption).foregroundStyle(KV.muted)
+                            }
+                        }
+                        HStack {
+                            Text(item.detail.isEmpty ? "Direct message" : item.detail)
+                                .font(KV.body(14)).lineLimit(1).foregroundStyle(KV.secondary)
+                            Spacer()
+                            if item.count("unread") > 0 {
+                                Circle().fill(KV.accent).frame(width: 10, height: 10).accessibilityLabel("Unread")
+                            }
+                        }
                     }
-                }
-            }
+                }.padding(.vertical, 5).contentShape(Rectangle())
+            }.buttonStyle(.plain)
         case "smart":
             NavigationLink("#"+item.title) { Library(mode: "smart", heading: "#"+item.title, collection: item.id) }
         case "collections":
@@ -168,7 +194,7 @@ struct Directory: View {
                 if item.flag("restricted") { RopeCard() }
                 Text(item.detail)
                 if section == "notifications" && item.flag("current") { Text("Unread").foregroundStyle(.blue) }
-                if section == "comments" || section == "messages" {
+                if section == "comments" {
                     HStack {
                         if section == "comments" {
                             Button("Like") { run { try await vault.call("comments/\(item.id)/like") } }
@@ -176,7 +202,7 @@ struct Directory: View {
                                 Button("Delete", role: .destructive) { run { try await vault.call("comments/\(item.id)", "DELETE") } }
                             }
                         }
-                        ReportLink(kind: section == "comments" ? "comment" : "message", target: item.id)
+                        ReportLink(kind: "comment", target: item.id)
                     }.buttonStyle(.borderless)
                 }
             }
@@ -192,41 +218,26 @@ struct Directory: View {
         }
     }
 
-    @MainActor func load(quiet: Bool = false) async {
-        loading = !quiet
+    @MainActor func load() async {
+        loading = items.isEmpty
         defer { loading = false }
         do {
             let prefix = staff ? "mobile/admin/" : "mobile/list/"
             let updated = try await vault.rows(prefix + section, ["q": query, "target": target])
-            try Task.checkCancellation()
-            let changed = updated.last?.id != items.last?.id
-            items = updated
-            if section == "messages" && (changed || !quiet) { try await vault.call("conversations/\(target)/read") }
-        } catch { if !quiet && !Task.isCancelled { vault.message = error.localizedDescription } }
-    }
-}
-
-struct MessageBubble: View {
-    @EnvironmentObject var vault: Vault
-    let item: Entry
-    var mine: Bool { item.text("author") == vault.account.id }
-    var body: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if mine { Spacer(minLength: 46) }
-            else { Initial(name: item.title, size: 30) }
-            VStack(alignment: .leading, spacing: 6) {
-                if !mine { Text(item.title).font(KV.body(12, .bold)).foregroundStyle(KV.accent) }
-                if item.flag("restricted") { Label("Attachment unavailable", systemImage: "paperclip").font(.caption) }
-                if !item.detail.isEmpty { Text(item.detail).font(KV.body(16)) }
-                Text(item.timestamp)
-                    .font(KV.body(10)).foregroundStyle(KV.secondary)
-            }.padding(13).background(mine ? KV.color(0x074C9B) : KV.panel, in: RoundedRectangle(cornerRadius: 18))
-                .contextMenu {
-                    Button("Copy") { UIPasteboard.general.string = item.detail }
-                    if !mine { ReportLink(kind: "message", target: item.id, author: item.text("author")) }
+            if section == "inbox" {
+                // Use previews only for conversations the mobile visibility filter returned.
+                let chats = (try? await vault.rows("conversations")) ?? []
+                let summaries = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                try Task.checkCancellation()
+                items = updated.map { thread in
+                    let summary = summaries[thread.id]
+                    return Entry(["id": thread.id, "title": thread.title, "author": thread.text("author"),
+                                  "created_at": summary?.text("last_message_at") ?? thread.detail,
+                                  "detail": summary?.text("last_message_preview") ?? "",
+                                  "unread": summary?.count("unread") ?? 0])
                 }
-            if !mine { Spacer(minLength: 36) }
-        }
+            } else { items = updated }
+        } catch { if !Task.isCancelled { vault.message = error.localizedDescription } }
     }
 }
 

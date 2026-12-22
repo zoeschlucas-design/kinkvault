@@ -45,7 +45,10 @@ for font in target["info"]["properties"]["UIAppFonts"]:
     assert (app / "Fonts" / font).is_file()
 for icon in (app / "Assets.xcassets").glob("*.imageset"):
     filename = json.loads((icon / "Contents.json").read_text())["images"][0]["filename"]
-    ElementTree.parse(icon / filename)
+    if filename.endswith(".png"):
+        assert (icon / filename).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    else:
+        ElementTree.parse(icon / filename)
 assert plistlib.loads(Path("ios/Push.entitlements").read_bytes())["aps-environment"] == "production"
 with tempfile.TemporaryDirectory() as temp:
     for file in ["enable_push.py", "project.yml"]:

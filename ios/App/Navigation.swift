@@ -7,19 +7,23 @@ struct MainTabs: View {
     @AppStorage("theme") var theme = "Night"
     @State private var drawer = false
     @State private var path = NavigationPath()
-    let tabs = ["Home", "Explore", "Archive", "AI Search", "Uploads", "Messages", "More"]
-    let icons = ["Home", "Compass", "Archive", "", "PlusSquare", "MessageCircle", "Menu"]
+    let tabs = ["Home", "Explore", "Uploads", "Messages", "More"]
+    let icons = ["Home", "Search", "Plus", "MessageCircle", "Menu"]
     var background: Color { theme == "Midnight" ? .black : (theme == "Ocean" ? KV.color(0x043B50) : KV.bg) }
 
     var body: some View {
         NavigationStack(path: $path) {
-            content
-                .environment(\.font, KV.body(14))
-                .toolbar(.hidden, for: .navigationBar)
-                .safeAreaInset(edge: .top, spacing: 0) { header }
-                .id(vault.tab)
+            VStack(spacing: 0) {
+                header
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(vault.tab)
+                bar
+            }
+            .background(background.ignoresSafeArea())
+            .environment(\.font, KV.body(15))
+            .toolbar(.hidden, for: .navigationBar)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bar }
         .onChange(of: vault.tab) { _ in path = NavigationPath() }
         .sheet(isPresented: $drawer) { drawerContent.presentationDetents([.large]).presentationDragIndicator(.visible) }
         .onAppear { vault.tab = first }
@@ -55,57 +59,48 @@ struct MainTabs: View {
     }
 
     var header: some View {
-        HStack(spacing: 7) {
-            Button { drawer = true } label: { KV.icon("Menu", 22).frame(width: 36, height: 44) }.accessibilityLabel("More")
-            Button { vault.tab = "Home" } label: {
-                HStack(spacing: 1) {
-                    Text("K").font(KV.body(32, .black)).foregroundStyle(KV.primary)
-                        .shadow(color: KV.accent.opacity(0.6), radius: 6)
-                    Text("inkVault").font(KV.body(21, .heavy)).tracking(-0.6)
-                }.lineLimit(1).minimumScaleFactor(0.7)
-            }
-            Spacer(minLength: 0)
-            Button { vault.locked = true } label: { KV.icon("Lock", 18).frame(width: 29, height: 44) }
+        HStack(spacing: 2) {
+            Button { vault.tab = "Home" } label: { Wordmark() }
+            Spacer()
+            Button { vault.locked = true } label: { KV.icon("Lock", 21).frame(width: 44, height: 44) }
                 .accessibilityLabel("Quick lock")
-            Button { vault.tab = "Explore" } label: { KV.icon("Search", 20).frame(width: 32, height: 44) }
-                .accessibilityLabel("Search the archive")
             Button { vault.tab = "Notifications" } label: {
-                KV.icon("Bell", 20).frame(width: 36, height: 44).overlay(alignment: .topTrailing) { badge(vault.unread) }
+                KV.icon("Bell", 22).frame(width: 44, height: 44).overlay(alignment: .topTrailing) { badge(vault.unread) }
             }.accessibilityLabel("Notifications")
-            Button { vault.tab = "Profile" } label: { Initial(name: vault.account.text("username"), size: 38) }
+            Button { vault.tab = "Profile" } label: { Initial(name: vault.account.text("username"), size: 36).frame(width: 44, height: 44) }
                 .accessibilityLabel("Your profile")
-        }.buttonStyle(.plain).foregroundStyle(KV.text).padding(.horizontal, 12).frame(height: 56)
-            .background(background).overlay(alignment: .bottom) { KV.rim.frame(height: 1) }
+        }.buttonStyle(.plain).foregroundStyle(KV.text).padding(.horizontal, 16).frame(minHeight: 58)
     }
 
     var bar: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             ForEach(reverse ? Array(tabs.indices.reversed()) : Array(tabs.indices), id: \.self) { i in
+                let selected = tabs[i] == vault.tab || (i == 4 && !tabs.contains(vault.tab))
                 Button {
                     if tabs[i] == "More" { drawer = true }
                     else { path = NavigationPath(); vault.tab = tabs[i] }
                 } label: {
-                    if i == 3 {
-                        Text("K").font(KV.body(30, .black)).foregroundStyle(KV.color(0x4FB0FF))
-                            .frame(maxWidth: 60, minHeight: 46)
-                            .background(RadialGradient(colors: [KV.color(0x12407F), KV.color(0x071A3A)],
-                                center: .top, startRadius: 2, endRadius: 42), in: Capsule())
-                            .overlay(Capsule().stroke(KV.color(0x4FB0FF), lineWidth: 1.5))
-                            .shadow(color: KV.accent.opacity(0.7), radius: 9)
-                    } else {
-                        VStack(spacing: 3) {
-                            KV.icon(icons[i])
-                            Text(tabs[i]).font(KV.body(10, .medium)).lineLimit(1).minimumScaleFactor(0.68)
-                        }.frame(maxWidth: .infinity, minHeight: 50)
-                            .foregroundStyle(vault.tab == tabs[i] ? KV.accent : KV.color(0xC9D6EA))
-                            .overlay(alignment: .topTrailing) { if i == 5 { badge(vault.chats) } }
-                    }
+                    ZStack {
+                        if i == 2 {
+                            Circle().fill(KV.primary).frame(width: 46, height: 46)
+                                .overlay(Circle().stroke(Color.white.opacity(0.27), lineWidth: 0.7))
+                            KV.icon("Plus", 25).foregroundStyle(.white)
+                        } else {
+                            KV.icon(icons[i], 23)
+                                .foregroundStyle(selected ? KV.accent : KV.text)
+                                .shadow(color: selected ? KV.accent.opacity(0.5) : .clear, radius: 7)
+                                .overlay(alignment: .topTrailing) {
+                                    if i == 3 { badge(vault.chats).offset(x: 10, y: -8) }
+                                }
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 54).contentShape(Rectangle())
                 }.accessibilityLabel(tabs[i]).buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(.horizontal, 4).padding(.vertical, 6)
-            .background(KV.base.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { KV.accent.opacity(0.45).frame(height: 1) }
-            .shadow(color: KV.accent.opacity(0.15), radius: 10, y: -4)
+        }.padding(.horizontal, 6).padding(.vertical, 3)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(KV.edge, lineWidth: 0.8))
+            .padding(.horizontal, 14).padding(.vertical, 6)
     }
 
     @ViewBuilder func badge(_ count: Int) -> some View {
@@ -124,6 +119,7 @@ struct MainTabs: View {
                 Button { drawer = false; vault.locked = true } label: { Shortcut("Quick lock", "lock") }
             }
             GroupCard("Browse") {
+                route("AI Search", "sparkles")
                 route("Saved", "bookmark")
                 route("Stories", "book")
                 route("Members", "person.2")
@@ -148,7 +144,23 @@ struct Initial: View {
     let name: String
     let size: CGFloat
     var body: some View {
-        Text(name.prefix(1).uppercased()).font(KV.body(size * 0.43, .bold)).foregroundStyle(.white)
-            .frame(width: size, height: size).background(KV.primary, in: Circle()).overlay(Circle().stroke(KV.rim))
+        let tones = [0x385DDB, 0x00879F, 0x3454AC, 0x5450CE, 0x006AFF]
+        let index = name.lowercased().utf8.reduce(0) { ($0 + Int($1)) % tones.count }
+        let hue = KV.color(tones[index])
+        return Text(name.prefix(1).uppercased()).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(LinearGradient(colors: [hue, hue.opacity(0.45), KV.base], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+            .overlay(Circle().stroke(KV.edge, lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+}
+
+struct Wordmark: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            Text("K").foregroundStyle(KV.primary)
+            Text("inkVault").foregroundStyle(KV.text)
+        }.font(KV.body(26, .black)).tracking(-1.3).lineLimit(1).minimumScaleFactor(0.68)
+            .accessibilityElement(children: .ignore).accessibilityLabel("KinkVault")
     }
 }
