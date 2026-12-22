@@ -83,3 +83,7 @@ assert not blocked(origin+"/iphone-rope.svg", "image")
 assert "SharedFrontend()" in source and "HttpOnly" in source and "cookie.isHTTPOnly" in web
 assert ".nonPersistent()" in web and "KinkVaultNative/1" in web
 print("Checked shared frontend session and media rule patterns")
+
+# Reassess this declaration if the app adds non-exempt cryptography.
+assert target["info"]["properties"]["ITSAppUsesNonExemptEncryption"] is False
+print("Checked export compliance declaration")

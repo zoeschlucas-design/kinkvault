@@ -34,6 +34,13 @@ workflows:
           xcode-project use-profiles --project ios/KinkVault.xcodeproj --custom-export-options='{"testFlightInternalTestingOnly":true}'
           xcode-project build-ipa --project ios/KinkVault.xcodeproj --scheme KinkVault --archive-flags="CURRENT_PROJECT_VERSION=$BUILD_NUMBER"
           test -s build/ios/ipa/KinkVault.ipa
+          python3 - <<'PYTHON'
+          import plistlib, zipfile
+          with zipfile.ZipFile("build/ios/ipa/KinkVault.ipa") as archive:
+              info = plistlib.loads(archive.read("Payload/KinkVault.app/Info.plist"))
+          if info.get("ITSAppUsesNonExemptEncryption") is not False:
+              raise SystemExit("Check the iOS export compliance declaration before publishing")
+          PYTHON
     artifacts:
       - build/ios/ipa/*.ipa
     publishing:
