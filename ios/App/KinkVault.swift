@@ -1,150 +1,213 @@
 import SwiftUI
+import LocalAuthentication
+import UniformTypeIdentifiers
 
-private struct Login: Decodable {
-    struct User: Decodable { let show_activity: Bool }
-    let user: User
-    let token: String
-}
+typealias JSON = [String: Any]
 
-private struct Card: Decodable, Identifiable {
-    let id: String
-    let ios_preview: String?
-
-    var preview: URL? {
-        guard let path = ios_preview, path.hasPrefix("/api/files/"),
-              !path.contains(".."), !path.contains("%"),
-              !path.contains("?"), !path.contains("#") else { return nil }
+struct Entry: Identifiable {
+    let raw: JSON
+    init(_ data: JSON) { raw = data }
+    var id: String { text("id") }
+    var title: String { text("title") }
+    var detail: String { text("detail") }
+    func text(_ key: String) -> String { raw[key] as? String ?? "" }
+    func flag(_ key: String) -> Bool { raw[key] as? Bool ?? false }
+    var url: URL? {
+        let path = text("path")
+        guard path.hasPrefix("/api/files/"), !path.contains(".."),
+              !path.contains("%"), !path.contains("?"), !path.contains("#") else { return nil }
         return URL(string: "https://kinkvault.online" + path)
     }
 }
 
-private final class Client: NSObject, URLSessionTaskDelegate {
-    private let session = URLSession(configuration: .ephemeral)
+struct Problem: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
 
+final class Client: NSObject, URLSessionTaskDelegate {
+    private let session = URLSession(configuration: .ephemeral)
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 
-    func call<T: Decodable>(_ path: String, token: String = "", method: String = "GET",
-                            body: [String: Any]? = nil) async throws -> T {
-        var request = URLRequest(url: URL(string: "https://kinkvault.online/api/" + path)!)
+    func send(_ path: String, _ token: String, _ method: String, _ body: JSON,
+              _ query: [String: String], bytes: Data? = nil) async throws -> Data {
+        var parts = URLComponents(string: "https://kinkvault.online/api/")!
+        parts.path = "/api/" + path
+        if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        guard let url = parts.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
         request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Cloudflare checks the archive origin on login and every write.
+        if method != "GET" && method != "HEAD" {
+            request.setValue("https://kinkvault.online", forHTTPHeaderField: "Origin")
+        }
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("KinkVault for iPhone", forHTTPHeaderField: "User-Agent")
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        if let body {
+        if let bytes {
+            request.httpBody = bytes
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        } else if !body.isEmpty {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await session.data(for: request, delegate: self)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return try JSONDecoder().decode(T.self, from: data)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            if code == 401 && !token.isEmpty { throw URLError(.userAuthenticationRequired) }
+            if code == 401 { throw Problem("Check your email and password.") }
+            if code == 429 { throw Problem("Too many attempts. Please wait a few minutes.") }
+            if code >= 500 { throw Problem("KinkVault is temporarily unavailable. Please retry.") }
+            if code == 404 && path.hasPrefix("mobile/") { throw Problem("This feature needs the KinkVault server update.") }
+            let info = (try? JSONSerialization.jsonObject(with: data)) as? JSON
+            throw Problem(info?["detail"] as? String ?? "Request failed (\(code)).")
+        }
+        if (response as? HTTPURLResponse)?.mimeType == "text/html" {
+            throw Problem("KinkVault returned a webpage instead of account data. Please retry later.")
+        }
+        return data
+    }
+}
+
+@MainActor final class Vault: ObservableObject {
+    @Published var account = Entry([:])
+    @Published var message = ""
+    @Published var locked = false
+    @Published var unread = 0
+    @Published var chats = 0
+    @Published var enhanced = false
+    @Published var tab = "Home"
+    @Published var savedIDs = Set<String>()
+    @Published var authenticated = false
+    private var token = ""
+    private let client = Client()
+    var admin: Bool { account.text("role") == "admin" }
+
+    func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do { try await action() }
+            catch is CancellationError { }
+            catch { if !Task.isCancelled { message = error.localizedDescription } }
+        }
+    }
+
+    func data(_ path: String, _ method: String = "GET", _ body: JSON = [:],
+              query: [String: String] = [:], bytes: Data? = nil) async throws -> Data {
+        let original = token
+        do {
+            let result = try await client.send(path, original, method, body, query, bytes: bytes)
+            guard token == original else { throw CancellationError() }
+            return result
+        } catch let e as URLError where e.code == .userAuthenticationRequired {
+            if original == token { clear() }
+            throw Problem("Session ended. Sign in again.")
+        }
+    }
+
+    @discardableResult func call(_ path: String, _ method: String = "POST", _ body: JSON = [:],
+                                 query: [String: String] = [:]) async throws -> Entry {
+        let response = try await data(path, method, body, query: query)
+        return Entry(try JSONSerialization.jsonObject(with: response) as? JSON ?? [:])
+    }
+
+    func rows(_ path: String, _ query: [String: String] = [:]) async throws -> [Entry] {
+        if !enhanced, path.hasPrefix("mobile/") {
+            return try await compatibleRows(path, query)
+        }
+        let result = try await data(path, query: query)
+        guard let items = try JSONSerialization.jsonObject(with: result) as? [JSON] else {
+            throw Problem("Unexpected response. Refresh to retry.")
+        }
+        return items.map(Entry.init)
+    }
+
+    func login(_ email: String, _ password: String, username: String? = nil) async throws {
+        var payload = ["email": email.trimmingCharacters(in: .whitespacesAndNewlines), "password": password]
+        if let username { payload["username"] = username }
+        let result = try await call(username == nil ? "auth/login" : "auth/register", "POST", payload)
+        guard let user = result.raw["user"] as? JSON, !result.text("token").isEmpty else {
+            throw Problem("The sign-in response was incomplete. Please retry.")
+        }
+        token = result.text("token")
+        account = Entry(user)
+        if let info = try? await call("mobile/me", "GET"), !info.id.isEmpty {
+            enhanced = true
+            account = info
+        }
+        guard !token.isEmpty else { throw Problem("Session rejected. Please sign in again.") }
+        authenticated = true
+    }
+
+    func clear() {
+        token = ""
+        authenticated = false
+        locked = false
+        unread = 0
+        chats = 0
+        enhanced = false
+        savedIDs.removeAll()
+        account = Entry([:])
+    }
+
+    func signOut() {
+        let old = token
+        clear()
+        Task { _ = try? await client.send("auth/logout", old, "POST", [:], [:]) }
+    }
+
+    func unlock() async throws {
+        if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication,
+            localizedReason: "Unlock KinkVault") { locked = false }
     }
 }
 
 @main
 struct KinkVaultApp: App {
+    @UIApplicationDelegateAdaptor(NotificationDelegate.self) var notifications
+    @StateObject private var vault = Vault()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("ageAccepted") var ageAccepted = false
+    @AppStorage("lock") var lock = false
+    @AppStorage("theme") var theme = "Night"
     var body: some Scene {
         WindowGroup {
-            Vault().preferredColorScheme(.dark)
-                .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
-        }
-    }
-}
-
-private struct Vault: View {
-    @State private var client = Client()
-    @State private var email = ""
-    @State private var password = ""
-    @State private var token = ""
-    @State private var visible = false
-    @State private var cards: [Card] = []
-    @State private var busy = false
-    @State private var error = ""
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if !error.isEmpty { Text(error).foregroundStyle(.orange) }
-                if busy { ProgressView() }
-                if token.isEmpty {
-                    Section("Member sign in") {
-                        TextField("Email", text: $email).keyboardType(.emailAddress)
-                            .textContentType(.username).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        SecureField("Password", text: $password).textContentType(.password)
-                        Button("Sign in") { Task { await signIn() } }
-                            .disabled(email.isEmpty || password.isEmpty)
+            ZStack {
+                if !ageAccepted { AgeGate(accepted: $ageAccepted) }
+                else if !vault.authenticated { SignIn() }
+                else if vault.locked {
+                    VStack(spacing: 24) {
+                        Image(systemName: "lock.fill").font(.largeTitle)
+                        Button("Unlock") { vault.perform { try await vault.unlock() } }.buttonStyle(.borderedProminent)
+                        Button("Sign out") { vault.signOut() }
                     }
-                } else {
-                    Section("Privacy") {
-                        Toggle("Show activity status", isOn: Binding(get: { visible }, set: { value in
-                            Task { await changeVisibility(value) }
-                        }))
-                        Button("Sign out", role: .destructive) {
-                            token = ""
-                            cards = []
-                            email = ""
-                            error = ""
-                            client = Client()
-                        }
-                    }
-                    Section("Recently saved") {
-                        if cards.isEmpty && !busy && error.isEmpty { Text("No saved items yet.") }
-                        ForEach(cards) { card in
-                            if let url = card.preview {
-                                AsyncImage(url: url) { phase in
-                                    switch phase {
-                                    case .success(let image): image.resizable().scaledToFit()
-                                    case .empty: ProgressView()
-                                    default: RopeCard()
-                                    }
-                                }
-                            } else { RopeCard() }
-                        }.listRowInsets(EdgeInsets())
+                } else { MainTabs() }
+                if phase != .active { Color.black.ignoresSafeArea() }
+            }
+            .environmentObject(vault)
+            .environmentObject(notifications)
+            .onChange(of: notifications.token) { value in
+                if !value.isEmpty && vault.authenticated {
+                    vault.perform {
+                        try await vault.call("mobile/action/push", "POST", ["value": true, "text": value])
+                        vault.message = "Alerts enabled for this session."
                     }
                 }
             }
-            .navigationTitle("KinkVault")
-            .disabled(busy)
-            .refreshable { if !token.isEmpty && !busy { await refresh() } }
+            .onChange(of: notifications.problem) { if !$0.isEmpty { vault.message = $0 } }
+            .preferredColorScheme(.dark)
+            .font(KV.body(14))
+            .tint(theme == "Ocean" ? .cyan : KV.accent)
+            .onChange(of: phase) { value in
+                if value == .background && lock && vault.authenticated { vault.locked = true }
+            }
+            .alert("KinkVault", isPresented: Binding(get: { !vault.message.isEmpty },
+                set: { if !$0 { vault.message = "" } })) { Button("OK") {} } message: { Text(vault.message) }
         }
-    }
-
-    @MainActor private func signIn() async {
-        guard !busy else { return }
-        busy = true
-        error = ""
-        defer { password = ""; busy = false }
-        do {
-            let login: Login = try await client.call("auth/login", method: "POST",
-                                                    body: ["email": email, "password": password])
-            token = login.token
-            visible = login.user.show_activity
-            await refresh()
-        } catch { self.error = "Couldn’t sign in. Check your details and connection." }
-    }
-
-    @MainActor private func refresh() async {
-        busy = true
-        error = ""
-        defer { busy = false }
-        do { cards = try await client.call("saved?ios=true&limit=30", token: token) }
-        catch { cards = []; self.error = "Couldn’t load saved items. Pull down to retry." }
-    }
-
-    @MainActor private func changeVisibility(_ value: Bool) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            let result: [String: Bool] = try await client.call("me/activity-status", token: token,
-                                                               method: "PUT", body: ["value": value])
-            visible = result["show_activity"] ?? visible
-        } catch { self.error = "Couldn’t update activity status." }
     }
 }

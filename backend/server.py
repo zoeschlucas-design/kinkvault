@@ -309,12 +309,14 @@ def stream_object_to_file(storage_path: str, dest: Path):
     ctype = _fetch_from_emergent(storage_path, dest)
     _copy_forward_to_r2(storage_path, dest, ctype)
 
-def delete_object(path: str):
+def delete_object(path: str, strict=False):
     """Delete an object from R2. Logs but never raises (best-effort cleanup)."""
     try:
         client = init_storage()
         client.delete_object(Bucket=os.environ["R2_BUCKET_NAME"], Key=path)
     except Exception as e:
+        if strict:
+            raise
         logger.warning(f"delete_object failed for {path}: {e}")
 
 def ensure_cached(storage_path: str) -> Path:
@@ -921,8 +923,13 @@ def verify_password(plain: str, hashed: str) -> bool:
     except Exception:
         return False
 
-def create_access_token(user_id: str, email: str) -> str:
-    payload = {"sub": user_id, "email": email,
+async def create_access_token(user_id: str, email: str, request: Request) -> str:
+    sid = uuid.uuid4().hex
+    now = datetime.now(timezone.utc)
+    await db.device_sessions.insert_one({"_id": sid, "user_id": user_id,
+        "device": request.headers.get("user-agent", "Unknown device")[:120],
+        "issued": now.isoformat(), "expires": now + timedelta(days=7)})
+    payload = {"sub": user_id, "email": email, "sid": sid,
                "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "access"}
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
@@ -995,7 +1002,21 @@ async def get_current_user(request: Request) -> dict:
         if user.get("banned"):
             raise HTTPException(status_code=403, detail="This account has been banned")
         uid = payload["sub"]
-        if time.time() - _SEEN_AT.get(uid, 0) > 60:
+        if user.get("suspended_until", "") > datetime.now(timezone.utc).isoformat() or user.get("deleting"):
+            raise HTTPException(403, "Account unavailable")
+        request.state.sid = payload.get("sid")
+        if not request.state.sid:
+            # Existing signed credentials remain usable up to their original expiry.
+            # Keep revocation markers until TTL so a stale token cannot re-enrol.
+            request.state.sid = hashlib.sha256(token.encode()).hexdigest()
+            await db.device_sessions.update_one({"_id": request.state.sid}, {"$setOnInsert": {
+                "user_id": uid, "device": request.headers.get("user-agent", "Existing session")[:120],
+                "issued": "Existing session", "expires": datetime.fromtimestamp(payload["exp"], timezone.utc)
+            }}, upsert=True)
+        if not await db.device_sessions.find_one(
+                {"_id": request.state.sid, "user_id": uid, "revoked": {"$ne": True}}):
+            raise HTTPException(401, "Session ended. Sign in again.")
+        if not user.get("incognito") and time.time() - _SEEN_AT.get(uid, 0) > 60:
             _SEEN_AT[uid] = time.time()
             await db.users.update_one({"_id": user["_id"]}, {"$set": {"last_active": datetime.now(timezone.utc).isoformat()}})
         return user
@@ -1152,24 +1173,31 @@ async def register(req: RegisterReq, response: Response, request: Request):
         await _create_and_send_verification(str(res.inserted_id), email, req.username.strip(), _origin_from_request(request))
     except Exception as e:
         logger.error(f"verification email failed: {e}")
-    token = create_access_token(str(res.inserted_id), email)
+    token = await create_access_token(str(res.inserted_id), email, request)
     set_auth_cookie(response, token)
     return {"user": public_user(doc), "token": token}
 
 @api_router.post("/auth/login")
-async def login(req: LoginReq, response: Response):
+async def login(req: LoginReq, response: Response, request: Request):
     email = req.email.lower()
     user = await db.users.find_one({"email": email})
-    if not user or not verify_password(req.password, user["password_hash"]):
+    if not user or not verify_password(req.password, user.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if user.get("banned"):
         raise HTTPException(status_code=403, detail="This account has been banned")
-    token = create_access_token(str(user["_id"]), email)
+    if user.get("suspended_until", "") > datetime.now(timezone.utc).isoformat() or user.get("deleting"):
+        raise HTTPException(403, "Account unavailable")
+    token = await create_access_token(str(user["_id"]), email, request)
     set_auth_cookie(response, token)
     return {"user": public_user(user), "token": token}
 
 @api_router.post("/auth/logout")
-async def logout(response: Response):
+async def logout(response: Response, request: Request):
+    try:
+        user = await get_current_user(request)
+        await mobile.revoke(db, str(user["_id"]), request.state.sid)
+    except HTTPException:
+        pass
     response.delete_cookie("access_token", path="/")
     return {"ok": True}
 
@@ -1332,8 +1360,8 @@ async def upsert_social_user(email: str, name: str, avatar_url, provider: str, p
     doc["_id"] = res.inserted_id
     return doc
 
-def oauth_success_redirect(request: Request, user: dict) -> RedirectResponse:
-    token = create_access_token(str(user["_id"]), user["email"])
+async def oauth_success_redirect(request: Request, user: dict) -> RedirectResponse:
+    token = await create_access_token(str(user["_id"]), user["email"], request)
     resp = RedirectResponse(f"{external_base(request)}/auth/callback", status_code=302)
     resp.set_cookie(key="access_token", value=token, httponly=True,
                     secure=True, samesite="lax", max_age=604800, path="/")
@@ -1358,7 +1386,7 @@ async def google_callback(request: Request):
             email=profile["email"], name=profile.get("name"),
             avatar_url=profile.get("picture"), provider="google", provider_id=profile["sub"],
         )
-        return oauth_success_redirect(request, user)
+        return await oauth_success_redirect(request, user)
     except Exception as e:
         logger.error(f"Google OAuth failed: {e}")
         return RedirectResponse(f"{external_base(request)}/login?error=google", status_code=302)
@@ -1377,7 +1405,7 @@ async def discord_callback(request: Request):
             email=profile["email"], name=profile.get("global_name") or profile.get("username"),
             avatar_url=avatar, provider="discord", provider_id=profile["id"],
         )
-        return oauth_success_redirect(request, user)
+        return await oauth_success_redirect(request, user)
     except Exception as e:
         logger.error(f"Discord OAuth failed: {e}")
         return RedirectResponse(f"{external_base(request)}/login?error=discord", status_code=302)
@@ -1569,6 +1597,7 @@ class ChunkInitReq(BaseModel):
     filename: str
     size: int
     title: str
+    publish_at: Optional[datetime] = None
     description: str = ""
     tags: str = ""
     content_type: Optional[str] = None
@@ -1587,8 +1616,11 @@ async def upload_init(req: ChunkInitReq, user: dict = Depends(get_current_user))
         raise HTTPException(status_code=400, detail="Title required")
     upload_id = uuid.uuid4().hex
     logger.info(f"upload/init user={user['_id']} role={user.get('role','user')} file={req.filename!r} size={req.size} upload_id={upload_id}")
+    if req.publish_at and (not req.publish_at.tzinfo or req.publish_at <= datetime.now(timezone.utc)):
+        raise HTTPException(400, "Choose a future publish time")
     await db.upload_sessions.insert_one({
         "upload_id": upload_id, "user_id": str(user["_id"]), "username": user["username"],
+        "publish_at": req.publish_at.astimezone(timezone.utc).isoformat() if req.publish_at else None,
         "filename": req.filename, "size": int(req.size), "title": req.title,
         "description": req.description, "tags": req.tags, "content_type": req.content_type,
         "created_at": datetime.now(timezone.utc),  # BSON date for TTL cleanup
@@ -1616,7 +1648,13 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
     session = await db.upload_sessions.find_one({"upload_id": upload_id, "user_id": str(user["_id"])})
     if not session:
         raise HTTPException(status_code=404, detail="Upload session not found")
+    # Claim assembly across workers. Retain chunks on storage failures for resumption.
+    claimed = await db.upload_sessions.update_one({"_id": session["_id"], "assembling": {"$ne": True}},
+                                                   {"$set": {"assembling": True}})
+    if not claimed.modified_count:
+        raise HTTPException(409, "Already finishing this upload")
     local_part = CHUNK_DIR / f"{upload_id}.part"
+    completed = False
     try:
         # assemble chunks (from shared DB) in order, streaming to a local temp file
         actual = 0
@@ -1627,6 +1665,8 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
                 if data:
                     f.write(data)
                     actual += len(data)
+        if actual != session["size"]:
+            raise HTTPException(400, "Incomplete upload")
         if actual == 0:
             raise HTTPException(status_code=400, detail="No data received")
         filename = session.get("filename") or "upload"
@@ -1639,15 +1679,19 @@ async def upload_complete(upload_id: str, background_tasks: BackgroundTasks, use
             except Exception as e:
                 logger.error(f"Chunked upload to storage failed ({actual} bytes): {e}")
                 raise HTTPException(status_code=502, detail="Storage upload failed.")
-        tag_list = [t.strip().lower() for t in (session.get("tags") or "").split(",") if t.strip()]
-        return await _create_uploaded_media(session, result["path"], media_type, content_type, ext, actual, background_tasks)
+        result_doc = await _create_uploaded_media(session, result["path"], media_type, content_type, ext, actual, background_tasks)
+        completed = True
+        return result_doc
     finally:
         try:
             os.remove(local_part)
         except OSError:
             pass
-        await db.upload_chunks.delete_many({"upload_id": upload_id})
-        await db.upload_sessions.delete_one({"upload_id": upload_id})
+        if completed:
+            await db.upload_chunks.delete_many({"upload_id": upload_id})
+            await db.upload_sessions.delete_one({"upload_id": upload_id})
+        else:
+            await db.upload_sessions.update_one({"_id": session["_id"]}, {"$unset": {"assembling": ""}})
 
 async def _create_uploaded_media(session: dict, storage_path: str, media_type: str, content_type: str, ext: str, size: int, background_tasks: BackgroundTasks):
     tag_list = [t.strip().lower() for t in (session.get("tags") or "").split(",") if t.strip()]
@@ -1666,9 +1710,12 @@ async def _create_uploaded_media(session: dict, storage_path: str, media_type: s
         "is_deleted": False,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if session.get("publish_at"):
+        doc.update(is_private=True, publish_at=session["publish_at"])
     res = await db.media.insert_one(doc)
     doc["_id"] = res.inserted_id
-    asyncio.create_task(notify_new_post(doc))
+    if not doc.get("is_private"):
+        asyncio.create_task(notify_new_post(doc))
     logger.info(f"upload OK user={session['user_id']} media={res.inserted_id} type={media_type} ext={ext} bytes={size}")
     proc = process_video_media if media_type == "video" else process_image_media
     background_tasks.add_task(proc, str(res.inserted_id), session["user_id"], storage_path, ext)
@@ -4733,7 +4780,7 @@ async def track_view(media_id: str, req: ViewReq, request: Request):
         raise HTTPException(status_code=404, detail="Not found")
     cu = await optional_user(request)
     dwell = max(0, int(req.dwell_ms or 0))
-    if cu:
+    if cu and not cu.get("incognito"):
         viewer_id = str(cu["_id"])
         existing = await db.watch_events.find_one({"viewer_id": viewer_id, "media_id": media_id})
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -5252,7 +5299,15 @@ async def user_connections(user_id: str, kind: str = "followers", limit: int = 2
 async def toggle_follow(user_id: str, user: dict = Depends(get_current_user)):
     if user_id == str(user["_id"]):
         raise HTTPException(status_code=400, detail="Cannot follow yourself")
-    existing = await db.follows.find_one({"follower_id": str(user["_id"]), "following_id": user_id})
+    uid = str(user["_id"])
+    if user_id in await _blocked_pair_ids(uid):
+        raise HTTPException(403, "Unavailable")
+    target = await db.users.find_one({"_id": ObjectId(user_id)}) if ObjectId.is_valid(user_id) else None
+    if not target:
+        raise HTTPException(404, "Unknown account")
+    existing = await db.follows.find_one({"follower_id": uid, "following_id": user_id})
+    if not existing and target.get("approve_followers"):
+        return await mobile.request_access(db, uid, user_id, "follow")
     if existing:
         await db.follows.delete_one({"_id": existing["_id"]})
         following = False
@@ -5346,6 +5401,7 @@ async def toggle_block(user_id: str, user: dict = Depends(get_current_user)):
     await db.blocks.insert_one({"user_id": uid, "blocked_id": user_id,
                                 "created_at": datetime.now(timezone.utc).isoformat()})
     # stop following each other once blocked
+    await db.mobile_requests.delete_many({"$or": [{"sender": uid, "recipient": user_id}, {"sender": user_id, "recipient": uid}]})
     await db.follows.delete_many({"$or": [
         {"follower_id": uid, "following_id": user_id},
         {"follower_id": user_id, "following_id": uid}]})
@@ -5502,7 +5558,11 @@ async def _publish_due_drafts():
     now = datetime.now(timezone.utc).isoformat()
     due = await db.media.find({"is_private": True, "publish_at": {"$ne": None, "$lte": now}}).to_list(500)
     for m in due:
-        await db.media.update_one({"_id": m["_id"]}, {"$set": {"is_private": False}, "$unset": {"publish_at": ""}})
+        claim = await db.media.update_one({"_id": m["_id"], "is_private": True, "publish_at": m["publish_at"],
+            "hidden": {"$ne": True}, "is_deleted": {"$ne": True}},
+            {"$set": {"is_private": False}, "$unset": {"publish_at": ""}})
+        if not claim.modified_count:
+            continue
         fresh = await db.media.find_one({"_id": m["_id"]})
         author = await db.users.find_one({"_id": ObjectId(m["author_id"])}) if ObjectId.is_valid(m.get("author_id", "")) else None
         if author:
@@ -6840,7 +6900,9 @@ async def admin_set_role(user_id: str, req: RoleReq, admin: dict = Depends(requi
     target = await db.users.find_one({"_id": oid})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
-    await db.users.update_one({"_id": oid}, {"$set": {"role": req.role}})
+    changed = await db.users.update_one({"_id": oid, "deleting": {"$ne": True}}, {"$set": {"role": req.role}})
+    if not changed.matched_count:
+        raise HTTPException(409, "Account removal already in progress")
     fresh = await db.users.find_one({"_id": oid})
     return public_user(fresh)
 
@@ -7448,6 +7510,8 @@ async def get_member_conv(conv_id: str, user: dict) -> dict:
         raise HTTPException(status_code=404, detail="Conversation not found")
     if str(user["_id"]) not in conv.get("member_ids", []):
         raise HTTPException(status_code=403, detail="Not a member of this conversation")
+    if conv.get("type") == "dm" and set(conv["member_ids"]) & await _blocked_pair_ids(str(user["_id"])):
+        raise HTTPException(403, "Unavailable")
     return conv
 
 @api_router.get("/search/users")
@@ -7476,12 +7540,19 @@ async def create_conversation(req: CreateConvReq, user: dict = Depends(get_curre
             raise HTTPException(status_code=400, detail="A direct message needs exactly one other user")
         if await db.blocks.find_one({"$or": [{"user_id": me, "blocked_id": others[0]}, {"user_id": others[0], "blocked_id": me}]}):
             raise HTTPException(status_code=403, detail="You can't message this person")
+        target = await db.users.find_one({"_id": ObjectId(others[0])}) if ObjectId.is_valid(others[0]) else None
+        if not target:
+            raise HTTPException(404, "Unknown account")
         # dedupe existing dm
         existing = await db.conversations.find_one({
             "type": "dm", "member_ids": {"$all": [me, others[0]], "$size": 2},
         })
         if existing:
             return await serialize_conversation(existing, me)
+        if target.get("approve_messages") and not await db.follows.find_one(
+                {"follower_id": others[0], "following_id": me}) and not await db.mobile_requests.find_one(
+                {"sender": me, "recipient": others[0], "kind": "message", "accepted": True}):
+            return await mobile.request_access(db, me, others[0], "message")
     else:
         if len([m for m in member_ids if m != me]) < 1:
             raise HTTPException(status_code=400, detail="Add at least one member to the group")
@@ -8064,6 +8135,11 @@ async def seed_admin():
 
 @app.on_event("startup")
 async def startup():
+    await db.device_sessions.create_index("expires", expireAfterSeconds=0)
+    await db.device_sessions.create_index("user_id")
+    await db.mobile_requests.create_index("recipient")
+    await db.mobile_collection.create_index([("user_id", 1), ("name", 1), ("media_id", 1)], unique=True)
+    await db.mobile_searches.create_index([("user_id", 1), ("query", 1)], unique=True)
     threading.Thread(target=_janitor_loop, daemon=True).start()
     await db.backfill_jobs.update_many({"status": {"$in": ["running", "retrying"]}}, {"$set": {"status": "stopped", "retry_pending": 0}})
     await db.users.create_index("email", unique=True)
@@ -8156,6 +8232,7 @@ async def startup():
         {"$set": {"running": False, "cancel": False,
                   "finished_at": datetime.now(timezone.utc).isoformat()}})
     await seed_admin()
+    app.state.mobile_worker = asyncio.create_task(mobile.worker(sys.modules[__name__]))
     try:
         init_storage()
         logger.info("Storage initialized")
@@ -8180,6 +8257,8 @@ _RATE_BUCKETS = _dd(deque)
 # path-prefix -> (max_requests, window_seconds)
 _RATE_RULES = [
     ("/api/auth/login", (10, 300)),
+    ("/api/mobile/action/delete", (5, 300)),
+    ("/api/mobile/admin/delete", (5, 300)),
     ("/api/auth/register", (5, 3600)),
     ("/api/auth/forgot-password", (5, 3600)),
     ("/api/ai/search", (60, 600)),
@@ -8214,6 +8293,9 @@ async def security_middleware(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+import sys
+import mobile
+mobile.install(sys.modules[__name__])
 app.include_router(api_router)
 
 import donations as donations_module
@@ -8242,6 +8324,10 @@ else:
         allow_headers=["*"],
     )
 app.add_middleware(SessionMiddleware, secret_key=os.environ["SESSION_SECRET"], same_site="lax", https_only=True)
+
+@app.on_event("shutdown")
+async def stop_mobile_worker():
+    app.state.mobile_worker.cancel()
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

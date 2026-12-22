@@ -31,3 +31,27 @@ for step in flow["scripts"]:
 for path in Path("ios/App").rglob("Contents.json"):
     json.loads(path.read_text())
 print("Preview filtering, YAML, shell syntax and icon metadata passed")
+
+import tempfile
+import shutil
+import plistlib
+from xml.etree import ElementTree
+
+app = Path("ios/App")
+for font in target["info"]["properties"]["UIAppFonts"]:
+    assert (app / "Fonts" / font).is_file()
+for icon in (app / "Assets.xcassets").glob("*.imageset"):
+    filename = json.loads((icon / "Contents.json").read_text())["images"][0]["filename"]
+    ElementTree.parse(icon / filename)
+assert plistlib.loads(Path("ios/Push.entitlements").read_bytes())["aps-environment"] == "production"
+with tempfile.TemporaryDirectory() as temp:
+    for file in ["enable_push.py", "project.yml"]:
+        shutil.copy(Path("ios") / file, temp)
+    subprocess.run(["python3", "enable_push.py"], cwd=temp, check=True)
+    settings = yaml.safe_load((Path(temp) / "project.yml").read_text())["targets"]["KinkVault"]["settings"]["base"]
+    assert settings["CODE_SIGN_ENTITLEMENTS"] == "Push.entitlements"
+    assert "APPLE_PUSH" in settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"]
+source = (app / "KinkVault.swift").read_text()
+assert 'request.setValue("https://kinkvault.online", forHTTPHeaderField: "Origin")' in source
+assert "auth/login" in source and "mobile/me" in source
+print("Checked bundled resources, Apple push variant and sign-in header")

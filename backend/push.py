@@ -26,9 +26,14 @@ async def push_to_users(db, user_ids, payload: dict):
     ids = list({u for u in user_ids if u})
     if not ids:
         return
+    from bson import ObjectId
+    import apns
+    await apns.send(db, ids)
+    recipients = [ObjectId(x) for x in ids if ObjectId.is_valid(x)]
+    private_ids = {str(x) for x in await db.users.distinct("_id", {"_id": {"$in": recipients}, "discreet": True})}
     async for sub in db.push_subscriptions.find({"user_id": {"$in": ids}}):
         try:
-            await asyncio.to_thread(_send, sub, payload)
+            await asyncio.to_thread(_send, sub, {"title": "Update", "body": "New activity"} if sub["user_id"] in private_ids else payload)
         except WebPushException as e:
             code = getattr(getattr(e, "response", None), "status_code", None)
             if code in (404, 410):

@@ -17,6 +17,8 @@ targets:
       path: Generated/Info.plist
       properties:
         UILaunchScreen: {}
+        UIAppFonts: [PlusJakartaSans.ttf]
+        NSFaceIDUsageDescription: Unlock your private archive with Face ID.
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

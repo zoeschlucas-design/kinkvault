@@ -17,6 +17,9 @@ workflows:
           cp frontend/public/icon_src.png ios/App/Assets.xcassets/AppIcon.appiconset/Icon.png
           cd ios
           mkdir -p Generated
+          if [ "${ENABLE_APPLE_PUSH:-0}" = "1" ]; then
+            python3 enable_push.py
+          fi
           xcodegen generate
       - name: Sign and archive for internal testing only
         script: |
