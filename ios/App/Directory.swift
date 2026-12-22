@@ -7,6 +7,7 @@ struct Directory: View {
     var target = ""
     var staff = false
     @State private var items: [Entry] = []
+    @State private var routed = false
     @State private var newThread: Entry?
     @State private var showThread = false
     @State private var query = ""
@@ -94,6 +95,18 @@ struct Directory: View {
             if let newThread { Conversation(thread: newThread) }
         }
         .task {
+            if section == "inbox", !target.isEmpty, !routed {
+                routed = true
+                do {
+                    let info = try await vault.call("conversations/"+target, "GET")
+                    let people = info.raw["members"] as? [JSON] ?? []
+                    let other = people.map(Entry.init).first { $0.id != vault.account.id }
+                    let group = info.text("type") == "group"
+                    newThread = Entry(["id": target, "title": info.title, "group": group,
+                                       "author": group ? "" : (other?.id ?? "")])
+                    showThread = true
+                } catch { if !Task.isCancelled { vault.message = error.localizedDescription } }
+            }
             if staff && !target.isEmpty { query = target }
             await load()
         }
@@ -234,7 +247,7 @@ struct Directory: View {
                     return Entry(["id": thread.id, "title": thread.title, "author": thread.text("author"),
                                   "created_at": summary?.text("last_message_at") ?? thread.detail,
                                   "detail": summary?.text("last_message_preview") ?? "",
-                                  "unread": summary?.count("unread") ?? 0])
+                                  "group": thread.flag("group"), "unread": summary?.count("unread") ?? 0])
                 }
             } else { items = updated }
         } catch { if !Task.isCancelled { vault.message = error.localizedDescription } }

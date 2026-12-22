@@ -57,7 +57,7 @@ final class Client: NSObject, URLSessionTaskDelegate {
     }
 
     func send(_ path: String, _ token: String, _ method: String, _ body: JSON,
-              _ query: [String: String], bytes: Data? = nil) async throws -> Data {
+              _ query: [String: String], bytes: Data? = nil, contentType: String = "application/octet-stream") async throws -> Data {
         var parts = URLComponents(string: "https://kinkvault.online/api/")!
         parts.path = "/api/" + path
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
@@ -75,7 +75,7 @@ final class Client: NSObject, URLSessionTaskDelegate {
         if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let bytes {
             request.httpBody = bytes
-            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         } else if !body.isEmpty {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -121,10 +121,10 @@ final class Client: NSObject, URLSessionTaskDelegate {
     }
 
     func data(_ path: String, _ method: String = "GET", _ body: JSON = [:],
-              query: [String: String] = [:], bytes: Data? = nil) async throws -> Data {
+              query: [String: String] = [:], bytes: Data? = nil, contentType: String = "application/octet-stream") async throws -> Data {
         let original = token
         do {
-            let result = try await client.send(path, original, method, body, query, bytes: bytes)
+            let result = try await client.send(path, original, method, body, query, bytes: bytes, contentType: contentType)
             guard token == original else { throw CancellationError() }
             return result
         } catch let e as URLError where e.code == .userAuthenticationRequired {
@@ -173,6 +173,13 @@ final class Client: NSObject, URLSessionTaskDelegate {
         enhanced = true
     }
 
+    func webSession() -> HTTPCookie? {
+        guard authenticated, !token.isEmpty, let origin = URL(string: "https://kinkvault.online") else { return nil }
+        return HTTPCookie.cookies(withResponseHeaderFields: [
+            "Set-Cookie": "access_token=\(token); Path=/api; Secure; HttpOnly; SameSite=Strict"
+        ], for: origin).first
+    }
+
     func clear() {
         token = ""
         authenticated = false
@@ -215,7 +222,7 @@ struct KinkVaultApp: App {
                         Button("Unlock") { vault.perform { try await vault.unlock() } }.buttonStyle(.borderedProminent)
                         Button("Sign out") { vault.signOut() }
                     }
-                } else { MainTabs() }
+                } else { SharedFrontend() }
                 if phase != .active { Color.black.ignoresSafeArea() }
             }
             .environmentObject(vault)

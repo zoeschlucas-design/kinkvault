@@ -61,3 +61,25 @@ source = (app / "KinkVault.swift").read_text()
 assert 'request.setValue("https://kinkvault.online", forHTTPHeaderField: "Origin")' in source
 assert "auth/login" in source and "mobile/me" in source
 print("Checked bundled resources, Apple push variant and sign-in header")
+
+import re
+web = (app / "SharedFrontend.swift").read_text()
+rules = json.loads(web.split('#"""', 1)[1].split('"""#', 1)[0])
+def blocked(url, kind):
+    state = False
+    for rule in rules:
+        trigger = rule["trigger"]
+        if kind in trigger.get("resource-type", [kind]) and re.search(trigger["url-filter"], url):
+            state = rule["action"]["type"] == "block"
+    return state
+
+origin = "https://kinkvault.online"
+for kind in ("image", "media"):
+    assert blocked(origin+"/api/files/unreviewed", kind)
+    assert blocked(origin+"/api/chat-files/unreviewed", kind)
+    assert blocked(origin+".example.org/api/mobile/visual/id", kind)
+    assert not blocked(origin+"/api/mobile/visual/id?index=0", kind)
+assert not blocked(origin+"/iphone-rope.svg", "image")
+assert "SharedFrontend()" in source and "HttpOnly" in source and "cookie.isHTTPOnly" in web
+assert ".nonPersistent()" in web and "KinkVaultNative/1" in web
+print("Checked shared frontend session and media rule patterns")

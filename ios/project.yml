@@ -18,6 +18,9 @@ targets:
       properties:
         UILaunchScreen: {}
         UIAppFonts: [PlusJakartaSans.ttf]
+        NSCameraUsageDescription: Capture a photo or video you choose to upload.
+        NSMicrophoneUsageDescription: Record sound when capturing video for an upload.
+        NSPhotoLibraryUsageDescription: Select photos and videos to share on KinkVault.
         NSFaceIDUsageDescription: Unlock your private archive with Face ID.
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"

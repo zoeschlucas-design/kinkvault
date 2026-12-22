@@ -16,8 +16,6 @@ struct SettingsView: View {
     @EnvironmentObject var vault: Vault
     @AppStorage("lock") var lock = false
     @AppStorage("theme") var theme = "Night"
-    @AppStorage("first") var first = "Home"
-    @AppStorage("reverse") var reverse = false
     @State private var document: ArchiveExport?
     @State private var exporting = false
     var body: some View {
@@ -32,7 +30,7 @@ struct SettingsView: View {
                     }
                 }
                 if vault.admin {
-                    Button { vault.tab = "Admin" } label: { Shortcut("Admin", "shield.fill") }
+                    NavigationLink { AdminHub() } label: { Shortcut("Admin", "shield.fill") }
                 }
             }
             GroupCard("This iPhone") {
@@ -46,10 +44,6 @@ struct SettingsView: View {
                 Picker("Appearance", selection: $theme) {
                     ForEach(["Night", "Midnight", "Ocean"], id: \.self) { Text($0) }
                 }
-                Picker("Opening tab", selection: $first) {
-                    ForEach(["Home", "Explore", "Archive", "AI Search", "Uploads", "Messages", "Profile"], id: \.self) { Text($0) }
-                }
-                Toggle("Reverse tab order", isOn: $reverse)
             }
             GroupCard("Data and sign-in") {
                 if vault.enhanced {

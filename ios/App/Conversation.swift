@@ -1,9 +1,12 @@
 import SwiftUI
+import PhotosUI
 
 struct Composer: View {
     let prompt: String
     @Binding var draft: String
     let sending: Bool
+    var attach: (() -> Void)? = nil
+    var hasFile = false
     let send: () -> Void
     @FocusState private var focused: Bool
     var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -12,6 +15,12 @@ struct Composer: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 10) {
+            if let attach {
+                Button(action: attach) {
+                    Image(systemName: "plus.circle.fill").font(.title).foregroundStyle(KV.accent)
+                        .frame(width: 38, height: 46)
+                }.disabled(sending).accessibilityLabel("Attach photo, video or file")
+            }
             TextField(prompt, text: $draft, axis: .vertical)
                 .focused($focused).lineLimit(1...5).font(.body)
                 .padding(.horizontal, 16).padding(.vertical, 11)
@@ -26,7 +35,7 @@ struct Composer: View {
                     if sending { ProgressView().tint(.white) }
                     else { Image(systemName: "arrow.up").font(.title3.bold()).foregroundStyle(.white) }
                 }.frame(width: 46, height: 46)
-            }.buttonStyle(.plain).disabled(sending || empty || tooLong).opacity(empty ? 0.62 : 1)
+            }.buttonStyle(.plain).disabled(sending || (empty && !hasFile) || tooLong).opacity(empty && !hasFile ? 0.62 : 1)
                 .accessibilityLabel("Send").accessibilityIdentifier("composer.send")
         }.padding(.horizontal, 16).padding(.vertical, 10)
             .background(.ultraThinMaterial).overlay(alignment: .top) { Divider() }
@@ -51,6 +60,15 @@ struct Conversation: View {
     @State private var items: [Entry] = []
     @State private var draft = ""
     @State private var sending = false
+    @State private var attachment: ChatFile?
+    @State private var photo: PhotosPickerItem?
+    @State private var picking = false
+    @State private var photos = false
+    @State private var files = false
+    @State private var preparing = false
+    @State private var reads: [Entry] = []
+    @State private var lastSignal = Date.distantPast
+    @State private var lastReadID = ""
     @State private var loading = true
     @State private var error = ""
     @State private var generation = 0
@@ -68,10 +86,45 @@ struct Conversation: View {
                     Button("Refresh") { Task { await refresh() } }
                 }.padding(12).background(KV.panel)
             }
-            Composer(prompt: "Message", draft: $draft, sending: sending, send: send)
+            if let attachment {
+                HStack {
+                    Label(attachment.name, systemImage: "paperclip").lineLimit(1)
+                    Spacer()
+                    Button("Remove") { self.attachment = nil }.disabled(sending)
+                }.font(.footnote).padding(.horizontal, 18).padding(.vertical, 8)
+            }
+            if preparing { ProgressView("Preparing attachment…") }
+            if !typing.isEmpty {
+                Text(typing + " typing…").font(KV.body(13, .semibold)).foregroundStyle(KV.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
+            }
+            Composer(prompt: "Message", draft: $draft, sending: sending || preparing,
+                     attach: { picking = true }, hasFile: attachment != nil, send: send)
                 .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
         }
         .background(KV.bg.ignoresSafeArea())
+        .confirmationDialog("Attach up to 25 MB", isPresented: $picking, titleVisibility: .visible) {
+            Button("Photo Library") { photos = true }
+            Button("Browse Files") { files = true }
+        }
+        .photosPicker(isPresented: $photos, selection: $photo, matching: .any(of: [.images, .videos]))
+        .onChange(of: photo) { choice in
+            guard let choice else { return }
+            prepare {
+                guard let selected = try await choice.loadTransferable(type: LibrarySelection.self) else {
+                    throw Problem("Unable to open that selection.")
+                }
+                defer { withExtendedLifetime(selected) {} }
+                return try await ChatFile.load(selected.url)
+            }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: ChatFile.allowed) { result in
+            prepare { try await ChatFile.load(result.get()) }
+        }
+        .onChange(of: draft) { text in signal(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+        .onChange(of: phase) { if $0 != .active { signal(false); reads = [] } }
+        .onDisappear { signal(false) }
+        .onChange(of: atBottom) { if $0 { Task { await acknowledge() } } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(KV.base, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
@@ -97,7 +150,7 @@ struct Conversation: View {
         .task {
             await refresh()
             while !Task.isCancelled {
-                do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { return }
+                do { try await Task.sleep(nanoseconds: 2_500_000_000) } catch { return }
                 if !sending && phase == .active && !vault.locked { await refresh() }
             }
         }
@@ -123,7 +176,8 @@ struct Conversation: View {
                                     Divider().frame(maxWidth: 76)
                                 }.padding(.vertical, 10)
                             }
-                            ChatBubble(item: item, endsGroup: !item.groups(with: next))
+                            ChatBubble(item: item, endsGroup: !item.groups(with: next),
+                                       group: thread.flag("group"), receipt: receipt(item))
                         }
                         Color.clear.frame(height: 1).id("latest")
                             .onAppear { atBottom = true }.onDisappear { atBottom = false }
@@ -154,6 +208,43 @@ struct Conversation: View {
         }
     }
 
+    var typing: String {
+        reads.filter { $0.flag("typing") }.map { $0.title }.joined(separator: ", ")
+    }
+
+    func receipt(_ item: Entry) -> String {
+        guard item.text("author") == vault.account.id,
+              items.last(where: { $0.text("author") == vault.account.id })?.id == item.id,
+              let date = item.date else { return "" }
+        let seen = reads.compactMap { Entry(["created_at": $0.text("last_read_at")]).date }.filter { $0 >= date }
+        guard let last = seen.max() else { return "Sent" }
+        let label = thread.flag("group") ? "Seen by " + String(seen.count) : "Seen"
+        return label + " · " + last.formatted(date: .omitted, time: .shortened)
+    }
+
+    func prepare(_ operation: @escaping () async throws -> ChatFile) {
+        guard !preparing, !sending else { return }
+        preparing = true
+        vault.perform {
+            defer { preparing = false; photo = nil }
+            attachment = try await operation()
+        }
+    }
+
+    func signal(_ active: Bool) {
+        guard vault.authenticated, !active || (phase == .active && !vault.locked) else { return }
+        if active && Date().timeIntervalSince(lastSignal) < 2 { return }
+        if !active && lastSignal == .distantPast { return }
+        lastSignal = active ? Date() : .distantPast
+        Task { _ = try? await vault.call("conversations/"+thread.id+"/typing", "POST", ["active":active]) }
+    }
+
+    @MainActor func acknowledge() async {
+        guard atBottom, phase == .active, !vault.locked, !Task.isCancelled,
+              let last = items.last, lastReadID != last.id else { return }
+        if (try? await vault.call("conversations/"+thread.id+"/read")) != nil { lastReadID = last.id }
+    }
+
     @MainActor func refresh() async {
         generation += 1
         let version = generation
@@ -164,30 +255,38 @@ struct Conversation: View {
             if loading || (changed && atBottom) { jump += 1 }
             items = updated
             error = ""
-            if changed || loading { _ = try? await vault.call("conversations/"+thread.id+"/read") }
+            await acknowledge()
+            let statuses = try? await vault.rows("conversations/"+thread.id+"/reads")
+            if generation == version && phase == .active { reads = statuses ?? [] }
         } catch {
-            if version == generation && !Task.isCancelled { self.error = error.localizedDescription }
+            if version == generation && !Task.isCancelled { self.error = error.localizedDescription; reads = [] }
         }
         if version == generation { loading = false }
     }
 
     func send() {
         let text = draft
-        guard !sending, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sending, !preparing, attachment != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         sending = true
         Task { @MainActor in
             defer { sending = false }
             do {
-                let sent = try await vault.call("conversations/"+thread.id+"/messages", "POST", ["text": text])
+                let sent: Entry
+                if let attachment {
+                    sent = try await attachment.upload("conversations/"+thread.id, caption: text, vault: vault)
+                    self.attachment = nil
+                } else {
+                    sent = try await vault.call("conversations/"+thread.id+"/messages", "POST", ["text": text])
+                }
                 generation += 1
                 if draft == text { draft = "" }
                 if !sent.id.isEmpty && !items.contains(where: { $0.id == sent.id }) {
                     items.append(Entry(["id": sent.id, "author": vault.account.id, "detail": text,
-                                        "created_at": sent.text("created_at")]))
+                                        "created_at": sent.text("created_at"), "restricted": !sent.text("attachment_url").isEmpty]))
                 }
                 jump += 1
                 await refresh()
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.localizedDescription; reads = [] }
         }
     }
 }
@@ -196,13 +295,16 @@ private struct ChatBubble: View {
     @EnvironmentObject var vault: Vault
     let item: Entry
     let endsGroup: Bool
+    let group: Bool
+    let receipt: String
     var mine: Bool { item.text("author") == vault.account.id }
     var body: some View {
         HStack {
             if mine { Spacer(minLength: 46) }
             VStack(alignment: mine ? .trailing : .leading, spacing: 5) {
                 VStack(alignment: .leading, spacing: 4) {
-                    if item.flag("restricted") { Label("Attachment unavailable", systemImage: "paperclip").font(.caption) }
+                    if group && !mine { Text(item.title).font(.caption.bold()).foregroundStyle(KV.accent) }
+                    if item.flag("restricted") { ChatAttachment(item: item) }
                     if !item.detail.isEmpty { Text(item.detail).font(.body) }
                 }.foregroundStyle(.white).padding(.horizontal, 15).padding(.vertical, 11)
                     .background {
@@ -215,7 +317,9 @@ private struct ChatBubble: View {
                         Button("Copy") { UIPasteboard.general.string = item.detail }
                         if !mine { ReportLink(kind: "message", target: item.id, author: item.text("author")) }
                     }
-                if endsGroup, let date = item.date {
+                if !receipt.isEmpty {
+                    Text(receipt).font(.caption2).foregroundStyle(KV.accent).padding(.horizontal, 7)
+                } else if endsGroup, let date = item.date {
                     Text(date, style: .time).font(.caption2).foregroundStyle(KV.secondary).padding(.horizontal, 7)
                 }
             }
