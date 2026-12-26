@@ -52,6 +52,22 @@ class SharedAlbumTests(unittest.TestCase):
         with self.assertRaises(icloud.AlbumError):
             icloud.parse_link(link.replace("photos.icloud.com", "photos.icloud.com.example.org"))
 
+    def test_entire_album_streams_unique_items_and_preserves_refresh_pages(self):
+        link = "https://photos.icloud.com/shared/album/0Synthetic_public-link"
+        next_page = {"cursor": "next", "offset": 1}
+        first = {"file_id": "one", "name": "Photo 1"}
+        second = {"file_id": "two", "name": "Photo 2"}
+        with patch.object(icloud, "list_album", side_effect=[
+            {"source_title": "Album", "items": [first], "next_page": next_page},
+            {"source_title": "Album", "items": [first, second], "next_page": None},
+        ]) as lookup:
+            batches = list(icloud.iter_album_batches(link, lambda: False))
+        self.assertEqual(batches, [("Album", {}, [first]), ("Album", next_page, [second])])
+        lookup.assert_called_with(link, page=next_page, include_assets=True)
+        with patch.object(icloud, "list_album") as lookup:
+            self.assertEqual(list(icloud.iter_album_batches(link, lambda: True)), [])
+            lookup.assert_not_called()
+
     def test_preview_returns_thumbnails_without_download_urls(self):
         with patch.object(icloud, "_apple_json", side_effect=[("host", MANIFEST), ("host", ASSETS)]):
             result = icloud.list_album(LINK)

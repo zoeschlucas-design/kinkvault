@@ -148,6 +148,7 @@ def _enumerate_cloudkit_album(client, token, selected, page_state):
             "desiredKeys": ["resVidMedRes", "resVidSmallRes", "resOriginalRes", "videoFrameRate",
                             "resJPEGMedRes", "resJPEGThumbRes"]}
     wanted = set(selected) if selected is not None else None
+    include_assets = wanted is not None or bool((page_state or {}).get("include_assets"))
     marker = page_state.get("cursor") if page_state is not None else None
     offset = page_state.get("offset", 0) if page_state is not None else 0
     if marker:
@@ -177,7 +178,7 @@ def _enumerate_cloudkit_album(client, token, selected, page_state):
                 label = "Video" if video else "Photo"
                 item = {"file_id": file_id, "name": f"{label} {offset + len(seen)}",
                         "media_type": "video" if video else "image", "size": size}
-                if wanted is not None:
+                if include_assets:
                     item.update(asset_url=asset, cloudkit=True)
                 elif len(items) < 50:
                     item["thumbnail"] = _cloudkit_resource(fields, "resJPEGThumbRes", "resJPEGMedRes")[0]
@@ -264,8 +265,10 @@ def _enumerate_album(client, link, selected=None, page_state=None):
     return str(title or "iCloud Shared Album")[:200], output
 
 
-def list_album(link, selected=None, page=None):
+def list_album(link, selected=None, page=None, *, include_assets=False):
     page_state = dict(page) if page is not None else None
+    if include_assets and page_state is not None:
+        page_state["include_assets"] = True
     try:
         with requests.Session() as client:
             title, media = _enumerate_album(client, link, selected, page_state)
@@ -276,6 +279,33 @@ def list_album(link, selected=None, page=None):
     return {"status": "ok", "source_title": title, "next_page": (page_state or {}).get("next"), "items": [
         {key: value for key, value in item.items() if key not in {"variants", "poster"}} for item in media
     ]}
+
+
+def iter_album_batches(link, cancelled):
+    """Yield each unique page with the cursor needed to refresh expired URLs."""
+    modern = parse_link(link)[1] == CLOUDKIT_HOST
+    page = {}
+    seen = set()
+    for _ in range(200):
+        if cancelled():
+            return
+        album = list_album(link, page=page, include_assets=modern)
+        if cancelled():
+            return
+        preview_next = album.get("next_page")
+        ids = [item["file_id"] for item in album["items"] if item["file_id"] not in seen]
+        if ids:
+            if not modern:
+                album = list_album(link, ids, page=page)
+            batch = [item for item in album["items"] if item["file_id"] not in seen]
+            batch = batch[:MAX_ITEMS - len(seen)]
+            seen.update(item["file_id"] for item in batch)
+            yield album["source_title"], page, batch
+        next_page = preview_next
+        if not next_page or next_page == page or len(seen) >= MAX_ITEMS:
+            return
+        page = next_page
+
 
 
 def download_file(item, tmpdir, progress=None, *, album_link=None, page=None):

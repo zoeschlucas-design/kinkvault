@@ -349,16 +349,17 @@ export default function ImportUrl() {
   const allSelected = items.length > 0 && selected.size === items.length;
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.key)));
 
-  const doImport = async () => {
+  const doImport = async (entireAlbum = false) => {
     const chosen = items.filter((i) => selected.has(i.key)).map((i) => i.raw);
-    if (chosen.length === 0) return toast.error("Select at least one item");
-    if (chosen.length > 50 && !window.confirm(`Import all ${chosen.length} items? Large batches download in the background and can take a while.`)) return;
+    if (!entireAlbum && chosen.length === 0) return toast.error("Select at least one item");
+    if (entireAlbum && !window.confirm("Import up to 5,000 photos and videos from this album in one background job?")) return;
+    if (!entireAlbum && chosen.length > 50 && !window.confirm(`Import all ${chosen.length} items? Large batches download in the background and can take a while.`)) return;
     setImporting(true);
     try {
       let data;
       if (mode === "icloud") {
         ({ data } = await api.post("/icloud/import", {
-          url: icloudUrl, ...icloudPage, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
+          url: icloudUrl, ...icloudPage, entire_album: entireAlbum, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
         }));
       } else if (mode === "social") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, private: privateImport }));
@@ -369,7 +370,7 @@ export default function ImportUrl() {
       } else {
         ({ data } = await api.post("/drive/import", { items: chosen, tags, private: privateImport }));
       }
-      toast.success(`Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
+      toast.success(entireAlbum ? "Album import started. You can leave this page." : `Importing ${data.queued} item${data.queued === 1 ? "" : "s"} — ${privateImport ? "saved as private drafts for review." : "they'll appear shortly with auto-tags."}`);
       if (data.job_id) {
         // keep the user here to watch live progress
         setJob(null);
@@ -424,7 +425,7 @@ export default function ImportUrl() {
           <p>For media that requires sign-in, sign in on the platform and use its download or export option if available. Then <Link className="text-[var(--kv-link)] underline" to="/upload">upload the files</Link>.</p>
         </div>
       ) : mode === "icloud" ? (
-        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">In Apple Photos, open a Shared Album and turn on <strong>Public Website</strong>. Paste the shared link here to select photos and videos. Browse up to 5,000 items and import your selections one page at a time.</p>
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">In Apple Photos, open a Shared Album and turn on <strong>Public Website</strong>. Paste the shared link here to select photos and videos. Browse and select media, or import the entire album in one background job (up to 5,000 items).</p>
       ) : mode === "url" ? (
         <>
           <p className="text-[#A1A1AA] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#FFFFFF]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
@@ -550,11 +551,12 @@ export default function ImportUrl() {
               <span className="font-heading uppercase tracking-widest text-xs text-white">
                 {job.status === "completed" ? "Import finished"
                   : job.status === "cancelled" ? "Import stopped"
+                  : job.status === "failed" ? "Import failed"
                   : job.status === "cancelling" ? "Stopping…"
                   : "Importing…"}
               </span>
               <span className="font-mono text-[11px] text-[#A1A1AA]" data-testid="import-progress-count">
-                {job.done + job.failed} / {job.total} done{job.failed ? ` · ${job.failed} failed` : ""}
+                {job.entire_album && job.total === 0 && job.status === "running" ? "Reading album…" : job.entire_album ? `${job.done} imported` : `${job.done + job.failed} / ${job.total} done`}{job.failed ? ` · ${job.failed} failed` : ""}
               </span>
             </div>
             <div className="flex items-center gap-3 shrink-0">
@@ -567,11 +569,12 @@ export default function ImportUrl() {
               <button onClick={() => { setJob(null); setJobId(null); }} data-testid="import-progress-dismiss" className="text-[#52525B] hover:text-white transition-colors font-mono text-[10px] uppercase tracking-wider">Dismiss</button>
             </div>
           </div>
-          <div className="px-4 pt-3">
+          {!job.entire_album && <div className="px-4 pt-3">
             <div className="h-1.5 bg-[#1C1C1F] rounded-full overflow-hidden">
               <div className="h-full bg-[#0066FF] transition-all duration-500" style={{ width: `${job.total ? Math.round(((job.done + job.failed) / job.total) * 100) : 0}%` }} />
             </div>
-          </div>
+          </div>}
+          {job.error && job.status === "failed" && <p role="alert" className="px-4 pt-3 text-sm text-[#e57373]">{job.error}</p>}
           <div className="max-h-64 overflow-y-auto p-3 space-y-1" data-testid="import-progress-list">
             {job.items.map((it, i) => (
               <div key={i} className="flex items-center gap-2 text-xs" data-testid={`import-progress-item-${i}`}>
@@ -644,7 +647,14 @@ export default function ImportUrl() {
             <button type="button" data-testid="import-url-private-toggle" onClick={() => setPrivateImport((p) => !p)} aria-pressed={privateImport} title={privateImport ? "Imports are saved as private drafts you review before publishing" : "Imports go live publicly right away"} className={`flex items-center gap-1.5 font-heading uppercase tracking-widest text-[11px] border px-3 py-2 transition-colors ${privateImport ? "border-[#0066FF] text-[#0066FF] bg-[#0A2540]" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white hover:border-[#2A2A2E]"}`}>
               {privateImport ? <EyeOff size={13} /> : <Eye size={13} />} {privateImport ? "Private drafts" : "Public"}
             </button>
-            <button data-testid="import-url-import-btn" onClick={doImport} disabled={importing || selected.size === 0} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">
+            {mode === "icloud" && (
+              <button type="button" data-testid="icloud-import-entire-album"
+                onClick={() => doImport(true)} disabled={importing || ["running", "cancelling"].includes(job?.status)}
+                className="border border-[#0066FF] px-4 py-2.5 text-sm text-white disabled:opacity-50">
+                Import entire album
+              </button>
+            )}
+            <button data-testid="import-url-import-btn" onClick={() => doImport()} disabled={importing || selected.size === 0} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">
               {importing ? <Loader2 className="animate-spin" size={15} /> : <Download size={15} />} Import {selected.size > 0 ? selected.size : ""}
             </button>
           </div>
