@@ -20,7 +20,7 @@ CLOUDKIT_PARTITION = re.compile(r"https://p[0-9]{1,4}-ckdatabasews\.icloud\.com(
 CLOUDKIT_LINK = re.compile(r"/shared/album/([A-Za-z0-9_-]{10,128})/?")
 MIME_EXT = {
     "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
-    "image/heic": "heic", "image/heif": "heif", "image/webp": "webp",
+    "image/heic": "heic", "image/heif": "heif", "image/webp": "webp", "image/avif": "avif",
     "video/mp4": "mp4", "video/quicktime": "mov",
 }
 
@@ -281,7 +281,7 @@ def list_album(link, selected=None, page=None, *, include_assets=False):
     ]}
 
 
-def iter_album_batches(link, cancelled):
+def iter_album_batches(link, cancelled, media_type=None):
     """Yield each unique page with the cursor needed to refresh expired URLs."""
     modern = parse_link(link)[1] == CLOUDKIT_HOST
     page = {}
@@ -300,7 +300,9 @@ def iter_album_batches(link, cancelled):
             batch = [item for item in album["items"] if item["file_id"] not in seen]
             batch = batch[:MAX_ITEMS - len(seen)]
             seen.update(item["file_id"] for item in batch)
-            yield album["source_title"], page, batch
+            matching = [item for item in batch if media_type is None or item["media_type"] == media_type]
+            if matching:
+                yield album["source_title"], page, matching
         next_page = preview_next
         if not next_page or next_page == page or len(seen) >= MAX_ITEMS:
             return
@@ -326,6 +328,33 @@ class ExpiredAsset(Exception):
     pass
 
 
+def _cloudkit_content_type(header):
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "image/webp"
+    if header[4:8] != b"ftyp":
+        return ""
+    size = int.from_bytes(header[:4], "big")
+    brands = {header[8:12]} | {header[i:i+4] for i in range(16, min(size, len(header), 128), 4)}
+    if brands & {b"avif", b"avis"}:
+        return "image/avif"
+    if brands & {b"heic", b"heix", b"hevc", b"hevx"}:
+        return "image/heic"
+    if brands & {b"mif1", b"msf1"}:
+        return "image/heif"
+    if b"qt  " in brands:
+        return "video/quicktime"
+    if brands & {b"isom", b"iso2", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash"}:
+        return "video/mp4"
+    return ""
+
+
+
 def _download_file(item, tmpdir, progress):
     try:
         url = urlsplit(item["asset_url"])
@@ -339,10 +368,7 @@ def _download_file(item, tmpdir, progress):
             first_chunk = b""
             if response.status_code == 200 and item.get("cloudkit") and content_type == "application/octet-stream":
                 first_chunk = next(chunks, b"")
-                if first_chunk.startswith(b"\xff\xd8\xff"):
-                    content_type = "image/jpeg"
-                elif first_chunk[4:8] == b"ftyp":
-                    content_type = "video/quicktime" if first_chunk[8:12] == b"qt  " else "video/mp4"
+                content_type = _cloudkit_content_type(first_chunk)
             ext = MIME_EXT.get(content_type)
             if response.status_code != 200 or not ext or not content_type.startswith(item["media_type"] + "/"):
                 raise AlbumError("Apple did not return a supported media file.")

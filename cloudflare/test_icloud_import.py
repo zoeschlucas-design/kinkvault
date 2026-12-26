@@ -68,6 +68,24 @@ class SharedAlbumTests(unittest.TestCase):
             self.assertEqual(list(icloud.iter_album_batches(link, lambda: True)), [])
             lookup.assert_not_called()
 
+    def test_cloudkit_binary_photo_formats(self):
+        self.assertEqual(icloud._cloudkit_content_type(b"\x89PNG\r\n\x1a\n"), "image/png")
+        self.assertEqual(icloud._cloudkit_content_type(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00heicmif1"), "image/heic")
+        self.assertEqual(icloud._cloudkit_content_type(b"RIFF\x00\x00\x00\x00WEBP"), "image/webp")
+        self.assertEqual(icloud._cloudkit_content_type(b"unknown"), "")
+
+    def test_entire_album_photos_filter_skips_video_only_pages(self):
+        photo = {"file_id": "photo", "media_type": "image"}
+        video = {"file_id": "video", "media_type": "video"}
+        next_page = {"offset": 1, "cursor": "next"}
+        with patch.object(icloud, "list_album", side_effect=[
+            {"source_title": "Album", "items": [video], "next_page": next_page},
+            {"source_title": "Album", "items": [photo, video], "next_page": None},
+        ]):
+            batches = list(icloud.iter_album_batches(
+                "https://photos.icloud.com/shared/album/0Synthetic_public-link", lambda: False, "image"))
+        self.assertEqual(batches, [("Album", next_page, [photo])])
+
     def test_preview_returns_thumbnails_without_download_urls(self):
         with patch.object(icloud, "_apple_json", side_effect=[("host", MANIFEST), ("host", ASSETS)]):
             result = icloud.list_album(LINK)

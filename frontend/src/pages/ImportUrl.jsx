@@ -349,17 +349,17 @@ export default function ImportUrl() {
   const allSelected = items.length > 0 && selected.size === items.length;
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.key)));
 
-  const doImport = async (entireAlbum = false) => {
+  const doImport = async (entireAlbum = false, photosOnly = false) => {
     const chosen = items.filter((i) => selected.has(i.key)).map((i) => i.raw);
     if (!entireAlbum && chosen.length === 0) return toast.error("Select at least one item");
-    if (entireAlbum && !window.confirm("Import up to 5,000 photos and videos from this album in one background job?")) return;
+    if (entireAlbum && !window.confirm(`Import up to 5,000 ${photosOnly ? "photos" : "photos and videos"} from this album in one background job?`)) return;
     if (!entireAlbum && chosen.length > 50 && !window.confirm(`Import all ${chosen.length} items? Large batches download in the background and can take a while.`)) return;
     setImporting(true);
     try {
       let data;
       if (mode === "icloud") {
         ({ data } = await api.post("/icloud/import", {
-          url: icloudUrl, ...icloudPage, entire_album: entireAlbum, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
+          url: icloudUrl, ...icloudPage, entire_album: entireAlbum, album_media_type: photosOnly ? "image" : "all", ids: chosen.map((item) => item.file_id), tags, private: privateImport,
         }));
       } else if (mode === "social") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, private: privateImport }));
@@ -652,6 +652,13 @@ export default function ImportUrl() {
                 onClick={() => doImport(true)} disabled={importing || ["running", "cancelling"].includes(job?.status)}
                 className="border border-[#0066FF] px-4 py-2.5 text-sm text-white disabled:opacity-50">
                 Import entire album
+              </button>
+            )}
+            {mode === "icloud" && (
+              <button type="button" data-testid="icloud-import-album-photos"
+                onClick={() => doImport(true, true)} disabled={importing || ["running", "cancelling"].includes(job?.status)}
+                className="border border-[#1C1C1F] px-4 py-2.5 text-sm text-white disabled:opacity-50">
+                Import album photos only
               </button>
             )}
             <button data-testid="import-url-import-btn" onClick={() => doImport()} disabled={importing || selected.size === 0} className="bg-[#0066FF] text-white font-heading uppercase tracking-widest text-xs px-5 py-2.5 hover:bg-[#0055CC] transition-colors disabled:opacity-50 flex items-center gap-2">

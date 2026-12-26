@@ -8,7 +8,9 @@
 
 - Added support for Apple’s newer public `photos.icloud.com/shared/album/` links using anonymous CloudKit lookup and signed asset URLs. Legacy links keep their existing path. The album browser supports up to 5,000 entries with on-demand pagination and per-page import jobs. Apple can repeat entries across pages, so the browser deduplicates against earlier pages in the current scan. Verified anonymous pagination and JPEG and MP4 downloads against a real public album. All 14 importer tests and generated backend compilation passed. Commit `1f5ab8a` deployed in workflow `52015062514`. Production health checks passed and the live bundle includes the 5,000-item page controls. A full album import into the archive remains unverified.
 
-- Added a one-click whole-album import for up to 5,000 photos and videos. A single background job reads and deduplicates Apple pages, reports progress and honours cancellation. Per-page selection remains available. Tests cover cross-page duplicates, cancellation and URL refresh context. Production rollout pending.
+- Added a one-click whole-album import for up to 5,000 photos and videos. A single background job reads and deduplicates Apple pages, reports progress and honours cancellation. Per-page selection remains available. All 15 importer tests passed. Verified two automatic, distinct batches against a public album. Commit `07c25ca` deployed in workflow `52016715927`. Production health checks passed and the live bundle includes the whole-album button. A full archive import remains unverified.
+
+- Fixed generic binary iCloud downloads by recognizing PNG and other supported photo signatures. Added a photos-only whole-album job so users can recover missed photos after importing videos. Production rollout pending.
 
 ## Shared chat and native Messages
 

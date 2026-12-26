@@ -19,6 +19,7 @@ class ICloudAlbumRequest(BaseModel):
 class ICloudImportRequest(ICloudAlbumRequest):
     ids: List[str] = []
     entire_album: bool = False
+    album_media_type: str = "all"
     tags: str = ""
     private: bool = True
 
@@ -33,7 +34,7 @@ async def icloud_preview(req: ICloudAlbumRequest, response: StarletteResponse,
         raise HTTPException(status_code=400, detail=str(error)) from None
 
 
-def _icloud_album_job(link, tags, user_id, username, private, job_id):
+def _icloud_album_job(link, tags, user_id, username, private, job_id, media_type):
     collection = sync_db().import_jobs
     job_oid = ObjectId(job_id)
 
@@ -42,7 +43,7 @@ def _icloud_album_job(link, tags, user_id, username, private, job_id):
         return not job or bool(job.get("cancel_requested"))
 
     def pages():
-        for title, page, batch in icloud_shared.iter_album_batches(link, cancelled):
+        for title, page, batch in icloud_shared.iter_album_batches(link, cancelled, media_type):
             if not batch:
                 continue
             result = collection.update_one(
@@ -84,6 +85,8 @@ def _icloud_job_item(item):
 @api_router.post("/icloud/import")
 async def icloud_import(req: ICloudImportRequest, background_tasks: BackgroundTasks,
                         user: dict = Depends(get_current_user)):
+    if req.album_media_type not in ("all", "image"):
+        raise HTTPException(status_code=400, detail="Invalid iCloud album media type.")
     if not req.entire_album and not 1 <= len(req.ids) <= icloud_shared.PAGE_SIZE:
         raise HTTPException(status_code=400, detail=f"Select up to {icloud_shared.PAGE_SIZE} files on this page.")
     try:
@@ -108,7 +111,8 @@ async def icloud_import(req: ICloudImportRequest, background_tasks: BackgroundTa
     job_id = str(result.inserted_id)
     if req.entire_album:
         background_tasks.add_task(_icloud_album_job, req.url, req.tags[:2000], str(user["_id"]),
-                                  user["username"], req.private, job_id)
+                                  user["username"], req.private, job_id,
+                                  "image" if req.album_media_type == "image" else None)
         return {"ok": True, "entire_album": True, "job_id": job_id}
     background_tasks.add_task(_drive_import_job, items, req.tags[:2000], str(user["_id"]),
                               user["username"], req.private, job_id,
