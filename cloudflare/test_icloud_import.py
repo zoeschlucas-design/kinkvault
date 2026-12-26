@@ -1,0 +1,67 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from backend import icloud_shared as icloud
+
+
+LINK = "https://www.icloud.com/sharedalbum/#B1Aexample"
+MANIFEST = {"streamName": "Sample album", "photos": [
+    {"photoGuid": "photo-1", "derivatives": {"small": {"checksum": "small", "width": 200},
+                                            "large": {"checksum": "large", "width": 1600, "height": 900}}},
+    {"photoGuid": "video-1", "mediaAssetType": "video", "derivatives": {
+        "PosterFrame": {"checksum": "poster"}, "720p": {"checksum": "video", "width": 1280, "height": 720},
+    }},
+]}
+ASSETS = {"items": {key: {"url_location": "apple", "url_path": "/" + key}
+                    for key in ("small", "large", "poster", "video")},
+          "locations": {"apple": {"hosts": ["example.invalid", "cvws.icloud-content.com"]}}}
+
+
+class SharedAlbumTests(unittest.TestCase):
+    def test_apple_public_link_and_partition(self):
+        self.assertEqual(icloud.parse_link(LINK + ";photo-1"),
+                         ("B1Aexample", "p72-sharedstreams.icloud.com"))
+        for url in ("http://www.icloud.com/sharedalbum/#B1Aexample",
+                    "https://www.icloud.com.evil.test/sharedalbum/#B1Aexample",
+                    "https://www.icloud.com/photos/#B1Aexample",
+                    "https://www.icloud.com/sharedalbum/#B1A..%2Fexample"):
+            with self.subTest(url=url), self.assertRaises(icloud.AlbumError):
+                icloud.parse_link(url)
+
+    def test_preview_returns_thumbnails_without_download_urls(self):
+        with patch.object(icloud, "_apple_json", side_effect=[("host", MANIFEST), ("host", ASSETS)]):
+            result = icloud.list_album(LINK)
+        self.assertEqual(result["source_title"], "Sample album")
+        self.assertEqual([item["thumbnail"].rsplit("/", 1)[1] for item in result["items"]], ["small", "poster"])
+        self.assertTrue(all("asset_url" not in item for item in result["items"]))
+
+    def test_import_resolves_only_selected_video_and_uses_video_derivative(self):
+        with patch.object(icloud, "_apple_json", side_effect=[("host", MANIFEST), ("host", ASSETS)]) as apple:
+            result = icloud.list_album(LINK, ["video-1"])
+        self.assertEqual(apple.call_args.args[-1],
+                         {"photoGuids": ["video-1"], "derivatives": {"video-1": ["video"]}})
+        self.assertEqual(result["items"][0]["asset_url"], "https://cvws.icloud-content.com/video")
+        with patch.object(icloud, "_apple_json", return_value=("host", MANIFEST)), self.assertRaises(icloud.AlbumError):
+            icloud.list_album(LINK, ["gone"])
+
+    def test_reject_non_apple_asset_and_refresh_expired_url(self):
+        with tempfile.TemporaryDirectory() as tmpdir, self.assertRaises(icloud.AlbumError):
+            icloud.download_file({"asset_url": "https://icloud-content.com.evil.test/sample"}, tmpdir)
+        item = {"asset_url": "https://cvws.icloud-content.com/video", "media_type": "video",
+                "file_id": "video-1", "name": "Sample"}
+        fresh = {**item, "asset_url": "https://cvws.icloud-content.com/new"}
+        expired = Mock(status_code=403)
+        valid = Mock(status_code=200, headers={"Content-Type": "video/mp4", "Content-Length": "4"})
+        valid.iter_content.return_value = [b"data"]
+        from contextlib import nullcontext
+
+        with (tempfile.TemporaryDirectory() as tmpdir,
+              patch.object(icloud.requests, "get", side_effect=[nullcontext(expired), nullcontext(valid)]) as get,
+              patch.object(icloud, "list_album", return_value={"items": [fresh]}) as lookup):
+            result = icloud.download_file(item, tmpdir, album_link=LINK)
+            self.assertEqual(Path(result["path"]).read_bytes(), b"data")
+        lookup.assert_called_once_with(LINK, ["video-1"])
+        self.assertEqual(get.call_args.args[0], fresh["asset_url"])
+        self.assertFalse(get.call_args.kwargs["allow_redirects"])

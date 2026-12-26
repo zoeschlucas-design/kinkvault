@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## iCloud Shared Album imports
+
+- Added an iCloud tab to Import Media for public Apple Shared Album website links. It previews up to 500 items with thumbnails for the first 50, then imports selected photos and videos through the existing background job. Private drafts are the default. Apple ID credentials are unnecessary.
+- Only Apple album and media hosts are accepted. The server resolves signed media URLs from Apple, refreshes an expired URL once, and leaves the shared link and signed download URLs out of database records. Files are limited to 1 GiB each.
+- Changed `backend/icloud_shared.py`, `cloudflare/icloud_import.py`, `cloudflare_build.py`, `frontend/src/pages/ImportUrl.jsx`, and `cloudflare/test_icloud_import.py`. Generated backend and JSX checks passed, and 13 importer tests passed. Live import with a user-provided album and deployment remain pending.
+
 ## Shared chat and native Messages
 
 Builds on bfb58c4. Web chat remains for browsers. KinkVaultNative/1 hands chat routes to SwiftUI. Presence uses a six-second typing timestamp on conv_reads, with activity and incognito checks for typing and read receipts. Private media is queued on demand when messages are retrieved by iPhone. The authenticated attachment route rechecks membership, block status and clearance. PDF, TXT and ZIP are download-only and are not malware-scanned. The native attachment limit is 25 MiB. Generated integration, Vite build, iPhone adapter tests and synthetic browser checks for inbox and direct handoff passed. TestFlight device verification pending.

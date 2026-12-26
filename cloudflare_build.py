@@ -1788,6 +1788,9 @@ exec npx wrangler deploy --keep-vars --message "$message"
         from cloudflare.kink_history import install as install_kink_history
 
         install_kink_history(ROOT, OUT, replace_once)
+        from cloudflare.icloud_import import install as install_icloud_import
+
+        install_icloud_import(ROOT, OUT, replace_once)
         perf_routes(OUT)
         from cloudflare.mobile_install import install as install_mobile
         install_mobile(ROOT, OUT)

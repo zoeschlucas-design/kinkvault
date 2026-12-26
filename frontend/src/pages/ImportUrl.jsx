@@ -124,9 +124,10 @@ export default function ImportUrl() {
   const nav = useNavigate();
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const [mode, setMode] = useState(["drive", "social"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "url"); // "url" | "drive" | "page"
+  const [mode, setMode] = useState(["drive", "social", "icloud"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "url"); // "url" | "drive" | "page"
   const [url, setUrl] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
+  const [icloudUrl, setIcloudUrl] = useState("");
   const [showConnect, setShowConnect] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
@@ -194,7 +195,7 @@ export default function ImportUrl() {
   };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
-  const switchMode = (m) => { setMode(m); setCookies(""); setShowConnect(false); reset(); setHtmlFiles([]); setCrawl(null); };
+  const switchMode = (m) => { setMode(m); if (m === "icloud") setPrivateImport(true); setCookies(""); setShowConnect(false); reset(); setHtmlFiles([]); setCrawl(null); };
 
   // poll the active deep-crawl, streaming discovered media into the grid
   useEffect(() => {
@@ -265,8 +266,13 @@ export default function ImportUrl() {
         if (data.status !== "ok") { toast.error(data.reason || "No media found on this page"); return; }
         norm = data.items.map((it, i) => ({ key: `p${i}`, title: it.name || "media", thumb: it.thumb, type: it.type, dur: null, sub: null, raw: it }));
       } else {
-        if (!driveUrl.trim()) { toast.error("Paste a Google Drive folder link"); return; }
-        const { data } = await api.post("/drive/preview", { url: driveUrl });
+        const sourceUrl = mode === "icloud" ? icloudUrl : driveUrl;
+        if (!sourceUrl.trim()) {
+          toast.error(mode === "icloud" ? "Paste a public iCloud Shared Album link" : "Paste a Google Drive folder link");
+          return;
+        }
+        const endpoint = mode === "icloud" ? "/icloud/preview" : "/drive/preview";
+        const { data } = await api.post(endpoint, { url: sourceUrl });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
         norm = data.items.map((it) => ({ key: it.file_id, title: it.name || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: null, sub: fmtSize(it.size), raw: it }));
       }
@@ -338,7 +344,11 @@ export default function ImportUrl() {
     setImporting(true);
     try {
       let data;
-      if (mode === "social") {
+      if (mode === "icloud") {
+        ({ data } = await api.post("/icloud/import", {
+          url: icloudUrl, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
+        }));
+      } else if (mode === "social") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, private: privateImport }));
       } else if (mode === "url" || mode === "html") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, cookies: cookies || null, private: privateImport, username: siteUser || null, password: sitePass || null }));
@@ -378,6 +388,11 @@ export default function ImportUrl() {
         <button data-testid="import-mode-url" disabled={scanning || importing} onClick={() => switchMode("url")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "url" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <Link2 size={14} /> From URL
         </button>
+        <button type="button" data-testid="import-mode-icloud" disabled={scanning || importing}
+          aria-pressed={mode === "icloud"} onClick={() => switchMode("icloud")}
+          className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "icloud" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
+          <ImageIcon size={14} /> iCloud Shared Album
+        </button>
         <button data-testid="import-mode-drive" disabled={scanning || importing} onClick={() => switchMode("drive")} className={`flex items-center gap-2 px-4 py-2.5 font-heading uppercase tracking-widest text-xs border transition-colors ${mode === "drive" ? "bg-white text-black border-white" : "border-[#1C1C1F] text-[#A1A1AA] hover:text-white"}`}>
           <HardDrive size={14} /> Google Drive folder
         </button>
@@ -396,6 +411,8 @@ export default function ImportUrl() {
           <p>{SOCIAL_PLATFORMS.map(([name]) => name).join(" · ")}</p>
           <p>For media that requires sign-in, sign in on the platform and use its download or export option if available. Then <Link className="text-[var(--kv-link)] underline" to="/upload">upload the files</Link>.</p>
         </div>
+      ) : mode === "icloud" ? (
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">In Apple Photos, open a Shared Album and turn on <strong>Public Website</strong>. Paste the shared link here to select photos and videos. KinkVault can show the first 500 items and imports the copies Apple shares.</p>
       ) : mode === "url" ? (
         <>
           <p className="text-[#A1A1AA] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#FFFFFF]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
@@ -433,7 +450,13 @@ export default function ImportUrl() {
       ) : (
       <form onSubmit={scan} className="space-y-3 mb-6">
         <div className="flex gap-2">
-          {mode === "drive" ? (
+          {mode === "icloud" ? (
+            <input type="url" aria-label="iCloud Shared Album link" data-testid="import-icloud-input"
+              value={icloudUrl} disabled={scanning || importing}
+              onChange={(event) => { setIcloudUrl(event.target.value); reset(); }}
+              placeholder="https://www.icloud.com/sharedalbum/#…"
+              className="min-w-0 flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] rounded-xl text-base" />
+            ) : mode === "drive" ? (
             <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
           ) : (
             <input data-testid="import-url-input" value={url} disabled={scanning || importing} onChange={(e) => { setUrl(e.target.value); if (mode === "social") { setCookies(""); reset(); } }} placeholder={mode === "page" ? "https://…  (any web page to scan)" : "https://…  (a video, channel, playlist)"} className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
@@ -641,7 +664,7 @@ export default function ImportUrl() {
       {!scanning && items.length === 0 && mode !== "html" && (
         <div className="border border-dashed border-[#1C1C1F] py-20 text-center" data-testid="import-url-empty">
           {mode === "url" ? <Link2 className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : mode === "page" ? <Globe className="text-[#1C1C1F] mx-auto mb-3" size={40} /> : <HardDrive className="text-[#1C1C1F] mx-auto mb-3" size={40} />}
-          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{(mode === "url" || mode === "social") ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : "Paste a public Drive folder link above"}</p>
+          <p className="text-[#52525B] font-mono text-xs uppercase tracking-widest">{(mode === "url" || mode === "social") ? "Paste a URL above to see its media here" : mode === "page" ? "Paste a web page URL above to scan it for media" : mode === "icloud" ? "Paste a public iCloud Shared Album link above" : "Paste a public Drive folder link above"}</p>
         </div>
       )}
     </div>
