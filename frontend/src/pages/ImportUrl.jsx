@@ -128,6 +128,10 @@ export default function ImportUrl() {
   const [url, setUrl] = useState("");
   const [driveUrl, setDriveUrl] = useState("");
   const [icloudUrl, setIcloudUrl] = useState("");
+  const [icloudPage, setIcloudPage] = useState({});
+  const [icloudPageIds, setIcloudPageIds] = useState([]);
+  const [icloudNextPage, setIcloudNextPage] = useState(null);
+  const [icloudPreviousPages, setIcloudPreviousPages] = useState([]);
   const [showConnect, setShowConnect] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
@@ -195,7 +199,7 @@ export default function ImportUrl() {
   };
 
   const reset = () => { setItems([]); setSelected(new Set()); };
-  const switchMode = (m) => { setMode(m); if (m === "icloud") setPrivateImport(true); setCookies(""); setShowConnect(false); reset(); setHtmlFiles([]); setCrawl(null); };
+  const switchMode = (m) => { setMode(m); setIcloudNextPage(null); setIcloudPreviousPages([]); if (m === "icloud") setPrivateImport(true); setCookies(""); setShowConnect(false); reset(); setHtmlFiles([]); setCrawl(null); };
 
   // poll the active deep-crawl, streaming discovered media into the grid
   useEffect(() => {
@@ -239,10 +243,11 @@ export default function ImportUrl() {
     }
   };
 
-  const scan = async (e) => {
+  const scan = async (e, albumPage = {}, previousPages = []) => {
     e?.preventDefault();
     setScanning(true);
     reset();
+    setIcloudNextPage(null);
     try {
       let norm = [];
       let srcTitle = "", isPlaylist = false;
@@ -272,11 +277,18 @@ export default function ImportUrl() {
           return;
         }
         const endpoint = mode === "icloud" ? "/icloud/preview" : "/drive/preview";
-        const { data } = await api.post(endpoint, { url: sourceUrl });
+        const { data } = await api.post(endpoint, { url: sourceUrl, ...(mode === "icloud" ? albumPage : {}) });
         if (data.status !== "ok") { toast.error(data.reason || "Nothing found"); return; }
-        norm = data.items.map((it) => ({ key: it.file_id, title: it.name || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: null, sub: fmtSize(it.size), raw: it }));
+        if (mode === "icloud") {
+          setIcloudPage(albumPage);
+          setIcloudNextPage(data.next_page || null);
+          setIcloudPreviousPages(previousPages);
+        }
+        const earlierIds = new Set(previousPages.flatMap((page) => page.ids));
+        norm = data.items.filter((it) => !earlierIds.has(it.file_id)).map((it) => ({ key: it.file_id, title: it.name || "Untitled", thumb: it.thumbnail, type: it.media_type, dur: null, sub: fmtSize(it.size), raw: it }));
       }
       setItems(norm);
+      if (mode === "icloud") setIcloudPageIds(norm.map((item) => item.key));
       if (mode === "url") {
         // channel / playlist / model page → auto-select every video for one-tap mass import
         setSelected(new Set(norm.map((i) => i.key)));
@@ -346,7 +358,7 @@ export default function ImportUrl() {
       let data;
       if (mode === "icloud") {
         ({ data } = await api.post("/icloud/import", {
-          url: icloudUrl, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
+          url: icloudUrl, ...icloudPage, ids: chosen.map((item) => item.file_id), tags, private: privateImport,
         }));
       } else if (mode === "social") {
         ({ data } = await api.post("/scrape/import", { items: chosen, tags, private: privateImport }));
@@ -412,7 +424,7 @@ export default function ImportUrl() {
           <p>For media that requires sign-in, sign in on the platform and use its download or export option if available. Then <Link className="text-[var(--kv-link)] underline" to="/upload">upload the files</Link>.</p>
         </div>
       ) : mode === "icloud" ? (
-        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">In Apple Photos, open a Shared Album and turn on <strong>Public Website</strong>. Paste the shared link here to select photos and videos. KinkVault can show the first 500 items and imports the copies Apple shares.</p>
+        <p className="text-[#A1A1AA] text-sm mb-6 max-w-2xl">In Apple Photos, open a Shared Album and turn on <strong>Public Website</strong>. Paste the shared link here to select photos and videos. Browse up to 5,000 items and import your selections one page at a time.</p>
       ) : mode === "url" ? (
         <>
           <p className="text-[#A1A1AA] text-sm mb-3 max-w-2xl">Paste a single video, or a whole <b className="text-[#FFFFFF]">channel / model / playlist / tag page</b> — we'll list every video and auto-select them all so you can mass-import in one tap.</p>
@@ -454,7 +466,7 @@ export default function ImportUrl() {
             <input type="url" aria-label="iCloud Shared Album link" data-testid="import-icloud-input"
               value={icloudUrl} disabled={scanning || importing}
               onChange={(event) => { setIcloudUrl(event.target.value); reset(); }}
-              placeholder="https://www.icloud.com/sharedalbum/#…"
+              placeholder="Paste an iCloud Shared Album link"
               className="min-w-0 flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] rounded-xl text-base" />
             ) : mode === "drive" ? (
             <input data-testid="import-drive-input" value={driveUrl} onChange={(e) => setDriveUrl(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" className="flex-1 bg-[#141414] border border-[#1C1C1F] text-white px-4 py-3 focus:outline-none focus:border-[#0066FF] transition-colors placeholder:text-[#52525B] rounded-xl font-mono text-sm" />
@@ -659,6 +671,18 @@ export default function ImportUrl() {
             })}
           </div>
         </>
+      )}
+
+      {mode === "icloud" && !scanning && (icloudNextPage || icloudPreviousPages.length > 0) && (
+        <nav aria-label="iCloud album pages" className="flex justify-center items-center gap-4 py-4">
+          <button type="button" className="px-4 py-3 disabled:opacity-40"
+            disabled={importing || !icloudPreviousPages.length}
+            onClick={() => scan(null, icloudPreviousPages.at(-1).request, icloudPreviousPages.slice(0, -1))}>Previous page</button>
+          <span className="text-sm">Page {icloudPreviousPages.length + 1}</span>
+          <button type="button" className="px-4 py-3 disabled:opacity-40"
+            disabled={importing || !icloudNextPage}
+            onClick={() => scan(null, icloudNextPage, [...icloudPreviousPages, { request: icloudPage, ids: icloudPageIds }])}>Next page</button>
+        </nav>
       )}
 
       {!scanning && items.length === 0 && mode !== "html" && (

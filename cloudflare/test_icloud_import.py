@@ -30,6 +30,28 @@ class SharedAlbumTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(icloud.AlbumError):
                 icloud.parse_link(url)
 
+    def test_modern_album_paginates_and_keeps_signed_downloads_out_of_preview(self):
+        link = "https://photos.icloud.com/shared/album/0Synthetic_public-link"
+        resolved = {"results": [{"zoneID": {"zoneName": "example"}, "anonymousPublicAccess": {
+            "databasePartition": "https://p149-ckdatabasews.icloud.com:443", "token": "example",
+        }}]}
+        record = {"recordType": "CPLMaster", "recordName": "sample", "fields": {
+            "resVidMedRes": {"value": {"downloadURL": "https://cvws.icloud-content.com/video", "size": 12}},
+            "resJPEGThumbRes": {"value": {"downloadURL": "https://cvws.icloud-content.com/thumb"}},
+        }}
+        pages = [{"records": [], "continuationMarker": "next"}, {"records": [record]}]
+        with patch.object(icloud, "_cloudkit_json", side_effect=[resolved, *pages]) as request:
+            preview = icloud.list_album(link)["items"][0]
+            self.assertEqual(request.call_args.args[-1]["continuationMarker"], "next")
+        self.assertEqual(preview["media_type"], "video")
+        self.assertTrue(preview["thumbnail"].endswith("/thumb"))
+        self.assertNotIn("asset_url", preview)
+        with patch.object(icloud, "_cloudkit_json", side_effect=[resolved, *pages]):
+            selected = icloud.list_album(link, [preview["file_id"]])["items"][0]
+        self.assertTrue(selected["asset_url"].endswith("/video"))
+        with self.assertRaises(icloud.AlbumError):
+            icloud.parse_link(link.replace("photos.icloud.com", "photos.icloud.com.example.org"))
+
     def test_preview_returns_thumbnails_without_download_urls(self):
         with patch.object(icloud, "_apple_json", side_effect=[("host", MANIFEST), ("host", ASSETS)]):
             result = icloud.list_album(LINK)

@@ -4,7 +4,9 @@
 
 - Added an iCloud tab to Import Media for public Apple Shared Album website links. It previews up to 500 items with thumbnails for the first 50, then imports selected photos and videos through the existing background job. Private drafts are the default. Apple ID credentials are unnecessary.
 - Only Apple album and media hosts are accepted. The server resolves signed media URLs from Apple, refreshes an expired URL once, and leaves the shared link and signed download URLs out of database records. Files are limited to 1 GiB each.
-- Changed `backend/icloud_shared.py`, `cloudflare/icloud_import.py`, `cloudflare_build.py`, `frontend/src/pages/ImportUrl.jsx`, and `cloudflare/test_icloud_import.py`. Generated backend and JSX checks passed, and 13 importer tests passed. Live import with a user-provided album and deployment remain pending.
+- Changed `backend/icloud_shared.py`, `cloudflare/icloud_import.py`, `cloudflare_build.py`, `frontend/src/pages/ImportUrl.jsx`, and `cloudflare/test_icloud_import.py`. Generated backend and JSX checks passed, and 13 importer tests passed. Commit `c071c7c` deployed to production in workflow run `52012425690`. Verified the live importer bundle and the preview endpoint’s authentication requirement. A signed-in import with an album remains unverified.
+
+- Added support for Apple’s newer public `photos.icloud.com/shared/album/` links using anonymous CloudKit lookup and signed asset URLs. Legacy links keep their existing path. The album browser supports up to 5,000 entries with on-demand pagination and per-page import jobs. Apple can repeat entries across pages, so the browser deduplicates against earlier pages in the current scan. Verified anonymous pagination and a selected photo download against a real public album. Importer regression suite and generated backend compilation passed. Production verification pending.
 
 ## Shared chat and native Messages
 

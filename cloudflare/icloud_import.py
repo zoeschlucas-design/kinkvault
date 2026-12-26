@@ -7,6 +7,13 @@ import icloud_shared
 
 class ICloudAlbumRequest(BaseModel):
     url: str
+    cursor: str = ""
+    offset: int = 0
+
+    def album_page(self):
+        if not 0 <= self.offset < icloud_shared.MAX_ITEMS or len(self.cursor) > 8192:
+            raise HTTPException(status_code=400, detail="Invalid iCloud album page.")
+        return {"cursor": self.cursor, "offset": self.offset}
 
 
 class ICloudImportRequest(ICloudAlbumRequest):
@@ -20,7 +27,7 @@ async def icloud_preview(req: ICloudAlbumRequest, response: StarletteResponse,
                          user: dict = Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        return await run_in_threadpool(icloud_shared.list_album, req.url)
+        return await run_in_threadpool(icloud_shared.list_album, req.url, page=req.album_page())
     except icloud_shared.AlbumError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
 
@@ -28,10 +35,10 @@ async def icloud_preview(req: ICloudAlbumRequest, response: StarletteResponse,
 @api_router.post("/icloud/import")
 async def icloud_import(req: ICloudImportRequest, background_tasks: BackgroundTasks,
                         user: dict = Depends(get_current_user)):
-    if not 1 <= len(req.ids) <= icloud_shared.MAX_ITEMS:
-        raise HTTPException(status_code=400, detail="Select between 1 and 500 files.")
+    if not 1 <= len(req.ids) <= icloud_shared.PAGE_SIZE:
+        raise HTTPException(status_code=400, detail=f"Select up to {icloud_shared.PAGE_SIZE} files on this page.")
     try:
-        album = await run_in_threadpool(icloud_shared.list_album, req.url, req.ids)
+        album = await run_in_threadpool(icloud_shared.list_album, req.url, req.ids, page=req.album_page())
     except icloud_shared.AlbumError as error:
         raise HTTPException(status_code=400, detail=str(error)) from None
     from functools import partial
@@ -49,7 +56,7 @@ async def icloud_import(req: ICloudImportRequest, background_tasks: BackgroundTa
     job_id = str(result.inserted_id)
     background_tasks.add_task(_drive_import_job, items, req.tags[:2000], str(user["_id"]),
                               user["username"], req.private, job_id,
-                              partial(icloud_shared.download_file, album_link=req.url))
+                              partial(icloud_shared.download_file, album_link=req.url, page=req.album_page()))
     return {"ok": True, "queued": len(items), "job_id": job_id}
 
 

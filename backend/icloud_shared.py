@@ -1,4 +1,5 @@
 """Public Apple Shared Album client. Album links and signed URLs stay out of media records."""
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -8,11 +9,15 @@ from urllib.parse import unquote, urlsplit
 import requests
 
 BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-MAX_ITEMS = 500
+MAX_ITEMS = 5000
+PAGE_SIZE = 100
 MAX_FILE_BYTES = 1024 ** 3
 TOKEN = re.compile(r"[A-D][A-Za-z0-9]{7,127}")
 STREAM_HOST = re.compile(r"p[0-9]{2,4}-sharedstreams\.icloud\.com")
 ASSET_HOST = re.compile(r"(?:[a-z0-9-]+\.)+icloud-content\.com")
+CLOUDKIT_HOST = "ckdatabasews.icloud.com"
+CLOUDKIT_PARTITION = re.compile(r"https://p[0-9]{1,4}-ckdatabasews\.icloud\.com(?::443)?")
+CLOUDKIT_LINK = re.compile(r"/shared/album/([A-Za-z0-9_-]{10,128})/?")
 MIME_EXT = {
     "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
     "image/heic": "heic", "image/heif": "heif", "image/webp": "webp",
@@ -27,6 +32,9 @@ class AlbumError(ValueError):
 def parse_link(value):
     try:
         url = urlsplit(value.strip())
+        modern = CLOUDKIT_LINK.fullmatch(url.path)
+        if url.scheme == "https" and url.netloc == "photos.icloud.com" and modern:
+            return modern.group(1), CLOUDKIT_HOST
         token = unquote(url.fragment).split(";", 1)[0]
         if (url.scheme == "https" and url.netloc in ("www.icloud.com", "icloud.com")
                 and url.path.rstrip("/") in ("/sharedalbum", "/sharedstreams")
@@ -94,8 +102,106 @@ def _asset_url(response, checksum):
     return None
 
 
-def _enumerate_album(client, link, selected=None):
+def _cloudkit_json(client, base, route, params, body):
+    endpoint = f"{base}/database/1/com.apple.photos.cloud/production/{route}"
+    headers = {"Content-Type": "text/plain", "Origin": "https://photos.icloud.com"}
+    with client.post(endpoint, json=body, params=params, headers=headers, timeout=(5, 15),
+                     allow_redirects=False, stream=True) as response:
+        if response.status_code != 200:
+            raise AlbumError("Apple could not open this album through its public link.")
+        data = bytearray()
+        started = time.monotonic()
+        for chunk in response.iter_content(65536):
+            data.extend(chunk)
+            if len(data) > 8 * 1024 * 1024 or time.monotonic() - started > 25:
+                raise AlbumError("Apple’s Shared Album response exceeded the import limits.")
+    return json.loads(data)
+
+
+def _cloudkit_resource(fields, *names):
+    for name in names:
+        resource = fields.get(name, {}).get("value") or {}
+        url = urlsplit(resource.get("downloadURL", ""))
+        if url.scheme == "https" and ASSET_HOST.fullmatch(url.netloc):
+            size = _positive_int(resource.get("size") or fields.get(name[:-3] + "FileSize", {}).get("value"))
+            return url.geturl(), size or None
+    return None, None
+
+
+def _enumerate_cloudkit_album(client, token, selected, page_state):
+    params = {"sharing_url_key": token, "remapEnums": "true"}
+    resolved = _cloudkit_json(client, f"https://{CLOUDKIT_HOST}", "public/records/resolve",
+                              params, {"shortGUIDs": [{"value": token}]})
+    results = resolved.get("results") or []
+    share = results[0] if results else {}
+    anonymous = share.get("anonymousPublicAccess") or {}
+    partition = anonymous.get("databasePartition", "")
+    if (share.get("requireAppleLogin") or not CLOUDKIT_PARTITION.fullmatch(partition)
+            or not anonymous.get("token") or not share.get("zoneID")):
+        raise AlbumError("Apple did not grant anonymous access to this Shared Album.")
+
+    params = {**params, "publicAccessAuthToken": anonymous["token"]}
+    body = {"query": {"recordType": "CPLAssetAndMasterByAssetDateWithoutHiddenOrDeleted",
+                      "filterBy": [{"fieldName": "direction", "comparator": "EQUALS",
+                                    "fieldValue": {"value": "DESCENDING", "type": "STRING"}}]},
+            "zoneID": share["zoneID"], "resultsLimit": 100,
+            "desiredKeys": ["resVidMedRes", "resVidSmallRes", "resOriginalRes", "videoFrameRate",
+                            "resJPEGMedRes", "resJPEGThumbRes"]}
+    wanted = set(selected) if selected is not None else None
+    marker = page_state.get("cursor") if page_state is not None else None
+    offset = page_state.get("offset", 0) if page_state is not None else 0
+    if marker:
+        body["continuationMarker"] = marker
+    items = []
+    seen = set()
+    for _ in range(1 if page_state is not None else 110):
+        page = _cloudkit_json(client, partition, "shared/records/query", params, body)
+        if not isinstance(page.get("records"), list):
+            raise AlbumError("Apple did not return the public album’s media.")
+        for record in page["records"]:
+            name = record.get("recordName")
+            if record.get("recordType") != "CPLMaster" or record.get("deleted") or not name:
+                continue
+            file_id = hashlib.sha256(name.encode()).hexdigest()
+            if file_id in seen:
+                continue
+            fields = record.get("fields") or {}
+            video_url, video_size = _cloudkit_resource(fields, "resVidMedRes", "resVidSmallRes")
+            video = bool(video_url) or bool(fields.get("videoFrameRate", {}).get("value"))
+            asset, size = (video_url, video_size) if video else _cloudkit_resource(
+                fields, "resJPEGMedRes", "resOriginalRes")
+            if not asset:
+                continue
+            seen.add(file_id)
+            if wanted is None or file_id in wanted:
+                label = "Video" if video else "Photo"
+                item = {"file_id": file_id, "name": f"{label} {offset + len(seen)}",
+                        "media_type": "video" if video else "image", "size": size}
+                if wanted is not None:
+                    item.update(asset_url=asset, cloudkit=True)
+                elif len(items) < 50:
+                    item["thumbnail"] = _cloudkit_resource(fields, "resJPEGThumbRes", "resJPEGMedRes")[0]
+                items.append(item)
+            if offset + len(seen) >= MAX_ITEMS:
+                break
+        marker = page.get("continuationMarker")
+        if not marker or marker == body.get("continuationMarker") or len(seen) >= MAX_ITEMS or (
+                wanted is not None and wanted <= seen):
+            break
+        body["continuationMarker"] = marker
+    if wanted is not None and wanted != {item["file_id"] for item in items}:
+        raise AlbumError("Some selected items are no longer in the Shared Album. Preview it again.")
+    if page_state is not None and marker and marker != page_state.get("cursor") and offset + len(seen) < MAX_ITEMS:
+        page_state["next"] = {"cursor": marker, "offset": offset + len(seen)}
+    fields = share.get("share", {}).get("fields", {})
+    title = fields.get("cloudkit.title", {}).get("value")
+    return str(title or "iCloud Shared Album")[:200], items
+
+
+def _enumerate_album(client, link, selected=None, page_state=None):
     token, host = parse_link(link)
+    if host == CLOUDKIT_HOST:
+        return _enumerate_cloudkit_album(client, token, selected, page_state)
     host, manifest = _apple_json(client, host, token, "webstream", {"streamCtag": None})
     photos = manifest.get("photos")
     if not isinstance(photos, list):
@@ -124,6 +230,12 @@ def _enumerate_album(client, link, selected=None):
                        "size": variants[-1][2] or None, "variants": variants, "poster": preview})
         if len(output) >= MAX_ITEMS:
             break
+    if page_state is not None and wanted is None:
+        offset = page_state.get("offset", 0)
+        end = offset + PAGE_SIZE
+        if end < len(output):
+            page_state["next"] = {"offset": end}
+        output = output[offset:end]
     if wanted is not None and wanted != {item["file_id"] for item in output}:
         raise AlbumError("Some selected items are no longer in the Shared Album. Preview it again.")
 
@@ -152,26 +264,28 @@ def _enumerate_album(client, link, selected=None):
     return str(title or "iCloud Shared Album")[:200], output
 
 
-def list_album(link, selected=None):
+def list_album(link, selected=None, page=None):
+    page_state = dict(page) if page is not None else None
     try:
         with requests.Session() as client:
-            title, media = _enumerate_album(client, link, selected)
+            title, media = _enumerate_album(client, link, selected, page_state)
     except (requests.RequestException, TypeError, KeyError, AttributeError, ValueError) as error:
         if isinstance(error, AlbumError):
             raise
         raise AlbumError("Apple’s Shared Album service did not respond as expected.") from None
-    return {"status": "ok", "source_title": title, "items": [
+    return {"status": "ok", "source_title": title, "next_page": (page_state or {}).get("next"), "items": [
         {key: value for key, value in item.items() if key not in {"variants", "poster"}} for item in media
     ]}
 
 
-def download_file(item, tmpdir, progress=None, *, album_link=None):
+def download_file(item, tmpdir, progress=None, *, album_link=None, page=None):
     try:
         return _download_file(item, tmpdir, progress)
     except ExpiredAsset:
         if not album_link:
             raise AlbumError("The iCloud media link expired.") from None
-        refreshed = list_album(album_link, [item["file_id"]])["items"][0]
+        args = (album_link, [item["file_id"]])
+        refreshed = (list_album(*args, page=page) if page is not None else list_album(*args))["items"][0]
         try:
             return _download_file(refreshed, tmpdir, progress)
         except ExpiredAsset:
@@ -191,6 +305,14 @@ def _download_file(item, tmpdir, progress):
             if response.status_code in (401, 403, 404):
                 raise ExpiredAsset
             content_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+            chunks = response.iter_content(1024 * 1024)
+            first_chunk = b""
+            if response.status_code == 200 and item.get("cloudkit") and content_type == "application/octet-stream":
+                first_chunk = next(chunks, b"")
+                if first_chunk.startswith(b"\xff\xd8\xff"):
+                    content_type = "image/jpeg"
+                elif first_chunk[4:8] == b"ftyp":
+                    content_type = "video/quicktime" if first_chunk[8:12] == b"qt  " else "video/mp4"
             ext = MIME_EXT.get(content_type)
             if response.status_code != 200 or not ext or not content_type.startswith(item["media_type"] + "/"):
                 raise AlbumError("Apple did not return a supported media file.")
@@ -198,10 +320,11 @@ def _download_file(item, tmpdir, progress):
             if size > MAX_FILE_BYTES:
                 raise AlbumError("This iCloud file exceeds the 1 GiB import limit.")
             path = Path(tmpdir) / f"icloud.{ext}"
-            total = 0
+            total = len(first_chunk)
             started = last_report = time.monotonic()
             with path.open("wb") as handle:
-                for chunk in response.iter_content(1024 * 1024):
+                handle.write(first_chunk)
+                for chunk in chunks:
                     total += len(chunk)
                     now = time.monotonic()
                     if total > MAX_FILE_BYTES or now - started > 600:
