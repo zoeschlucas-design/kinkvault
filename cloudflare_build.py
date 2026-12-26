@@ -212,6 +212,11 @@ export default function StartupGate({ children }) {
         "const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);return out;",
         r"""const r=await env.ASSETS.fetch(req);const out=new Response(r.body,r);for(const [k,v] of Object.entries(sec))out.headers.set(k,v);
  const type=r.headers.get('Content-Type')||'';
+ if(publicHost && u.origin==='https://kinkvault.online' && !u.search && ['GET','HEAD'].includes(req.method) && r.status===200 && !r.headers.has('Set-Cookie')){
+  if(path==='/' && type.startsWith('text/html')) out.headers.set('X-Robots-Tag','index, follow');
+  if(['/robots.txt','/sitemap.xml','/og-image.jpg'].includes(path) && !type.startsWith('text/html')) out.headers.delete('X-Robots-Tag');
+ }
+ if(type.startsWith('text/html')) out.headers.set('Cloudflare-CDN-Cache-Control','no-store');
  const hashed=/^\/static\/(?:js|css)\/[a-zA-Z0-9_.-]+\.[A-Za-z0-9_-]{8,64}(?:\.chunk)?\.(?:js|css)$/.test(path);
  const hashedFont=/^\/static\/fonts\/kv-[a-z0-9-]+\.[a-f0-9]{10}\.woff2$/.test(path);
  if(publicHost&&['GET','HEAD'].includes(req.method)&&r.status===200&&hashedFont&&/^font\/woff2\b|^application\/(?:font-woff2|octet-stream)\b/i.test(type)&&!r.headers.has('Set-Cookie')){
@@ -1148,6 +1153,8 @@ def prepare(mongo_only=False):
     blue_vault_shell(OUT)
     blue_vault_cyan_cleanup(OUT)
     perf_shell(OUT)
+    from cloudflare.public_home import install
+    install(ROOT, OUT)
     # Outage screen copy (owner request t231u). Label, layout, Try again and auto-retry unchanged.
     gate = OUT / "frontend/src/components/StartupGate.jsx"
     replace_once(gate, "'Backend temporarily unavailable'", '"We\'re a little TIED up right now"')

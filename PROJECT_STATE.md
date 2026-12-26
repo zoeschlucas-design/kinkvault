@@ -1,5 +1,9 @@
 # KinkVault — project state
 
+## Public homepage and session recovery
+
+Based on 106aa4b. Only the production homepage is opted into indexing. HTML stays private and no-store. Session checks distinguish 401 from outages. Mongo-only preparation, generated Worker syntax, tests/public_home.mjs and isolated refresh cases passed. Pending deployment, verify live headers, robots.txt and sitemap.xml before submitting the sitemap.
+
 ## Shared chat and native Messages
 
 Builds on bfb58c4. Web chat remains for browsers. KinkVaultNative/1 hands chat routes to SwiftUI. Presence uses a six-second typing timestamp on conv_reads, with activity and incognito checks for typing and read receipts. Private media is queued on demand when messages are retrieved by iPhone. The authenticated attachment route rechecks membership, block status and clearance. PDF, TXT and ZIP are download-only and are not malware-scanned. The native attachment limit is 25 MiB. Generated integration, Vite build, iPhone adapter tests and synthetic browser checks for inbox and direct handoff passed. TestFlight device verification pending.

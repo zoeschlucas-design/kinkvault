@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /api/
+Disallow: /__internal/
+Disallow: /__preview/
+
+Sitemap: https://kinkvault.online/sitemap.xml
