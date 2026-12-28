@@ -1,6 +1,6 @@
 import unittest
 
-from cloudflare.ai_metadata import archive_title, detect_studio_updates, extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
+from cloudflare.ai_metadata import upload_display_title, archive_title, detect_studio_updates, extract_title_hint_from_filename, is_raw_filename_title, merge_watermarks, metadata_update
 
 
 class AiMetadataTests(unittest.TestCase):
@@ -149,6 +149,18 @@ class FilenameTitleTests(unittest.TestCase):
         for raw in ("IMG_1234", "video_001", "scene1_mobile", "wkv_120_xcvbn_120913", "", None, 5):
             self.assertIsNone(extract_title_hint_from_filename(raw), raw)
         self.assertEqual(extract_title_hint_from_filename("IMG_1234", "wkv_120_cntryclub_120913.mp4"), "Country Club")
+
+    def test_picker_temp_names_are_eligible_for_ai_repair(self):
+        raw = "rn_image_picker_lib_temp_a12b.jpg"
+        existing = "rn image picker lib temp a12b"
+        self.assertEqual(upload_display_title(raw, "image"), "Photo")
+        self.assertEqual(upload_display_title("Summer Trip", "image"), "Summer Trip")
+        self.assertTrue(is_raw_filename_title(existing))
+        self.assertIsNone(extract_title_hint_from_filename(existing, raw))
+        result = {"title": "Summer Trip", "caption": "A summer trip."}
+        previous = {"title": existing, "original_filename": raw}
+        self.assertEqual(metadata_update(result, False, previous)["$set"]["title"], "Summer Trip")
+        self.assertNotIn("title", metadata_update(result, True, {**previous, "title_locked": True})["$set"])
 
     def test_raw_filename_detection(self):
         for raw in ("wkv_120_cntryclub_120913_pt1", "college_jock-(309)", "clip.mp4", "a-120913-b"):

@@ -171,8 +171,21 @@ _FILENAME_PART = re.compile(r"(?<![A-Za-z0-9])(?:part|pt)[\s._-]*(\d{1,4})(?![A-
 _HINT_SKIP = re.compile(r"(?:\d+p|\d+k|pt\d*|part\d+|p\d+|vol\d+|ep\d+|\d{5,})", re.I)
 
 
+_PICKER_TEMP = re.compile(r"^rn[\s_.-]+image[\s_.-]+picker[\s_.-]+lib[\s_.-]+temp(?:[\s_.-]|$)", re.I)
+
+
+def is_picker_temp_title(title):
+    return isinstance(title, str) and bool(_PICKER_TEMP.match(title.strip().replace(chr(92), "/").rsplit("/", 1)[-1]))
+
+
+def upload_display_title(title, media_type):
+    if is_picker_temp_title(title):
+        return "Video" if media_type == "video" else "Photo"
+    return title.strip()
+
+
 def _hint_from_name(name):
-    if not isinstance(name, str):
+    if not isinstance(name, str) or is_picker_temp_title(name):
         return None
     base = clean_display_title(name.strip().rsplit("/", 1)[-1])
     base = re.sub(r"[\s_-]*\(\d{1,5}\)\s*$", "", base)
@@ -222,7 +235,7 @@ def is_raw_filename_title(title):
     """True for a title that is still a coded filename (no spaces, underscores, an extension, a
     trailing (309) index or a 6-8 digit date) and so is safe to replace automatically."""
     t = title.strip() if isinstance(title, str) else ""
-    if clean_display_title(t) != t:
+    if is_picker_temp_title(t) or clean_display_title(t) != t:
         return True
     if len(t) < 5 or re.search(r"\s", t):
         return False

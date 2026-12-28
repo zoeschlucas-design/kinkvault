@@ -380,7 +380,7 @@ async def health(response: StarletteResponse):
     server = server.replace(
         "import own_cloudflare\n",
         "import own_cloudflare\nfrom ai_metadata import metadata_update\n"
-        "from ai_metadata import extract_title_hint_from_filename, is_raw_filename_title\n"
+        "from ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, upload_display_title\n"
         "AI_RETRYABLE = {'timeout', 'capacity', 'provider_error', 'inference_failed'}\n", 1)
     # Every upload queues analysis in the same background job; record that so the
     # post page can follow the job instead of waiting for a manual button press.

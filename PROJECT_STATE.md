@@ -10,7 +10,11 @@
 
 - Added a one-click whole-album import for up to 5,000 photos and videos. A single background job reads and deduplicates Apple pages, reports progress and honours cancellation. Per-page selection remains available. All 15 importer tests passed. Verified two automatic, distinct batches against a public album. Commit `07c25ca` deployed in workflow `52016715927`. Production health checks passed and the live bundle includes the whole-album button. A full archive import remains unverified.
 
-- Fixed generic binary iCloud downloads by recognizing PNG and other supported photo signatures. Added a photos-only whole-album job so users can recover missed photos after importing videos. Production rollout pending.
+- Fixed generic binary iCloud downloads by recognizing PNG and other supported photo signatures. Added a photos-only whole-album job so users can recover missed photos after importing videos. All 17 importer tests passed. Verified real PNG and JPEG downloads. Commit `31ef446` deployed in workflow `52018932375`. Production health checks passed. A full import into an authenticated archive remains unverified.
+
+## iPhone photo picker titles
+
+- New uploads use Photo or Video when the title is a picker temporary filename. Existing unlocked picker titles qualify for AI naming, and temporary filenames are ignored as AI title hints. Verified 23 metadata tests and generated backend compilation. Production deployment pending.
 
 ## Shared chat and native Messages
 

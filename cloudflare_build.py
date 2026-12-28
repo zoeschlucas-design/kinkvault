@@ -1730,10 +1730,10 @@ exec npx wrangler deploy --keep-vars --message "$message"
         install_remote_import(ROOT, OUT)
         replace_once(backend,
             '        "title": title.strip(),\n        "description": description.strip(),\n        "media_type": media_type,',
-            '        "title": title.strip(),\n        "original_filename": (file.filename or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],\n'
+            '        "title": upload_display_title(title, media_type),\n        "original_filename": (file.filename or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],\n'
             '        "description": description.strip(),\n        "media_type": media_type,')
         replace_once(backend, '        "title": session["title"].strip(),',
-            '        "title": session["title"].strip(),\n'
+            '        "title": upload_display_title(session["title"], media_type),\n'
             '        "original_filename": (session.get("filename") or "").replace(chr(92), "/").rsplit("/", 1)[-1][:255],')
         replace_once(backend, '                "title": (dl.get("title") or it.get("name") or "RapidSeedbox file").strip()[:200],',
             '                "title": (dl.get("title") or it.get("name") or "RapidSeedbox file").strip()[:200],\n'
