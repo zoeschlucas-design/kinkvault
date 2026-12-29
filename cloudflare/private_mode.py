@@ -3,7 +3,8 @@
 When site_settings {_id: "site", private_mode: true} is set, every /api request from anyone who is
 not a signed-in admin gets HTTP 503 with detail PRIVATE_MESSAGE. Always allowed: /api/health,
 /api/site-mode, /api/auth/* (login, me, logout, OAuth, password reset), plus server-to-server paths
-(/api/cron/*, /api/internal/*, /api/internal-native/*) which already require the bridge/cron secret.
+(/api/cron/*, /api/internal/*, /api/internal-native/*) which already require the bridge/cron secret. The exact community funding Stripe webhook is
+also allowed so its own raw-body signature validation can handle delayed payments.
 Requests carrying that secret are also allowed. Page (asset) requests are not gated: the SPA loads
 and shows the private screen itself.
 
@@ -27,7 +28,8 @@ log = logging.getLogger("private_mode")
 
 _cache = {"value": False, "at": None, "loaded": False}
 
-ALLOWED_EXACT = {"/api/health", "/api/health/", "/api/site-mode", "/api/site-mode/"}
+ALLOWED_EXACT = {"/api/health", "/api/health/", "/api/site-mode", "/api/site-mode/",
+                 "/api/community-funding/stripe/webhook"} # Stripe verifies the raw-body signature.
 ALLOWED_PREFIXES = ("/api/auth/", "/api/cron/", "/api/internal/", "/api/internal-native/")
 
 

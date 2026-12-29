@@ -18,7 +18,6 @@ import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
 import Chat from "@/pages/Chat";
 import Support from "@/pages/Support";
-import DonateSuccess from "@/pages/DonateSuccess";
 import AiSearch from "@/pages/AiSearch";
 import Stories from "@/pages/Stories";
 import KinkHistory from "@/pages/KinkHistory";
@@ -60,7 +59,7 @@ function Shell() {
         <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/support" element={<Support />} />
         <Route path="/donate" element={<Support />} />
-        <Route path="/donate/success" element={<DonateSuccess />} />
+        <Route path="/donate/success" element={<Support />} />
         <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
       </Routes>

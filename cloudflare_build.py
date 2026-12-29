@@ -1360,9 +1360,14 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
 
     server = OUT / "backend/server.py"
     shutil.copyfile(ROOT / "backend/community_support.py", OUT / "backend/community_support.py")
+    shutil.copyfile(ROOT / "backend/community_stripe.py", OUT / "backend/community_stripe.py")
+    stripe_requirements = OUT / "backend/requirements-test.txt"
+    if not re.search(r"(?im)^httpx(?:[<=>~!\[]|\s|$)", stripe_requirements.read_text(encoding="utf-8")):
+        with stripe_requirements.open("a", encoding="utf-8") as handle:
+            handle.write("\nhttpx>=0.28,<1\n")
     replace_once(server, "app.include_router(api_router)",
                  "from community_support import install_routes as install_community_support_routes\n"
-                 "install_community_support_routes(api_router, db, require_admin)\n"
+                 "install_community_support_routes(api_router, db, require_admin, get_current_user)\n"
                  "app.include_router(api_router)")
     discovery_start = '@api_router.get("/search/suggest")'
     discovery_end = '@api_router.get("/media/{media_id}")'
@@ -1376,7 +1381,10 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
                  "FACEBOOK_CLIENT_ID:env.FACEBOOK_CLIENT_ID||'',FACEBOOK_CLIENT_SECRET:env.FACEBOOK_CLIENT_SECRET||'',"
                  "INSTAGRAM_CLIENT_ID:env.INSTAGRAM_CLIENT_ID||'',INSTAGRAM_CLIENT_SECRET:env.INSTAGRAM_CLIENT_SECRET||'',"
                  "TIKTOK_CLIENT_ID:env.TIKTOK_CLIENT_ID||'',TIKTOK_CLIENT_SECRET:env.TIKTOK_CLIENT_SECRET||'',"
-                 "SOCIAL_LINK_ENCRYPTION_KEY:env.SOCIAL_LINK_ENCRYPTION_KEY||'',")
+                 "SOCIAL_LINK_ENCRYPTION_KEY:env.SOCIAL_LINK_ENCRYPTION_KEY||'',"
+                 "KINKVAULT_STRIPE_SECRET_KEY:env.KINKVAULT_STRIPE_SECRET_KEY||'',"
+                 "KINKVAULT_STRIPE_WEBHOOK_SECRET:env.KINKVAULT_STRIPE_WEBHOOK_SECRET||'',"
+                 "KINKVAULT_STRIPE_ACCOUNT_ID:env.KINKVAULT_STRIPE_ACCOUNT_ID||'',")
     native_server = server.read_text(encoding="utf-8")
     discovery = authored_server[authored_server.index("def _public_discovery_media"):
                                 authored_server.index(discovery_end, authored_server.index(discovery_start))]
@@ -1419,12 +1427,18 @@ export class AIBackend extends Backend {
   constructor(ctx, env) {
     super(ctx, env);
     this.envVars = {...this.envVars, KV_PROCESSOR_ROLE: 'ai', KV_DISTRIBUTED_JOBS: '0'};
+    delete this.envVars.KINKVAULT_STRIPE_SECRET_KEY;
+    delete this.envVars.KINKVAULT_STRIPE_WEBHOOK_SECRET;
+    delete this.envVars.KINKVAULT_STRIPE_ACCOUNT_ID;
   }
 }
 export class MediaBackend extends Backend {
   constructor(ctx, env) {
     super(ctx, env);
     this.envVars = {...this.envVars, KV_PROCESSOR_ROLE: 'media', KV_DISTRIBUTED_JOBS: '0'};
+    delete this.envVars.KINKVAULT_STRIPE_SECRET_KEY;
+    delete this.envVars.KINKVAULT_STRIPE_WEBHOOK_SECRET;
+    delete this.envVars.KINKVAULT_STRIPE_ACCOUNT_ID;
   }
 }
 
