@@ -76,6 +76,36 @@ jobs:
                   print(f"{worker}: " + ", ".join(f"{key}={types.get(key, 'absent')}" for key in keys))
           except urllib.error.HTTPError as exc:
               print(f"Worker binding check: HTTP {exc.code}")
+          # Diagnose the new Stripe integration using binding names/types, never values.
+          stripe_keys = ("KINKVAULT_STRIPE_SECRET_KEY", "KINKVAULT_STRIPE_WEBHOOK_SECRET", "KINKVAULT_STRIPE_ACCOUNT_ID")
+          for worker in sorted(candidates):
+              root = "/workers/scripts/" + worker
+              try:
+                  settings = api_result(root + "/settings") or {}
+                  names = {b["name"]: b["type"] for b in settings.get("bindings", []) if b.get("name") in stripe_keys}
+                  secret_names = {b["name"] for b in (api_result(root + "/secrets") or []) if b.get("name") in stripe_keys}
+                  for key in stripe_keys:
+                      print(f"Stripe runtime [{worker}] {key}: settings={names.get(key, 'absent')}; secret-list={'present' if key in secret_names else 'absent'}")
+              except urllib.error.HTTPError as exc:
+                  print(f"Stripe runtime [{worker}]: HTTP {exc.code}")
+          req = urllib.request.Request(
+              "https://kinkvault.online/api/community-funding/stripe/webhook",
+              data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  print(f"Stripe unsigned webhook: unexpected HTTP {response.status}")
+          except urllib.error.HTTPError as exc:
+              if exc.code in (400, 503):
+                  try:
+                      detail = json.load(exc).get("detail")
+                  except (ValueError, AttributeError):
+                      detail = None
+                  if detail in ("Invalid Stripe signature.", "Stripe contributions are not configured."):
+                      print(f"Stripe unsigned webhook: HTTP {exc.code}; {detail}")
+                  else:
+                      print(f"Stripe unsigned webhook: HTTP {exc.code}; unexpected response")
+              else:
+                  print(f"Stripe unsigned webhook: HTTP {exc.code}")
           if failed:
               raise SystemExit("One or more access checks failed")
           PY
