@@ -1,5 +1,11 @@
 # KinkVault — project state
 
+## Community funding (Dec 28)
+
+- Added /support and /donate alias in the active Cloudflare build and an updated Support KinkVault navigation item. Default monthly goal is $80 USD. The public tracker displays recorded net support, remaining target and calendar days until the next month (America/Chicago). The goal and optional public contribution link persist; monthly recorded amounts are stored by YYYY-MM and do not carry into the next month.
+- Only admins may change the goal, reconcile received net contributions, or set an HTTPS hosted checkout link. No payment processor is activated and no payment is collected or credited automatically. A provider must explicitly approve KinkVault and its voluntary funding use case before a link is configured. No external contribution link is shown in the native iPhone app.
+- Implementation: backend/community_support.py, frontend/src/pages/Support.jsx, native build/router wiring, and tests/test_community_support.py. Based on 369aeb98; six isolated FastAPI tests passed, including permissions, validation, rollover, leap years and DST. Production build and deployment verification pending. No production settings or payment records changed.
+
 ## iCloud Shared Album imports
 
 - Added an iCloud tab to Import Media for public Apple Shared Album website links. It previews up to 500 items with thumbnails for the first 50, then imports selected photos and videos through the existing background job. Private drafts are the default. Apple ID credentials are unnecessary.

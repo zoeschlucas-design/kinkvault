@@ -8326,6 +8326,8 @@ async def security_middleware(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
+from community_support import install_routes as install_community_support_routes
+install_community_support_routes(api_router, db, require_admin)
 app.include_router(api_router)
 
 import donations as donations_module
