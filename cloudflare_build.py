@@ -1123,6 +1123,7 @@ def prepare(mongo_only=False):
         "frontend/src/components/ThemeEditor.jsx",
         "frontend/src/pages/About.jsx",
         "frontend/src/pages/Donate.jsx",
+        "frontend/src/pages/Support.jsx",
         "frontend/src/pages/OAuthCallback.jsx",
         "frontend/src/components/AdminNav.jsx",
         "frontend/src/pages/Chat.jsx",
@@ -1142,6 +1143,13 @@ def prepare(mongo_only=False):
                  'import Stories from "@/pages/Stories";\nimport KinkHistory from "@/pages/KinkHistory";')
     replace_once(OUT / "frontend/src/App.js", '        <Route path="/stories" element={<Stories />} />',
                  '        <Route path="/kink-history" element={<KinkHistory />} />\n'
+                 '        <Route path="/stories" element={<Stories />} />')
+    replace_once(OUT / "frontend/src/App.js",
+                 'import Stories from "@/pages/Stories";',
+                 'import Stories from "@/pages/Stories";\nimport Support from "@/pages/Support";')
+    replace_once(OUT / "frontend/src/App.js", '        <Route path="/stories" element={<Stories />} />',
+                 '        <Route path="/support" element={<Support />} />\n'
+                 '        <Route path="/donate" element={<Support />} />\n'
                  '        <Route path="/stories" element={<Stories />} />')
     shutil.copytree(ROOT / "frontend/public/history-media",
                     OUT / "frontend/public/history-media", dirs_exist_ok=True)
@@ -1343,7 +1351,7 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
                      admin_text[:progress] + '      <VisionDiagnostic />\n      <UntitledBackfill />\n      <PixelatedCleanup />\n' + admin_text[progress:],
                      encoding="utf-8")
 
-    # The native archive has no donation route or email verification banner.
+    # Do not restore legacy Stripe navigation or the legacy verification banner.
     layout = OUT / "frontend/src/components/Layout.jsx"
     layout_source = layout.read_text(encoding="utf-8")
     layout_source = "".join(line for line in layout_source.splitlines(keepends=True)
@@ -1351,6 +1359,11 @@ _FFMPEG_SEMAPHORE = _AdaptiveFFmpegGate()""")
     layout.write_text(layout_source, encoding="utf-8")
 
     server = OUT / "backend/server.py"
+    shutil.copyfile(ROOT / "backend/community_support.py", OUT / "backend/community_support.py")
+    replace_once(server, "app.include_router(api_router)",
+                 "from community_support import install_routes as install_community_support_routes\n"
+                 "install_community_support_routes(api_router, db, require_admin)\n"
+                 "app.include_router(api_router)")
     discovery_start = '@api_router.get("/search/suggest")'
     discovery_end = '@api_router.get("/media/{media_id}")'
     authored_server = (ROOT / "backend/server.py").read_text(encoding="utf-8")

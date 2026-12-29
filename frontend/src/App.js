@@ -17,7 +17,7 @@ import Profile from "@/pages/Profile";
 import Auth from "@/pages/Auth";
 import Admin from "@/pages/Admin";
 import Chat from "@/pages/Chat";
-import Donate from "@/pages/Donate";
+import Support from "@/pages/Support";
 import DonateSuccess from "@/pages/DonateSuccess";
 import AiSearch from "@/pages/AiSearch";
 import Stories from "@/pages/Stories";
@@ -58,7 +58,8 @@ function Shell() {
         <Route path="/import-x" element={<ProtectedRoute><ImportUrl /></ProtectedRoute>} />
         <Route path="/import/seedr" element={<ProtectedRoute><SeedrImport /></ProtectedRoute>} />
         <Route path="/chat" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
-        <Route path="/donate" element={<Donate />} />
+        <Route path="/support" element={<Support />} />
+        <Route path="/donate" element={<Support />} />
         <Route path="/donate/success" element={<DonateSuccess />} />
         <Route path="/chat/:id" element={<ProtectedRoute><Chat /></ProtectedRoute>} />
         <Route path="/admin" element={<ProtectedRoute staffOnly><Admin /></ProtectedRoute>} />
