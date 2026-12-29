@@ -230,6 +230,27 @@ class StripeIntegrationTests(unittest.TestCase):
         self.account = "acct_other"
         self.assertFalse(self.client.get(path, headers={"x-role": "admin"}).json()["account_matches"])
 
+    def test_admin_reports_missing_and_invalid_binding_without_values(self):
+        path = "/api/admin/community-funding/stripe/status"
+        with patch.dict(os.environ, {
+            "KINKVAULT_STRIPE_SECRET_KEY": "pk_live_wrong_type",
+            "KINKVAULT_STRIPE_ACCOUNT_ID": "",
+            "KINKVAULT_STRIPE_WEBHOOK_SECRET": "whsec_synthetic",
+        }):
+            res = self.client.get(path, headers={"x-role": "admin"})
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertFalse(data["configured"])
+            self.assertEqual(data["bindings"], {
+                "KINKVAULT_STRIPE_SECRET_KEY": "invalid_format",
+                "KINKVAULT_STRIPE_ACCOUNT_ID": "missing",
+                "KINKVAULT_STRIPE_WEBHOOK_SECRET": "valid",
+            })
+            self.assertNotIn("pk_live_wrong_type", res.text)
+            self.assertNotIn("whsec_synthetic", res.text)
+            self.assertEqual(self.funding()["stripe_mode"], "disabled")
+            self.assertFalse(self.calls)
+
     def test_monthly_period_is_charge_time(self):
         self.charge["created"] = int(datetime(2026, 12, 1, 5, 59, tzinfo=timezone.utc).timestamp())
         self.assertEqual(self.event().status_code, 200)

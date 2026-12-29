@@ -148,6 +148,18 @@ jobs:
                   missing.append(name)
           if missing:
               raise SystemExit("Stripe configuration incomplete; update Worker bindings")
+          # Read the actual running backend, not merely its configured Worker bindings.
+          import time
+          mode = None
+          for _ in range(12):
+              with urllib.request.urlopen("https://kinkvault.online/api/health", timeout=20) as health:
+                  mode = health.headers.get("X-KinkVault-Funding-Mode")
+              if mode in ("live", "test"):
+                  break
+              time.sleep(5)
+          print("Backend Stripe funding mode:", mode if mode in ("live", "test", "disabled") else "not reported")
+          if mode != "live":
+              raise SystemExit("Running backend has not enabled live Stripe funding")
           # Deliberately unsigned synthetic request: never creates or credits a payment.
           req = urllib.request.Request(
               "https://kinkvault.online/api/community-funding/stripe/webhook",
@@ -157,6 +169,9 @@ jobs:
                   raise SystemExit("Unsigned webhook unexpectedly returned HTTP " + str(response.status))
           except urllib.error.HTTPError as err:
               if err.code != 400:
+                  print("Unsigned webhook response content type:", err.headers.get("Content-Type", "").split(";")[0])
+                  if err.headers.get("cf-mitigated") == "challenge":
+                      print("Cloudflare challenge returned before the webhook handler.")
                   raise SystemExit("Unsigned webhook returned HTTP " + str(err.code) + "; expected 400")
               body = json.load(err)
               if body.get("detail") != "Invalid Stripe signature.":

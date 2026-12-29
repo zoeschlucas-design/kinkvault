@@ -27,6 +27,12 @@ _cache = {"at": 0.0, "value": None}
 _lock = None
 
 
+def funding_mode():
+    # Same public availability value as /api/community-funding, no credentials.
+    from community_stripe import stripe_mode
+    return stripe_mode()
+
+
 def _clean(value):
     if value is True or value is False or value is None or value == "degraded":
         return value
@@ -223,6 +229,7 @@ HEALTH_OLD = '''    response.headers["X-KinkVault-Database"] = "mongo"
 '''
 
 HEALTH_NEW = '''    response.headers["X-KinkVault-Database"] = "mongo"
+    response.headers["X-KinkVault-Funding-Mode"] = _kv_status.funding_mode()
     if mobile.mobile_scan.recently_processed():
         response.headers["X-KinkVault-Scan-Activity"] = "recent"
     try:

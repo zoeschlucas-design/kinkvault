@@ -24,14 +24,32 @@ WEBHOOK_EVENTS = {
 }
 
 
+STRIPE_BINDINGS = {
+    "KINKVAULT_STRIPE_SECRET_KEY": r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+",
+    "KINKVAULT_STRIPE_WEBHOOK_SECRET": r"whsec_[A-Za-z0-9_]+",
+    "KINKVAULT_STRIPE_ACCOUNT_ID": r"acct_[A-Za-z0-9]+",
+}
+
+
+def stripe_binding_status():
+    """Admin-safe checks: return only a binding name and status, never its value."""
+    checks = {}
+    for name, pattern in STRIPE_BINDINGS.items():
+        value = os.environ.get(name, "").strip()
+        checks[name] = "missing" if not value else ("valid" if re.fullmatch(pattern, value) else "invalid_format")
+    return checks
+
+
 def stripe_config(require_webhook=True):
-    key = os.environ.get("KINKVAULT_STRIPE_SECRET_KEY", "").strip()
-    secret = os.environ.get("KINKVAULT_STRIPE_WEBHOOK_SECRET", "").strip()
-    account = os.environ.get("KINKVAULT_STRIPE_ACCOUNT_ID", "").strip()
-    if (not re.fullmatch(r"(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+", key)
-            or (require_webhook and not re.fullmatch(r"whsec_[A-Za-z0-9_]+", secret))
-            or not re.fullmatch(r"acct_[A-Za-z0-9]+", account)):
+    checks = stripe_binding_status()
+    required = ("KINKVAULT_STRIPE_SECRET_KEY", "KINKVAULT_STRIPE_ACCOUNT_ID")
+    if require_webhook:
+        required += ("KINKVAULT_STRIPE_WEBHOOK_SECRET",)
+    if any(checks[name] != "valid" for name in required):
         return None
+    key = os.environ["KINKVAULT_STRIPE_SECRET_KEY"].strip()
+    secret = os.environ.get("KINKVAULT_STRIPE_WEBHOOK_SECRET", "").strip()
+    account = os.environ["KINKVAULT_STRIPE_ACCOUNT_ID"].strip()
     return {"key": key, "secret": secret, "account": account, "live": "_live_" in key}
 
 
@@ -195,9 +213,12 @@ def install_routes(router, db, get_current_user, require_admin):
     @router.get("/admin/community-funding/stripe/status")
     async def stripe_status(response: Response, admin: dict = Depends(require_admin)):
         response.headers["Cache-Control"] = "no-store"
+        checks = stripe_binding_status()
         cfg = stripe_config(require_webhook=False)
         if not cfg:
-            return {"configured": False, "ready": False, "detail": "Set the new Stripe secret API key and account ID in Cloudflare."}
+            issues = "; ".join(f"{name}: {state.replace('_', ' ')}" for name, state in checks.items() if state != "valid")
+            return {"configured": False, "ready": False, "bindings": checks,
+                    "detail": "Backend Stripe configuration is not ready. " + issues + "."}
         gateway = StripeGateway(cfg)
         account = await gateway.request("GET", "/account")
         matches = account.get("id") == cfg["account"]
@@ -205,6 +226,7 @@ def install_routes(router, db, get_current_user, require_admin):
         webhook_present = bool(re.fullmatch(r"whsec_[A-Za-z0-9_]+", cfg["secret"]))
         return {
             "configured": True,
+            "bindings": checks,
             "account_id": cfg["account"],
             "account_matches": matches,
             "charges_enabled": enabled,
