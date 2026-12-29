@@ -78,7 +78,7 @@ jobs:
         continue-on-error: true
         run: |
           status=0
-          for m in tests.test_studios tests.test_metadata_locks tests.test_seedbox_import tests.test_ai_metadata tests.test_private_mode tests.test_community_support cloudflare.test_processor_routing cloudflare.test_remote_import; do
+          for m in tests.test_studios tests.test_metadata_locks tests.test_seedbox_import tests.test_ai_metadata tests.test_private_mode tests.test_community_support tests.test_community_stripe cloudflare.test_processor_routing cloudflare.test_remote_import; do
             echo "::group::$m"
             if python -m unittest "$m" 2>&1; then echo "PASS $m"; else echo "FAIL $m"; status=1; fi
             echo "::endgroup::"

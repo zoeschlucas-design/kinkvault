@@ -26,9 +26,20 @@ class Settings:
             target[keys[-1]] = value
 
 
+class EmptyCursor:
+    async def to_list(self, length):
+        return []
+
+
+class EmptyPayments:
+    def aggregate(self, pipeline):
+        return EmptyCursor()
+
+
 class DB:
     def __init__(self):
         self.site_settings = Settings()
+        self.community_funding_payments = EmptyPayments()
 
 
 async def require_admin(request: Request):

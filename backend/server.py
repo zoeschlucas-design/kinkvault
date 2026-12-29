@@ -8327,12 +8327,10 @@ async def security_middleware(request: Request, call_next):
     return response
 
 from community_support import install_routes as install_community_support_routes
-install_community_support_routes(api_router, db, require_admin)
+install_community_support_routes(api_router, db, require_admin, get_current_user)
 app.include_router(api_router)
 
-import donations as donations_module
-donations_module.init(db, get_current_user=get_current_user)
-app.include_router(donations_module.router)
+# Legacy Stripe routes intentionally not registered; community funding uses isolated credentials.
 
 # CORS: when credentials are allowed, the spec forbids the "*" wildcard —
 # the browser blocks credentialed cross-origin requests unless the response

@@ -1,7 +1,7 @@
 """Provider-independent, manually reconciled community funding.
 
-Only confirmed net USD receipts are recorded. This module neither collects
-payment details nor creates/credits a payment. Calendar months use US Central
+Manual receipts and verified Stripe net receipts are recorded separately.
+Payments are processed off-site. Calendar months use US Central
 time; old monthly records are retained but never included in a new month.
 """
 from datetime import datetime, timezone
@@ -10,6 +10,11 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+if __package__:
+    from . import community_stripe
+else:
+    import community_stripe
 
 SETTINGS_ID = "community_funding"
 DEFAULT_GOAL_CENTS = 8000
@@ -59,27 +64,40 @@ class FundingUpdate(BaseModel):
         return value
 
 
-def funding_payload(document, now):
+def funding_payload(document, now, stripe_cents=0):
     month, reset, days = month_window(now)
     document = document or {}
+    manual_cents = (document.get("raised_by_month") or {}).get(month, 0)
     return {
         "month": month,
         "timezone": "America/Chicago",
         "reset_at": reset.isoformat(),
         "days_remaining": days,
         "goal_cents": document.get("goal_cents", DEFAULT_GOAL_CENTS),
-        "raised_cents": (document.get("raised_by_month") or {}).get(month, 0),
+        "raised_cents": max(0, manual_cents + stripe_cents),
+        "manual_raised_cents": manual_cents,
+        "stripe_raised_cents": stripe_cents,
+        "stripe_mode": community_stripe.stripe_mode(),
         "currency": "USD",
         "contribution_url": document.get("contribution_url", ""),
     }
 
 
-def install_routes(router, db, require_admin):
+async def current_funding_payload(db):
+    document = await db.site_settings.find_one({"_id": SETTINGS_ID})
+    now = now_local()
+    month, _, _ = month_window(now)
+    stripe_cents = await community_stripe.stripe_month_total(db, month)
+    return funding_payload(document, now, stripe_cents)
+
+
+def install_routes(router, db, require_admin, get_current_user=None):
+    if get_current_user is not None:
+        community_stripe.install_routes(router, db, get_current_user, require_admin)
     @router.get("/community-funding")
     async def get_community_funding(response: Response):
         response.headers["Cache-Control"] = "no-store"
-        document = await db.site_settings.find_one({"_id": SETTINGS_ID})
-        return funding_payload(document, now_local())
+        return await current_funding_payload(db)
 
     @router.put("/admin/community-funding")
     async def update_community_funding(req: FundingUpdate, response: Response,
@@ -99,5 +117,4 @@ def install_routes(router, db, require_admin):
             upsert=True,
         )
         response.headers["Cache-Control"] = "no-store"
-        document = await db.site_settings.find_one({"_id": SETTINGS_ID})
-        return funding_payload(document, now_local())
+        return await current_funding_payload(db)

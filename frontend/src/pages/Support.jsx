@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Heart, Loader2, Settings2, ExternalLink } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import api, { formatApiError } from "../lib/api";
 
@@ -15,12 +16,86 @@ const toCents = (value) => {
 };
 const inputClass = "w-full px-3 py-2.5 mt-1 rounded-lg border border-white/[0.12] bg-black/30 text-white focus:outline-none focus:border-[#007BFF]";
 
+function StripeContribution({ funding, user }) {
+  const [amount, setAmount] = useState(500);
+  const [custom, setCustom] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const requestRef = useRef(null);
+  const selectedCents = custom ? toCents(custom) : amount;
+  const valid = selectedCents !== null && selectedCents >= 100 && selectedCents <= 100000;
+  const start = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (requestRef.current?.amount !== selectedCents) {
+        requestRef.current = { amount: selectedCents, id: crypto.randomUUID() };
+      }
+      const { data } = await api.post("/community-funding/checkout", {
+        amount_cents: selectedCents, request_id: requestRef.current.id,
+      });
+      const destination = new URL(data.checkout_url);
+      if (destination.origin !== "https://checkout.stripe.com") throw new Error("Invalid checkout destination");
+      window.location.assign(destination.href);
+    } catch (err) {
+      setError(formatApiError(err.response?.data?.detail || "Could not open Stripe Checkout. Please try again."));
+      setBusy(false);
+    }
+  };
+  if (!user) return (
+    <Link to="/login?next=/support" className="mt-6 w-full flex justify-center py-3.5 rounded-xl bg-[#007BFF] hover:bg-[#005FC8] text-white font-semibold">
+      Sign in to contribute
+    </Link>
+  );
+  return (
+    <div className="mt-6 pt-5 border-t border-white/[0.08]" data-testid="stripe-contribution">
+      {funding.stripe_mode === "test" && <p className="mb-3 text-xs text-[#FBBF24]">Stripe test mode (admins only). No real payments or funding credits.</p>}
+      <h3 className="text-sm font-semibold text-white">Choose a contribution</h3>
+      <div className="grid grid-cols-4 gap-2 mt-3">
+        {[100, 500, 1000, 2000].map((cents) => <button type="button" key={cents}
+          onClick={() => { setAmount(cents); setCustom(""); }}
+          disabled={busy} aria-pressed={!custom && amount === cents}
+          className={`py-3 rounded-lg border font-semibold text-sm text-white ${!custom && amount === cents ? "border-[#007BFF] bg-[#007BFF]/15" : "border-white/[0.12]"}`}>
+          {dollars(cents)}
+        </button>)}
+      </div>
+      <label className="block text-xs mt-3 text-[#9CA3AF]">Custom amount (USD)
+        <input className={inputClass} value={custom} onChange={(e) => setCustom(e.target.value)} inputMode="decimal" placeholder="Optional" disabled={busy} data-testid="stripe-custom-amount"/>
+      </label>
+      {custom && !valid && <p className="text-xs text-[#FBBF24] my-2">Enter an amount between $1 and $1,000.</p>}
+      <button type="button" onClick={start} disabled={busy || !valid} data-testid="stripe-checkout"
+        className="mt-4 w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#007BFF] hover:bg-[#005FC8] text-white font-semibold disabled:opacity-50">
+        {busy ? "Opening Stripe…" : valid ? `Contribute ${dollars(selectedCents)}` : "Contribute"} <ExternalLink size={16} aria-hidden="true"/>
+      </button>
+      {error && <p role="alert" className="mt-2 text-sm text-[#FBBF24]">{error}</p>}
+      <p className="text-center text-xs text-[#9CA3AF] mt-2">Secure, one-time payment through Stripe Checkout.</p>
+    </div>
+  );
+}
+
 function FundingEditor({ funding, onSaved, onReset }) {
   const [goal, setGoal] = useState((funding.goal_cents / 100).toFixed(2));
-  const [raised, setRaised] = useState((funding.raised_cents / 100).toFixed(2));
+  const [raised, setRaised] = useState(((funding.manual_raised_cents ?? funding.raised_cents) / 100).toFixed(2));
   const [url, setUrl] = useState(funding.contribution_url || "");
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [checkingStripe, setCheckingStripe] = useState(false);
+  const [stripeCheck, setStripeCheck] = useState("");
+  const checkStripe = async () => {
+    setCheckingStripe(true);
+    setStripeCheck("");
+    try {
+      const { data } = await api.get("/admin/community-funding/stripe/status");
+      if (!data.configured) setStripeCheck(data.detail);
+      else if (!data.account_matches) setStripeCheck("Account mismatch: the API key does not belong to the configured Stripe account.");
+      else if (!data.charges_enabled) setStripeCheck("Correct Stripe account connected, but Stripe reports that charges are disabled.");
+      else if (!data.webhook_secret_configured) setStripeCheck("Correct Stripe account connected. Add the webhook signing secret to finish setup.");
+      else setStripeCheck(`Correct Stripe account connected (${data.mode} mode). Charges enabled and webhook secret configured. Actual webhook delivery still needs verification.`);
+    } catch (error) {
+      setStripeCheck(formatApiError(error.response?.data?.detail || "Unable to check the Stripe connection."));
+    } finally { setCheckingStripe(false); }
+  };
   const submit = async (event) => {
     event.preventDefault();
     const goalCents = toCents(goal), raisedCents = toCents(raised);
@@ -51,23 +126,30 @@ function FundingEditor({ funding, onSaved, onReset }) {
         <label className="block text-sm text-[#C9CAD1]">Monthly goal (USD)
           <input required value={goal} onChange={(e) => setGoal(e.target.value)} inputMode="decimal" className={inputClass} disabled={saving} data-testid="funding-goal-input" />
         </label>
-        <label className="block text-sm text-[#C9CAD1]">Recorded net support this month (USD)
+        <label className="block text-sm text-[#C9CAD1]">Manual net support this month (USD)
           <input required value={raised} onChange={(e) => setRaised(e.target.value)} inputMode="decimal" className={inputClass} disabled={saving} data-testid="funding-raised-input" />
         </label>
       </div>
-      <p className="text-xs text-[#9CA3AF]">Record confirmed contributions after payment fees and refunds. The total resets automatically each calendar month; the goal stays the same until you change it.</p>
+      <p className="text-xs text-[#9CA3AF]">Record contributions received outside the integrated Stripe checkout, after fees and refunds. Verified Stripe payments are added automatically; do not enter them here. The goal stays the same each month.</p>
       <label className="block text-sm text-[#C9CAD1]">Public contribution link (optional)
         <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} maxLength={2048} placeholder="https://…" className={inputClass} disabled={saving} data-testid="funding-link-input" />
       </label>
-      <p className="text-xs text-[#9CA3AF]">Only use a public checkout link from a payment provider that has approved your business type. Do not enter private payment credentials.</p>
+      <p className="text-xs text-[#9CA3AF]">Optional fallback when the integrated Stripe checkout is disabled. Do not enter private payment credentials here. Stripe mode: {funding.stripe_mode || "disabled"}.</p>
       <button type="submit" disabled={saving} className="w-full sm:w-auto rounded-xl px-5 py-3 font-semibold text-sm text-white bg-[#007BFF] hover:bg-[#005FC8] disabled:opacity-60" data-testid="funding-save">{saving ? "Saving…" : "Save funding settings"}</button>
       {feedback && <p role="status" className="text-sm text-[#C9CAD1]">{feedback}</p>}
+      <div className="pt-4 border-t border-white/[0.08]">
+        <button type="button" onClick={checkStripe} disabled={checkingStripe} className="rounded-lg px-4 py-2 border border-white/[0.12] font-semibold text-sm text-white disabled:opacity-50" data-testid="stripe-check-connection">
+          {checkingStripe ? "Checking Stripe…" : "Check Stripe connection"}
+        </button>
+        {stripeCheck && <p role="status" className="mt-2 text-sm text-[#C9CAD1]">{stripeCheck}</p>}
+      </div>
     </form>
   );
 }
 
 export default function Support() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
   const [funding, setFunding] = useState(null);
   const [error, setError] = useState(false);
   const serial = useRef(0);
@@ -96,7 +178,8 @@ export default function Support() {
   const onSaved = (data) => { ++serial.current; setFunding(data); setError(false); };
   const percentage = funding ? Math.floor(funding.raised_cents * 100 / funding.goal_cents) : 0;
   const nativeApp = /KinkVaultNative\//.test(navigator.userAgent);
-  const contributionUrl = funding?.contribution_url;
+  const stripeAvailable = !nativeApp && (funding?.stripe_mode === "live" || (funding?.stripe_mode === "test" && user?.role === "admin"));
+  const contributionUrl = funding?.stripe_mode === "disabled" ? funding.contribution_url : "";
   const targetHost = (() => {
     if (!contributionUrl) return "";
     try {
@@ -114,6 +197,8 @@ export default function Support() {
         <h1 className="font-heading text-3xl sm:text-5xl uppercase tracking-tight text-white leading-none">Support KinkVault</h1>
         <p className="text-[#9CA3AF] text-sm mt-4 max-w-md mx-auto">KinkVault is independently funded. Voluntary contributions help cover hosting, media storage, bandwidth and ongoing maintenance. There is never any obligation to contribute.</p>
       </header>
+      {params.get("checkout") === "complete" && <p role="status" className="mb-4 rounded-xl border border-white/10 p-4 text-sm text-[#C9CAD1]">Thanks for supporting KinkVault. Confirmed live payments will appear in the tracker once verified by Stripe.</p>}
+      {params.get("checkout") === "cancelled" && <p role="status" className="mb-4 rounded-xl border border-white/10 p-4 text-sm text-[#C9CAD1]">Checkout closed. Only verified payments count toward the goal.</p>}
       {error && <div role="alert" className="mb-4 rounded-xl border border-white/10 p-4 text-sm text-[#C9CAD1]">Unable to refresh funding totals. <button type="button" onClick={load} className="underline text-[var(--kv-link)]">Try again</button></div>}
       {!funding && !error && <div role="status" className="py-12 flex justify-center"><Loader2 size={28} className="animate-spin text-[#007BFF]" aria-label="Loading funding tracker" /></div>}
       {funding && (
@@ -141,11 +226,12 @@ export default function Support() {
                 <p className="text-xs text-[#9CA3AF]">Resets on the first of each month, Central Time.</p>
               </div>
             </div>
-            <p className="text-xs text-[#9CA3AF] mt-4">Totals reflect manually recorded, confirmed support after payment fees and refunds.</p>
-            {!nativeApp && targetHost && (
+            <p className="text-xs text-[#9CA3AF] mt-4">Totals include recorded net support and verified Stripe contributions after processing fees, refunds and payment disputes.</p>
+            {stripeAvailable && <StripeContribution funding={funding} user={user} />}
+            {!stripeAvailable && !nativeApp && targetHost && (
               <a href={contributionUrl} target="_blank" rel="noopener noreferrer" className="mt-6 w-full flex items-center justify-center gap-2 py-3.5 rounded-xl bg-[#007BFF] hover:bg-[#005FC8] text-white font-semibold" data-testid="funding-contribute">Contribute <ExternalLink size={16} aria-hidden="true" /></a>
             )}
-            {!nativeApp && targetHost ? <p className="text-center text-xs text-[#9CA3AF] mt-2 break-all">Opens {targetHost} in a new tab.</p> : <p className="mt-6 text-center text-sm text-[#9CA3AF]">{nativeApp ? "Contribution links are not available in the app." : "A contribution method has not been configured yet. Thank you for being part of the community."}</p>}
+            {!stripeAvailable && (!nativeApp && targetHost ? <p className="text-center text-xs text-[#9CA3AF] mt-2 break-all">Opens {targetHost} in a new tab.</p> : <p className="mt-6 text-center text-sm text-[#9CA3AF]">{nativeApp ? "Contribution links are not available in the app." : "A contribution method has not been configured yet. Thank you for being part of the community."}</p>)}
             <p className="text-center text-xs text-[#9CA3AF] mt-4">Voluntary support does not change access to KinkVault.</p>
           </section>
           {user?.role === "admin" && !nativeApp && <FundingEditor key={funding.month} funding={funding} onSaved={onSaved} onReset={load} />}
