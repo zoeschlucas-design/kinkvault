@@ -84,6 +84,13 @@ jobs:
           assert 'p.total > 0 ?' in admin_source
           assert 'merge_watermarks(watermarks)' in open('.cloud-native/backend/ai_engine.py').read()
           assert 'install_studio_routes' in backend
+          assert 'community_funding' in backend or 'community_support' in backend
+          stripe_source = open('.cloud-native/backend/community_stripe.py').read()
+          assert '/community-funding/stripe/webhook' in stripe_source
+          assert '/admin/community-funding/stripe/status' in stripe_source
+          assert 'verify_signature' in stripe_source
+          for name in ('KINKVAULT_STRIPE_SECRET_KEY', 'KINKVAULT_STRIPE_ACCOUNT_ID', 'KINKVAULT_STRIPE_WEBHOOK_SECRET'):
+              assert name in worker
           assert '<StudioManager />' in open('.cloud-native/frontend/src/pages/Admin.jsx').read()
           assert 'MAX_FILES = 10000' in open('.cloud-native/backend/rapidseedbox.py').read()
           assert [m['tag'] for m in c['migrations']] == ['v1','v2-processors']
@@ -114,6 +121,49 @@ jobs:
           done
           echo 'Production did not return the deployed revision and healthy body.'
           exit 1
+      - name: Verify Stripe configuration and unsigned webhook rejection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, urllib.error
+          base = "https://api.cloudflare.com/client/v4/accounts/" + os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          req = urllib.request.Request(
+              base + "/workers/scripts/kinkvault-cloud-preview/settings",
+              headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]})
+          with urllib.request.urlopen(req, timeout=20) as response:
+              data = json.load(response)
+          if not data.get("success"):
+              raise SystemExit("Worker settings could not be checked")
+          bindings = {b["name"]: b["type"] for b in data["result"].get("bindings", [])}
+          required = {"KINKVAULT_STRIPE_SECRET_KEY": "secret_text",
+                      "KINKVAULT_STRIPE_WEBHOOK_SECRET": "secret_text",
+                      "KINKVAULT_STRIPE_ACCOUNT_ID": None}
+          missing = []
+          for name, expected in required.items():
+              present = name in bindings and (expected is None or bindings[name] == expected)
+              print(name + (": configured" if present else ": missing or incorrect binding type"))
+              if not present:
+                  missing.append(name)
+          if missing:
+              raise SystemExit("Stripe configuration incomplete; update Worker bindings")
+          # Deliberately unsigned synthetic request: never creates or credits a payment.
+          req = urllib.request.Request(
+              "https://kinkvault.online/api/community-funding/stripe/webhook",
+              data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  raise SystemExit("Unsigned webhook unexpectedly returned HTTP " + str(response.status))
+          except urllib.error.HTTPError as err:
+              if err.code != 400:
+                  raise SystemExit("Unsigned webhook returned HTTP " + str(err.code) + "; expected 400")
+              body = json.load(err)
+              if body.get("detail") != "Invalid Stripe signature.":
+                  raise SystemExit("Webhook rejection did not match the expected signature error")
+              print("Unsigned webhook safely rejected (HTTP 400).")
+          print("Binding and signature-rejection checks passed; live Stripe account and signed delivery still require owner verification.")
+          PY
       - name: Bounded public health concurrency smoke test
         continue-on-error: true
         run: |
