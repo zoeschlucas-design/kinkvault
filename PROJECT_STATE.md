@@ -29,7 +29,11 @@
 
 ## iPhone photo picker titles
 
-- New uploads use Photo or Video when the title is a picker temporary filename. Existing unlocked picker titles qualify for AI naming, and temporary filenames are ignored as AI title hints. Verified 23 metadata tests and generated backend compilation. Production deployment pending.
+- New uploads use Photo or Video when the title is a picker temporary filename. Existing unlocked picker titles qualify for AI naming, and temporary filenames are ignored as AI title hints. Verified 23 metadata tests and generated backend compilation. Production revision `369aeb9` deployed with health checks passing in workflow `52255378066`. No archive backfill was started.
+
+## Original filename placeholders
+
+- Ignore bare or numbered Original placeholders as AI naming hints and classify existing unlocked placeholders for the untitled naming job. New uploads use Photo or Video until naming runs. Existing titles and any running backfill are untouched. Production deployment pending.
 
 ## Shared chat and native Messages
 

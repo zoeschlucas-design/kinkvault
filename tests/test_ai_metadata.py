@@ -162,6 +162,20 @@ class FilenameTitleTests(unittest.TestCase):
         self.assertEqual(metadata_update(result, False, previous)["$set"]["title"], "Summer Trip")
         self.assertNotIn("title", metadata_update(result, True, {**previous, "title_locked": True})["$set"])
 
+    def test_original_filename_placeholders_do_not_override_ai_titles(self):
+        result = {"title": "Summer Trip", "caption": "A summer trip."}
+        for raw in ("Original", "0474 Original", "9170_original.jpg", "IMG_0446_original.png"):
+            with self.subTest(raw=raw):
+                self.assertTrue(is_raw_filename_title(raw))
+                self.assertIsNone(extract_title_hint_from_filename(raw))
+                self.assertEqual(upload_display_title(raw, "image"), "Photo")
+                previous = {"title": raw, "original_filename": raw}
+                self.assertEqual(metadata_update(result, False, previous)["$set"]["title"], "Summer Trip")
+                locked = metadata_update(result, True, {**previous, "title_locked": True})["$set"]
+                self.assertNotIn("title", locked)
+        self.assertEqual(extract_title_hint_from_filename("Original_Cast_Reunion_pt2.jpg"),
+                         "Original Cast Reunion (Part 2)")
+
     def test_raw_filename_detection(self):
         for raw in ("wkv_120_cntryclub_120913_pt1", "college_jock-(309)", "clip.mp4", "a-120913-b"):
             self.assertTrue(is_raw_filename_title(raw), raw)

@@ -178,14 +178,29 @@ def is_picker_temp_title(title):
     return isinstance(title, str) and bool(_PICKER_TEMP.match(title.strip().replace(chr(92), "/").rsplit("/", 1)[-1]))
 
 
-def upload_display_title(title, media_type):
+_ORIGINAL_PLACEHOLDER = re.compile(
+    r"(?:(?:img|dscn?|pxl|vid)[\s_.-]+)?(?:[0-9]+[\s_.-]+)?original(?:[\s_.-]+[0-9]+)?",
+    re.I,
+)
+
+
+def is_placeholder_filename_title(title):
     if is_picker_temp_title(title):
+        return True
+    if not isinstance(title, str):
+        return False
+    basename = title.strip().replace(chr(92), "/").rsplit("/", 1)[-1]
+    return bool(_ORIGINAL_PLACEHOLDER.fullmatch(clean_display_title(basename)))
+
+
+def upload_display_title(title, media_type):
+    if is_placeholder_filename_title(title):
         return "Video" if media_type == "video" else "Photo"
     return title.strip()
 
 
 def _hint_from_name(name):
-    if not isinstance(name, str) or is_picker_temp_title(name):
+    if not isinstance(name, str) or is_placeholder_filename_title(name):
         return None
     base = clean_display_title(name.strip().rsplit("/", 1)[-1])
     base = re.sub(r"[\s_-]*\(\d{1,5}\)\s*$", "", base)
@@ -235,7 +250,7 @@ def is_raw_filename_title(title):
     """True for a title that is still a coded filename (no spaces, underscores, an extension, a
     trailing (309) index or a 6-8 digit date) and so is safe to replace automatically."""
     t = title.strip() if isinstance(title, str) else ""
-    if is_picker_temp_title(t) or clean_display_title(t) != t:
+    if is_placeholder_filename_title(t) or clean_display_title(t) != t:
         return True
     if len(t) < 5 or re.search(r"\s", t):
         return False

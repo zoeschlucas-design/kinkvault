@@ -380,7 +380,7 @@ async def health(response: StarletteResponse):
     server = server.replace(
         "import own_cloudflare\n",
         "import own_cloudflare\nfrom ai_metadata import metadata_update\n"
-        "from ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, is_picker_temp_title, upload_display_title\n"
+        "from ai_metadata import extract_title_hint_from_filename, is_raw_filename_title, is_placeholder_filename_title, upload_display_title\n"
         "AI_RETRYABLE = {'timeout', 'capacity', 'provider_error', 'inference_failed'}\n", 1)
     # Every upload queues analysis in the same background job; record that so the
     # post page can follow the job instead of waiting for a manual button press.
@@ -467,7 +467,7 @@ async def health(response: StarletteResponse):
         raise RuntimeError("Generic title patterns changed")
     server = server.replace(generic, generic + UNTITLED_PATTERN, 1)
     server = server.replace("    if _GENERIC_TITLE_RE.search(t):",
-                            "    if is_picker_temp_title(t) or _GENERIC_TITLE_RE.search(t):", 1)
+                            "    if is_placeholder_filename_title(t) or _GENERIC_TITLE_RE.search(t):", 1)
     server = server.replace("# ---- KSI (KinkVault Semantic Index)", UNTITLED_BACKFILL + PIXEL_CLEANUP + "# ---- KSI (KinkVault Semantic Index)", 1)
     server = server.replace(
         "# ---- KSI (KinkVault Semantic Index)",
